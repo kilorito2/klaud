@@ -2,9 +2,9 @@
 // se editan (en chat, arrastrando; en code, con casillas).
 import { makeSortable } from './sortable.js';
 import { openSearch } from './search.js';
-import { navigate, onRoute } from './store.js';
+import { attempt, data, navigate, onData, onRoute } from './store.js';
 import { newProject } from './projects.js';
-import { openMenu, showDialog, toast } from './ui.js';
+import { openMenu, showDialog } from './ui.js';
 
 const LABELS = {
   proyectos: 'Proyectos',
@@ -89,15 +89,33 @@ function createItem(id) {
 // Acciones de fila que la oficial muestra solo en el modo Claude: crear proyecto (+) y
 // empezar desde una plantilla en Tu biblioteca. Nombres y orden del menú oficial.
 const PLANTILLAS = [
-  { label: 'Documentos', icon: 'archivo', prompt: 'Crea un documento en un artefacto, con título, secciones y una buena jerarquía visual. Preguntame el tema y el tono antes de empezar.' },
-  { label: 'Diapositivas', icon: 'biblioteca', prompt: 'Crea una presentación de diapositivas en un artefacto HTML, con portada, secciones y diapositivas navegables. Preguntame el tema y la audiencia.' },
-  { label: 'Diseño', icon: 'explorar', prompt: 'Crea una propuesta de diseño visual en un artefacto HTML: una pantalla completa, moderna y responsive. Preguntame qué producto o marca es.' },
-  { label: 'Hoja de cálculo', icon: 'cambios', prompt: 'Crea una hoja de cálculo en un artefacto HTML con columnas, filas, totales y fórmulas útiles. Preguntame qué datos quiero organizar.' },
-  { label: 'Datos', icon: 'programadas', prompt: 'Analiza datos y crea un panel visual en un artefacto HTML con gráficos y conclusiones. Preguntame qué datos voy a usar.' },
-  { label: 'Pizarra', icon: 'web', prompt: 'Crea una pizarra interactiva en un artefacto HTML para organizar ideas con notas y conexiones. Preguntame sobre qué tema quiero trabajar.' },
-  { label: '3D Builds Beta', icon: 'codigo', prompt: 'Crea una escena 3D interactiva en un artefacto HTML con Three.js. Preguntame qué objeto o escena quiero construir.' },
-  { label: 'Webflow Home · Webflow', icon: 'web', prompt: 'Ayudame a diseñar la página de inicio de un sitio para Webflow: estructura, secciones, textos y estilo. Preguntame de qué negocio se trata.' },
-  { label: 'WeWeb', icon: 'web', prompt: 'Ayudame a crear una página en WeWeb: estructura, componentes, textos y estilo. Preguntame de qué aplicación se trata.' },
+  { id: 'documentos', label: 'Documentos', icon: 'archivo', prompt: 'Crea un documento en un artefacto, con título, secciones y una buena jerarquía visual. Preguntame el tema y el tono antes de empezar.' },
+  { id: 'diapositivas', label: 'Diapositivas', icon: 'biblioteca', prompt: 'Crea una presentación de diapositivas en un artefacto HTML, con portada, secciones y diapositivas navegables. Preguntame el tema y la audiencia.' },
+  { id: 'diseno', label: 'Diseño', icon: 'explorar', prompt: 'Crea una propuesta de diseño visual en un artefacto HTML: una pantalla completa, moderna y responsive. Preguntame qué producto o marca es.' },
+  { id: 'hoja', label: 'Hoja de cálculo', icon: 'cambios', prompt: 'Crea una hoja de cálculo en un artefacto HTML con columnas, filas, totales y fórmulas útiles. Preguntame qué datos quiero organizar.' },
+  { id: 'datos', label: 'Datos', icon: 'programadas', prompt: 'Analiza datos y crea un panel visual en un artefacto HTML con gráficos y conclusiones. Preguntame qué datos voy a usar.' },
+  { id: 'pizarra', label: 'Pizarra', icon: 'web', prompt: 'Crea una pizarra interactiva en un artefacto HTML para organizar ideas con notas y conexiones. Preguntame sobre qué tema quiero trabajar.' },
+  { id: '3d', label: '3D Builds Beta', icon: 'codigo', prompt: 'Crea una escena 3D interactiva en un artefacto HTML con Three.js. Preguntame qué objeto o escena quiero construir.' },
+  { id: 'webflow', label: 'Webflow Home · Webflow', icon: 'web', prompt: 'Ayudame a diseñar la página de inicio de un sitio para Webflow: estructura, secciones, textos y estilo. Preguntame de qué negocio se trata.' },
+  { id: 'weweb', label: 'WeWeb', icon: 'web', prompt: 'Ayudame a crear una página en WeWeb: estructura, componentes, textos y estilo. Preguntame de qué aplicación se trata.' },
+];
+
+const fijas = () => data.ajustes.plantillasFijas ?? [];
+const alternarFija = (id) => attempt('ajustes:cambiar', {
+  plantillasFijas: fijas().includes(id) ? fijas().filter((otra) => otra !== id) : [...fijas(), id],
+});
+
+// Deja escrito el pedido de la plantilla, para completarlo antes de enviar.
+function usarPlantilla({ prompt }) {
+  navigate('home');
+  const campo = $('#prompt-chat');
+  campo.value = prompt;
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+  campo.focus();
+}
+
+const menuPlantillas = () => [
+  ...PLANTILLAS.map((plantilla) => ({ label: plantilla.label, icon: plantilla.icon, action: () => usarPlantilla(plantilla) })),
   'hr',
   { label: 'Tarea programada', icon: 'programadas', action: () => navigate('programadas') },
   { label: 'Agregar plugins interactivos', icon: 'plugins', action: () => navigate('plugins') },
@@ -106,15 +124,24 @@ const PLANTILLAS = [
     icon: 'fijar',
     submenu: [
       { heading: 'Fijar en la barra lateral' },
-      ...['Documentos', 'Diapositivas', 'Diseño', 'Hoja de cálculo', 'Datos', 'Pizarra', '3D Builds Beta', 'Webflow Home · Webflow', 'WeWeb'].map((label) => ({
-        label,
-        action: () => toast('Rusty todavía no fija plantillas en la barra lateral.'),
-      })),
+      ...PLANTILLAS.map(({ id, label }) => ({ label, checked: fijas().includes(id), action: () => alternarFija(id) })),
       'hr',
       { label: 'Volver', back: true },
     ],
   },
 ];
+
+function crearFija(plantilla) {
+  const boton = createElement('button', 'side-item fija', createIcon(plantilla.icon), createElement('span', '', plantilla.label));
+  boton.type = 'button';
+  boton.addEventListener('click', () => usarPlantilla(plantilla));
+  const fila = createElement('div', 'side-row', boton, crearAccion('cerrar', 'Desfijar de la barra lateral', () => alternarFija(plantilla.id)));
+  fila.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    openMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Desfijar de la barra lateral', icon: 'fijar', action: () => alternarFija(plantilla.id) }]);
+  });
+  return fila;
+}
 
 function crearAccion(icono, etiqueta, onclick) {
   const button = createElement('button', 'side-action', createIcon(icono));
@@ -141,23 +168,7 @@ function crearFila(id) {
   if (id === 'biblioteca') {
     const fila = createElement('div', 'side-row');
     fila.append(createItem(id), crearAccion('plantilla-mas', 'Nuevo desde una plantilla', (boton) => {
-      openMenu(boton, PLANTILLAS.map((plantilla) => {
-        if (plantilla === 'hr') return 'hr';
-        if (plantilla.submenu) return { label: plantilla.label, icon: plantilla.icon, submenu: plantilla.submenu };
-        if (plantilla.action) return { label: plantilla.label, icon: plantilla.icon, action: plantilla.action };
-        return {
-          label: plantilla.label,
-          icon: plantilla.icon,
-          action: () => {
-            navigate('home');
-            const campo = $('#prompt-chat');
-            if (!campo) return;
-            campo.value = plantilla.prompt;
-            campo.dispatchEvent(new Event('input', { bubbles: true }));
-            campo.focus();
-          },
-        };
-      }));
+      openMenu(boton, menuPlantillas());
     }));
     return fila;
   }
@@ -166,7 +177,8 @@ function crearFila(id) {
 
 function render() {
   const { visible, hidden } = layout[mode];
-  navItems.replaceChildren(...visible.map(crearFila));
+  const plantillas = mode === 'chat' ? PLANTILLAS.filter(({ id }) => fijas().includes(id)) : [];
+  navItems.replaceChildren(...visible.map(crearFila), ...plantillas.map(crearFija));
   flyoutItems.replaceChildren(...hidden.map(createItem));
 
   for (const item of document.querySelectorAll('.side-nav .side-item')) item.removeAttribute('aria-current');
@@ -263,6 +275,14 @@ $('#btn-edit-sidebar').addEventListener('click', () => {
   closeFlyout();
   if (mode === 'chat') openEditView();
   else openEditDialog();
+});
+
+let fijasPintadas = JSON.stringify(fijas());
+onData(() => {
+  const ahora = JSON.stringify(fijas());
+  if (ahora === fijasPintadas) return;
+  fijasPintadas = ahora;
+  render();
 });
 
 // Otra ventana de la app cambió la barra.

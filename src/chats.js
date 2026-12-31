@@ -16,6 +16,10 @@ const importador = require('./claude-import');
 const { abrirTerminal } = require('./terminal');
 const uso = require('./uso');
 const suscripcion = require('./suscripcion');
+const avisos = require('./avisos');
+const perfil = require('./perfil');
+const variante = require('./variante');
+const actualizador = require('./actualizador');
 
 // Cada cuánto se manda a la interfaz lo que va llegando.
 const RITMO = 50;
@@ -30,7 +34,11 @@ const avisar = (canal, ...valores) => {
     if (!win.isDestroyed()) win.webContents.send(canal, ...valores);
   }
 };
-const avisarCambio = () => avisar('datos:cambio');
+let alCambiar = () => {};
+const avisarCambio = () => {
+  avisar('datos:cambio');
+  alCambiar();
+};
 
 const conectores = new Conectores({ version: app.getVersion() });
 
@@ -132,6 +140,9 @@ function verTodo() {
     uso: uso.ver(),
     remoto: remoto.ver(),
     importacionClaude: importador.estadoPublico(),
+    variante: variante.nombre,
+    actualizacion: actualizador.ver(),
+    perfil: perfil.ver(),
   };
 }
 
@@ -149,6 +160,7 @@ function tituloProvisorio(texto, adjuntos) {
 }
 
 function elegirAcceso(ajustes, tieneClave, estado) {
+  if (variante.distribuible) return tieneClave ? 'api' : null;
   const modo = ajustes.modoAcceso ?? 'auto';
   if (modo === 'api') return tieneClave ? 'api' : null;
   if (modo === 'suscripcion') return estado.activa ? 'suscripcion' : null;
@@ -166,7 +178,7 @@ async function resolverAcceso() {
 
 // Agrega un mensaje y pide la respuesta. Con `desde`, reemplaza el chat a partir de ese
 // mensaje: así funcionan editar y reintentar.
-async function enviar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo }) {
+async function enviar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo, tarea }) {
   const { clave, ajustes, estado, acceso } = await resolverAcceso();
   if (!acceso) return { faltaClave: true, faltaSuscripcion: !estado.activa, disponibleSuscripcion: estado.disponible };
   texto = String(texto ?? '').trim();
@@ -189,7 +201,7 @@ async function enviar({ id, desde, texto, adjuntos = [], proyecto, temporal, tit
   chat.modificado = Date.now();
   datos.guardarChat(chat);
 
-  atender({ chat, turno, clave, acceso, ajustes, tituloPara: nuevo && !titulo ? texto : null });
+  atender({ chat, turno, clave, acceso, ajustes, tituloPara: nuevo && !titulo ? texto : null, tarea });
   return { chat: verChat(chat) };
 }
 
@@ -212,10 +224,11 @@ function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal }) {
     senal.addEventListener('abort', alAbortar, { once: true });
     permisosPendientes.set(id, { resolver: terminar, clave });
     avisar('chat:permiso', { id, chatId: chat.id, clave, servidor, herramienta, entrada });
+    avisos.notificar({ clase: 'permiso', titulo: 'Claude pide permiso', cuerpo: `Quiere usar ${herramienta} del conector ${servidor}.`, destino: { chatId: chat.id } });
   });
 }
 
-async function atender({ chat, turno, clave, acceso, ajustes, tituloPara }) {
+async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea }) {
   const cortar = new AbortController();
   enCurso.set(chat.id, { cortar, turno });
   avisarCambio();
@@ -252,6 +265,7 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara }) {
       conectores,
       alPedirPermiso: (datosPermiso) => pedirPermiso({ chat, ...datosPermiso, senal: cortar.signal }),
       alCrearArtefacto: (artefacto) => datos.guardarArtefacto(chat, artefacto),
+      alBuscarChats: (consulta) => buscarEnChats(consulta, chat.id),
     };
     if (acceso === 'suscripcion') await suscripcion.responder(comun);
     else await claude.responder({ ...comun, clave });
@@ -269,7 +283,23 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara }) {
   datos.guardarChat(chat);
   mandar();
   avisar('chat:permiso-cerrar', chat.id);
+  if (tarea) programadas.anotarResultado(tarea.id, turno.error);
   avisarCambio();
+  avisarFinal({ chat, turno, tarea });
+}
+
+function avisarFinal({ chat, turno, tarea }) {
+  if (turno.fin === 'detenido') return;
+  const respuesta = textoMensaje(turno).replace(/\s+/g, ' ').trim();
+  avisos.notificar({
+    clase: tarea ? 'programada' : 'completada',
+    titulo: tarea
+      ? `${turno.error ? 'Falló la tarea' : 'Tarea programada'}: ${tarea.nombre}`
+      : `${turno.error ? 'No se pudo responder' : 'Claude respondió'}${chat.temporal ? '' : `: ${chat.titulo}`}`,
+    // En incógnito no se muestra el contenido: queda en el historial de avisos de Windows.
+    cuerpo: turno.error ?? (chat.temporal ? 'La respuesta está lista.' : respuesta || 'La respuesta está lista.'),
+    destino: { chatId: chat.id },
+  });
 }
 
 function eliminarChat(id) {
@@ -347,6 +377,42 @@ function buscar(consulta) {
   return [...encontrados, ...porContenido].slice(0, 50);
 }
 
+// Lo que recibe Claude cuando busca en las conversaciones guardadas. Gana el chat que tiene más
+// palabras de la consulta; las de incógnito no se guardan ni aparecen.
+function buscarEnChats(consulta, actual) {
+  const palabras = [...new Set(normalizar(String(consulta ?? '')).split(/[^\p{L}\p{N}]+/u).filter((palabra) => palabra.length > 2))].slice(0, 12);
+  const candidatos = [];
+  for (const chat of recientes(datos.chats)) {
+    if (chat.temporal || chat.id === actual) continue;
+    if (palabras.length === 0) {
+      candidatos.push({ chat, puntos: 0, partes: chat.mensajes.slice(0, 2).map((m) => textoMensaje(m).slice(0, 300)) });
+      if (candidatos.length === 8) break;
+      continue;
+    }
+    const textos = chat.mensajes.map(textoMensaje);
+    const planos = [chat.titulo, ...textos].map(normalizar);
+    const halladas = palabras.filter((palabra) => planos.some((texto) => texto.includes(palabra)));
+    if (halladas.length === 0) continue;
+    const partes = textos
+      .map((texto, i) => ({ texto, cuantas: halladas.filter((palabra) => planos[i + 1].includes(palabra)).length }))
+      .filter(({ cuantas }) => cuantas > 0)
+      .sort((a, b) => b.cuantas - a.cuantas)
+      .slice(0, 3)
+      .map(({ texto }) => {
+        const plano = texto.replace(/\s+/g, ' ');
+        const lugar = Math.min(...halladas.map((palabra) => normalizar(plano).indexOf(palabra)).filter((i) => i >= 0));
+        return plano.slice(Math.max(0, lugar - 200), lugar + 500);
+      });
+    candidatos.push({ chat, puntos: halladas.length, partes });
+  }
+  // El orden es estable: a igual cantidad de palabras queda primero el más reciente.
+  const elegidos = candidatos.sort((a, b) => b.puntos - a.puntos).slice(0, 8);
+  if (elegidos.length === 0) return 'No hay conversaciones anteriores sobre eso.';
+  return elegidos.map(({ chat, partes }) =>
+    `# ${chat.titulo} (${new Date(chat.modificado).toLocaleDateString('es', { dateStyle: 'long' })})\n${partes.map((parte) => `- ${parte}`).join('\n')}`,
+  ).join('\n\n');
+}
+
 /* ---------- Archivos ---------- */
 
 async function importarCarpeta(win) {
@@ -375,31 +441,56 @@ async function descargar(win, { titulo, tipo, lenguaje, contenido }) {
   const EXTENSIONES = { javascript: 'js', typescript: 'ts', python: 'py', html: 'html', css: 'css', json: 'json', java: 'java', bash: 'sh', sql: 'sql' };
   const extension = { html: 'html', svg: 'svg', markdown: 'md' }[tipo] ?? EXTENSIONES[lenguaje?.toLowerCase()] ?? 'txt';
   const nombre = titulo.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'artefacto';
-  const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: `${nombre}.${extension}` });
+  const carpeta = !app.isPackaged && process.env.RUSTY_GUARDAR_EN ? process.env.RUSTY_GUARDAR_EN : app.getPath('downloads');
+  const directo = path.join(carpeta, `${nombre}.${extension}`);
+  if (!datos.verAjustes().preguntarDescarga) {
+    try {
+      // `wx` no pisa un archivo que ya existe: en ese caso se pregunta.
+      await fs.writeFile(directo, contenido, { encoding: 'utf8', flag: 'wx' });
+      return directo;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: directo });
   if (canceled) return false;
   await fs.writeFile(filePath, contenido, 'utf8');
-  return true;
+  return filePath;
 }
 
 /* ---------- Tareas programadas ---------- */
 
-async function ejecutarProgramada({ nombre, texto, proyecto }) {
-  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120) });
+async function ejecutarProgramada({ id, nombre, texto, proyecto }) {
+  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120), tarea: { id, nombre } });
   return { faltaClave: Boolean(resultado.faltaClave), chatId: resultado.chat?.id ?? null };
 }
 
 /* ---------- Conexiones ---------- */
 
 // `alAbrirTerminal(id)`: apareció una sesión de Claude Code en una terminal.
-async function iniciar({ alAbrirTerminal } = {}) {
+async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
+  alCambiar = cambio ?? alCambiar;
   datos.iniciar();
   uso.iniciar(datos.rutaDatos(), { alCambiar: avisarCambio });
   await suscripcion.refrescarEstado();
   conectores.alCambiar(() => avisarCambio());
-  codigo.iniciar({ avisar, avisarCambio });
-  programadas.iniciar({ ruta: datos.rutaDatos(), ejecutar: ejecutarProgramada, avisarCambio, avisar });
+  codigo.iniciar({
+    avisar, avisarCambio, claveApi: datos.leerClave,
+    alTerminar: (sesion, turno) => {
+      if (turno.fin === 'detenido') return;
+      avisos.notificar({
+        clase: 'completada', titulo: `${turno.error ? 'Code terminó con un error' : 'Code terminó'}: ${sesion.titulo}`,
+        cuerpo: turno.error ?? turno.bloques.findLast(({ t }) => t === 'texto')?.texto ?? 'La tarea está lista.',
+        destino: { sesionId: sesion.id },
+      });
+    },
+  });
+  programadas.iniciar({ ruta: datos.rutaDatos(), ejecutar: ejecutarProgramada, avisarCambio, avisar, alFallar: (tarea, error) => {
+    avisos.notificar({ clase: 'programada', titulo: `Falló la tarea: ${tarea.nombre}`, cuerpo: error });
+  } });
   remoto.iniciar({ rutaDatos: datos.rutaDatos(), avisar, avisarCambio });
-  vivas.iniciar({ alAbrir: alAbrirTerminal, avisarCambio });
+  // Seguir y manejar terminales usa la sesión de Claude: no va en la edición para distribuir.
+  if (!variante.distribuible) vivas.iniciar({ alAbrir: alAbrirTerminal, avisarCambio, alAvisar: avisos.notificar });
   // Importa en segundo plano lo que haya en Claude (local + ZIP del export en Descargas).
   importador.iniciar({
     rutaDatos: datos.rutaDatos(),
@@ -423,6 +514,12 @@ async function iniciar({ alAbrirTerminal } = {}) {
       }
     });
 
+  // En la edición para distribuir, lo que depende de la suscripción no se puede pedir.
+  const soloPersonal = (accion) => (...valores) => {
+    if (variante.distribuible) throw new Error('Esta edición de Rusty usa solo la clave de la API de Claude.');
+    return accion(...valores);
+  };
+
   atenderPedido('datos:todo', verTodo);
   atenderPedido('datos:buscar', buscar);
   atenderPedido('datos:reabrir', reabrirCerrado, true);
@@ -440,7 +537,7 @@ async function iniciar({ alAbrirTerminal } = {}) {
   atenderPedido('uso:ver', () => uso.ver());
   atenderPedido('uso:actualizar', (opciones) => suscripcion.actualizarUso(opciones ?? {}));
   atenderPedido('remoto:ver', () => remoto.ver());
-  atenderPedido('remoto:iniciar', (opciones) => remoto.iniciarServidor(opciones), true);
+  atenderPedido('remoto:iniciar', soloPersonal((opciones) => remoto.iniciarServidor(opciones)), true);
   atenderPedido('remoto:detener', (pid) => remoto.detener(pid), true);
   atenderPedido('remoto:preferencias', (cambios) => remoto.cambiarPreferencias(cambios));
   atenderPedido('remoto:confianza', (carpeta) => ({ carpeta, confiada: remoto.confianza(carpeta) }));
@@ -463,12 +560,12 @@ async function iniciar({ alAbrirTerminal } = {}) {
     return importador.importarExport(ruta, { auto: false });
   });
   atenderPedido('claude:estado-importacion', () => ({ ...importador.estadoPublico(), exportEnDescargas: Boolean(importador.buscarExportEnDescargas()) }));
-  atenderPedido('suscripcion:iniciar-sesion', async () => {
+  atenderPedido('suscripcion:iniciar-sesion', soloPersonal(async () => {
     const exe = suscripcion.buscarCli();
     if (!exe) throw new Error('No encontré Claude Code. Instálala y vuelve a intentar.');
     if (process.platform !== 'win32') throw new Error(`Abre una terminal y ejecuta: "${exe}" auth login`);
     return abrirTerminal({ exe, args: ['auth', 'login'] });
-  });
+  }));
 
   atenderPedido('chat:abrir', (id) => verChat(obtenerChat(id)));
   atenderPedido('chat:enviar', enviar);
@@ -530,11 +627,31 @@ async function iniciar({ alAbrirTerminal } = {}) {
     conectores.aplicar(datos.leerConfigMcp()).catch((error) => console.error('Conectores:', error));
     return conectores.estados();
   }, true);
+  atenderPedido('conectores:conectar', (nombre) => conectores.iniciarSesion(nombre), true);
+  atenderPedido('conectores:cancelar', (nombre) => conectores.cancelarSesion(nombre));
+  atenderPedido('conectores:desconectar', (nombre) => conectores.cerrarSesion(nombre), true);
+  atenderPedido('conectores:agregar', async (valor) => {
+    const config = datos.agregarConector(valor);
+    // Algunos servidores no registran aplicaciones solos: piden un id (y a veces un secreto) de cliente.
+    if (valor.clienteId) await conectores.fijarCliente(valor.nombre.trim(), config, { id: valor.clienteId.trim(), secreto: valor.clienteSecreto?.trim() });
+    await conectores.aplicar(config);
+    return conectores.estados();
+  }, true);
+  atenderPedido('conectores:quitar', async (nombre) => {
+    await conectores.cerrarSesion(nombre).catch(() => {});
+    await conectores.aplicar(datos.quitarConector(nombre));
+  }, true);
   atenderPedido('conectores:permisos', () => datos.verAjustes().mcpPermisos);
   atenderPedido('conectores:revocar', ({ clave } = {}) => {
     datos.revocarPermisos(clave);
     return datos.verAjustes().mcpPermisos;
   }, true);
+
+  /* ---------- Perfil ---------- */
+  atenderPedido('perfil:ver', () => perfil.ver());
+  atenderPedido('perfil:guardar', (cambios) => perfil.guardar(cambios), true);
+  atenderPedido('perfil:foto', (_valor, win) => perfil.elegirFoto(win), true);
+  atenderPedido('perfil:exportar', (_valor, win) => perfil.exportar(win));
 
   /* ---------- Modo Código ---------- */
   atenderPedido('codigo:todo', () => codigo.verTodo());
@@ -546,6 +663,7 @@ async function iniciar({ alAbrirTerminal } = {}) {
   atenderPedido('codigo:cambiar', (valor) => codigo.cambiar(valor), true);
   atenderPedido('codigo:carpeta', (_valor, win) => codigo.elegirCarpeta(win), true);
   atenderPedido('codigo:preferencias', (valor) => codigo.cambiarPreferencias(valor), true);
+  atenderPedido('codigo:configuracion', (valor) => codigo.configurarCli(valor ?? {}), true);
   atenderPedido('codigo:archivos', (carpeta) => codigo.listarArchivos(carpeta));
   atenderPedido('codigo:leer', ({ carpeta, ruta }) => codigo.leerArchivo(carpeta, ruta));
   atenderPedido('codigo:terminal', ({ carpeta, comando }) => codigo.ejecutarComando(carpeta, comando));
@@ -583,4 +701,7 @@ async function cerrar() {
   await Promise.allSettled([remoto.cerrar(), conectores.cerrar()]);
 }
 
-module.exports = { iniciar, cerrar };
+// ¿Hay algo en marcha que se cortaría si la computadora se suspende?
+const trabajando = () => enCurso.size > 0 || codigo.trabajando();
+
+module.exports = { iniciar, cerrar, trabajando, preferenciasCodigo: () => codigo.verTodo().preferencias };

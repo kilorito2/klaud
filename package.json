@@ -11,11 +11,15 @@
     "e2e:suscripcion": "node scripts/e2e-suscripcion.mjs"
   },
   "devDependencies": {
-    "electron": "^45.8.3"
+    "@fontsource/atkinson-hyperlegible-next": "^6.0.1",
+    "@fontsource/opendyslexic": "^6.0.1",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@anthropic-ai/sdk": "^1.25.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "adm-zip": "^0.7.2",
     "dompurify": "^3.5.2",
     "marked": "^18.4.5"

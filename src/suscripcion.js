@@ -12,6 +12,7 @@ const datos = require('./datos');
 const apiClaude = require('./claude');
 const { nombreApi } = require('./mcp');
 const uso = require('./uso');
+const variante = require('./variante');
 
 const SERVIDOR_PROPIO = 'rusty_app';
 const NOMBRE_ARTEFACTO = `mcp__${SERVIDOR_PROPIO}__crear_artefacto`;
@@ -65,7 +66,7 @@ function entorno() {
   return env;
 }
 
-function correrCli(args, { timeout = 20_000 } = {}) {
+function correrCli(args, { timeout = 20_000, cwd } = {}) {
   return new Promise((resolve) => {
     const exe = buscarCli();
     if (!exe) return resolve({ ok: false, stdout: '', stderr: 'No se encontró Claude Code.' });
@@ -73,13 +74,20 @@ function correrCli(args, { timeout = 20_000 } = {}) {
     const comando = esScript ? process.execPath : exe;
     const argumentos = esScript ? [exe, ...args] : args;
     const env = esScript ? { ...entorno(), ELECTRON_RUN_AS_NODE: '1' } : entorno();
-    execFile(comando, argumentos, { timeout, windowsHide: true, env, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(comando, argumentos, { timeout, cwd, windowsHide: true, env, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       resolve({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || error?.message || '' });
     });
   });
 }
 
 async function refrescarEstado() {
+  if (variante.distribuible) {
+    estadoCache = {
+      disponible: false, activa: false, plan: null, email: null, metodo: null, vence: null, organizacion: null,
+      revisado: Date.now(), error: 'Esta edición usa solo la clave de la API.',
+    };
+    return estadoCache;
+  }
   if (refrescoEnCurso) return refrescoEnCurso;
   refrescoEnCurso = (async () => {
     const exe = buscarCli();
@@ -246,7 +254,7 @@ function ejecutarJs(codigo) {
 
 /* ---------- Herramientas propias (MCP en proceso) y conectores ---------- */
 
-function servidorPropio(sdk, { alCrearArtefacto, plugins }) {
+function servidorPropio(sdk, { alCrearArtefacto, alBuscarChats, plugins }) {
   const { tool, createSdkMcpServer, z } = sdk;
   const herramientas = [];
   if (plugins.artefactos) {
@@ -275,6 +283,14 @@ function servidorPropio(sdk, { alCrearArtefacto, plugins }) {
       },
     ));
   }
+  if (alBuscarChats) {
+    herramientas.push(tool(
+      apiClaude.BUSCAR_CHATS.name,
+      apiClaude.BUSCAR_CHATS.description,
+      { consulta: z.string().describe(apiClaude.BUSCAR_CHATS.input_schema.properties.consulta.description) },
+      async ({ consulta }) => ({ content: [{ type: 'text', text: alBuscarChats(consulta) }] }),
+    ));
+  }
   if (plugins.codigo) {
     herramientas.push(tool(
       'ejecutar_codigo',
@@ -288,11 +304,42 @@ function servidorPropio(sdk, { alCrearArtefacto, plugins }) {
   return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas });
 }
 
-function conectoresSdk() {
+// Los conectores con sesión propia pasan por la conexión que ya tiene Rusty: así su token no sale
+// de la app (viajaría a la vista en la línea de comandos de Claude Code) y se renueva solo.
+async function puenteConectores(conectores, nombres) {
+  if (nombres.length === 0) return {};
+  const [{ Server }, { ListToolsRequestSchema, CallToolRequestSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'), import('@modelcontextprotocol/sdk/types.js'),
+  ]);
+  const salida = {};
+  for (const nombre of nombres) {
+    const propias = conectores.herramientas().filter(({ servidor }) => servidor === nombre);
+    if (propias.length === 0) continue;
+    const instance = new Server({ name: nombre, version: app.getVersion() }, { capabilities: { tools: {} } });
+    instance.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: propias.map(({ nombre: name, descripcion, esquema }) => ({ name, description: descripcion, inputSchema: esquema })),
+    }));
+    instance.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+      try {
+        const { contenido, esError } = await conectores.llamar(nombre, params.name, params.arguments, signal);
+        return {
+          isError: esError,
+          content: contenido.map((b) => (b.type === 'image' ? { type: 'image', data: b.source.data, mimeType: b.source.media_type } : { type: 'text', text: b.text })),
+        };
+      } catch (error) {
+        return { isError: true, content: [{ type: 'text', text: error.message }] };
+      }
+    });
+    salida[nombre] = { type: 'sdk', name: nombre, instance };
+  }
+  return salida;
+}
+
+function conectoresSdk(excluidos = []) {
   const config = datos.leerConfigMcp().mcpServers ?? {};
   const salida = {};
   for (const [nombre, servidor] of Object.entries(config)) {
-    if (servidor.disabled || nombre === SERVIDOR_PROPIO) continue;
+    if (servidor.disabled || nombre === SERVIDOR_PROPIO || excluidos.includes(nombre)) continue;
     if (servidor.command) {
       salida[nombre] = {
         type: 'stdio',
@@ -427,7 +474,7 @@ function herramientasBuiltin(ajustes) {
   return lista;
 }
 
-async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, conectores, alPedirPermiso }) {
+async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso }) {
   if (!buscarCli()) {
     const error = new Error('claude_no_encontrada');
     error.code = 'CLI_NO_ENCONTRADA';
@@ -442,8 +489,9 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
   if (plugins.artefactos) propias.push(NOMBRE_ARTEFACTO);
   if (plugins.codigo) propias.push(NOMBRE_CODIGO);
   const allowedTools = [...permitidas, ...propias];
-  const servidor = servidorPropio(sdk, { alCrearArtefacto, plugins });
-  const externos = ajustes.herramientas === 'ninguna' ? {} : conectoresSdk();
+  const servidor = servidorPropio(sdk, { alCrearArtefacto, alBuscarChats: ajustes.buscarChats && ajustes.herramientas !== 'ninguna' ? alBuscarChats : null, plugins });
+  const conSesion = conectores?.conSesion() ?? [];
+  const externos = ajustes.herramientas === 'ninguna' ? {} : { ...conectoresSdk(conSesion), ...(await puenteConectores(conectores, conSesion)) };
   const mcpServers = { ...externos, ...(servidor ? { [SERVIDOR_PROPIO]: servidor } : {}) };
   const catalogo = catalogoConectores(conectores);
 
@@ -490,7 +538,7 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
     pathToClaudeCodeExecutable: buscarCli(),
     systemPrompt: apiClaude.instrucciones({
       proyecto, herramientas: ajustes.herramientas, plugins: ajustes.plugins,
-      instruccionesPersonales: ajustes.instruccionesPersonales,
+      instruccionesPersonales: ajustes.instruccionesPersonales, apodo: ajustes.apodo, trabajo: ajustes.trabajo,
     }),
     tools: permitidas,
     allowedTools,
@@ -631,14 +679,56 @@ let usoEnCurso = null;
 // mensaje, así que no gasta cuota. Sin `forzar`, reutiliza una consulta de hace menos de un minuto.
 async function actualizarUso({ forzar = false } = {}) {
   const previo = uso.ver();
-  if (!forzar && previo?.fuente === 'consulta' && Date.now() - previo.recibido < USO_VIGENTE) return previo;
+  if (!forzar && ['consulta', 'texto'].includes(previo?.fuente) && Date.now() - previo.recibido < USO_VIGENTE) return previo;
   usoEnCurso ??= consultarUso().finally(() => { usoEnCurso = null; });
   return usoEnCurso;
 }
 
+// Anthropic marca la consulta del SDK como experimental. Si falla o desaparece, se usa el comando
+// `/usage`, que es público; y si también falla, quedan los avisos que llegan con cada respuesta.
+let consultaRota = false;
+let textoRoto = false;
+
 async function consultarUso() {
   const estado = await asegurarEstado();
   if (!estado.activa) throw new Error('Iniciá sesión con tu suscripción en Configuración → Cuenta para ver los límites de tu plan.');
+  let motivo = null;
+  if (!consultaRota) {
+    try {
+      return await consultarUsoSdk();
+    } catch (error) {
+      motivo = error;
+      console.error('[Uso] La consulta del SDK falló; pruebo con /usage:', error.message);
+      if (error.code === 'SIN_CONSULTA') consultaRota = true;
+      if (error.code === 'SIN_LIMITES') throw error;
+    }
+  }
+  if (textoRoto) throw motivo ?? new Error('Esta versión de Claude Code no permite consultar los límites del plan.');
+  try {
+    return await consultarUsoTexto();
+  } catch (error) {
+    console.error('[Uso] /usage también falló:', error.message);
+    throw motivo ?? error;
+  }
+}
+
+async function consultarUsoTexto() {
+  const { ok, stdout, stderr } = await correrCli(
+    ['-p', '/usage', '--output-format', 'json', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', ''],
+    { timeout: 30_000, cwd: carpetaSandbox() },
+  );
+  let salida = null;
+  try { salida = JSON.parse(stdout); } catch { /* se explica abajo */ }
+  if (!ok || !salida) throw new Error(stderr.trim().slice(0, 300) || 'Claude Code no respondió al comando /usage.');
+  // Si una versión futura lo tomara como un mensaje común, gastaría cuota: no se repite.
+  if (salida.num_turns > 0 || salida.usage?.output_tokens > 0) {
+    textoRoto = true;
+    throw new Error('Esta versión de Claude Code no reconoce el comando /usage.');
+  }
+  return uso.registrarTexto(salida.result);
+}
+
+async function consultarUsoSdk() {
   const sdk = await cargarSdk();
   const aborter = new AbortController();
   let soltar;
@@ -659,7 +749,7 @@ async function consultarUso() {
   try {
     // El SDK marca este método como experimental: si una versión futura lo cambia, se avisa.
     const pedir = consulta.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
-    if (typeof pedir !== 'function') throw new Error('Esta versión de Claude Code no permite consultar los límites del plan.');
+    if (typeof pedir !== 'function') throw Object.assign(new Error('Esta versión de Claude Code no permite consultar los límites del plan.'), { code: 'SIN_CONSULTA' });
     const respuesta = await Promise.race([
       pedir.call(consulta, { skipBehaviors: true }),
       lectura.then(() => { throw caida ?? new Error('Claude Code se cerró antes de informar los límites.'); }),

@@ -1,6 +1,8 @@
 // Pantallas de Proyectos, Tu biblioteca, Explorar, Plugins y Claude Duet.
 import { createThumbnail } from './artifacts.js';
 import { chatMenu } from './chat-actions.js';
+import { accionesConector, agregarConector, ESTADOS_CONECTOR } from './connectors.js';
+import { abrirPerfil, perfilPage, tienePerfil } from './profile.js';
 import { importFolder, readFiles, startDraft } from './composer.js';
 import { editProject, newProject, removeProject } from './projects.js';
 import { attempt, data, findProject, navigate, onData, onRoute, request, route } from './store.js';
@@ -364,8 +366,8 @@ function explorePage() {
   return [
     head('Explorar', null, h('button', {
       class: 'btn-light',
-      onclick: () => toast('Crear un perfil público no está disponible en Rusty: depende de tu cuenta de Claude en la nube.'),
-    }, 'Crear perfil')),
+      onclick: abrirPerfil,
+    }, tienePerfil() ? 'Ver perfil' : 'Crear perfil')),
     h('div', { class: 'explore-hero', style: `--hero-color:${hero.color}` },
       h('div', { class: 'explore-hero-copy' },
         h('h2', {}, hero.title),
@@ -391,8 +393,6 @@ const PLUGINS = [
   ['codigo', 'codigo', 'Ejecutar código', 'Hace cálculos y analiza datos con código, en un entorno aislado de Anthropic. No toca tu computadora.'],
   ['artefactos', 'biblioteca', 'Artefactos', 'Crea páginas, documentos y gráficos que se abren al lado del chat y quedan en Tu biblioteca.'],
 ];
-
-const ESTADOS_CONECTOR = { lista: 'Conectado', iniciando: 'Iniciando…', error: 'Error', detenido: 'Desactivado' };
 
 export function editarMcp() {
   request('conectores:leer').then(({ ruta, texto }) => {
@@ -444,7 +444,7 @@ function conectoresSection() {
         h('button', { class: 'btn-light', onclick: editarMcp }, 'Editar configuración'),
       ),
     ),
-    h('p', { class: 'hint' }, 'Servidores locales por stdio con el mismo formato que claude_desktop_config.json. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez.'),
+    h('p', { class: 'hint' }, 'Servidores remotos o programas de esta computadora, con el mismo formato que claude_desktop_config.json. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez.'),
     servidores.length === 0
       ? empty('No hay conectores configurados todavía.')
       : h(
@@ -460,7 +460,7 @@ function conectoresSection() {
                 h('span', { class: 'plug-ico', 'aria-hidden': 'true' }, icon('plugins')),
                 h('b', {}, servidor.nombre),
                 h('span', { class: `estado estado-${servidor.estado}` }, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado),
-                servidor.estado !== 'detenido' && iconButton('refrescar', `Reiniciar ${servidor.nombre}`, () => attempt('conectores:reiniciar', servidor.nombre)),
+                ...accionesConector(servidor),
               ),
               h('small', { class: 'connector-cmd' }, servidor.comando ? [servidor.comando, ...(servidor.argumentos ?? [])].join(' ') : `${servidor.transporte === 'sse' ? 'SSE' : 'HTTP'} · ${servidor.url}`),
               servidor.error && h('pre', { class: 'connector-error' }, servidor.error),
@@ -522,7 +522,8 @@ const pluginsPage = () => {
   );
   const agregar = h('button', { class: 'btn-light plug-add', type: 'button' }, 'Agregar');
   agregar.onclick = () => openMenu(agregar, [
-    { label: 'Conector personalizado (MCP)…', icon: 'plugins', action: editarMcp },
+    { label: 'Conector personalizado…', detail: 'Servidor remoto, con su dirección', icon: 'web', action: agregarConector },
+    { label: 'Servidor local…', detail: 'Un programa de esta computadora', icon: 'plugins', action: editarMcp },
     { label: 'Abrir mcp.json', icon: 'archivo', action: () => request('sistema:abrir', { que: 'mcp' }).catch((error) => toast(error.message)) },
     { label: 'Recargar conectores', icon: 'refrescar', action: () => attempt('conectores:recargar').then(() => toast('Recargando conectores…')) },
   ]);
@@ -760,7 +761,8 @@ const PAGES = {
   proyectos: { draw: projectsPage, uses: () => data.proyectos },
   proyecto: { draw: projectPage, uses: (id) => [findProject(id), data.chats.filter(({ proyecto }) => proyecto === id), data.proyectos.length] },
   biblioteca: { draw: libraryPage, uses: () => [data.artefactos, data.archivos, data.chats, data.programadas] },
-  explorar: { draw: explorePage, uses: () => null },
+  explorar: { draw: explorePage, uses: () => tienePerfil() },
+  perfil: { draw: perfilPage, uses: () => [data.perfil, data.ajustes.nombrePerfil, data.artefactos] },
   plugins: { draw: pluginsPage, uses: () => [data.ajustes.plugins, data.conectores, data.ajustes.mcpPermisos] },
   programadas: { draw: programadasPage, uses: () => data.programadas },
   duet: { draw: duetPage, uses: () => null },

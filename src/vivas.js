@@ -10,10 +10,30 @@ const RITMO = 1000;
 const vivas = new Map();
 let alAbrir = () => {};
 let avisarCambio = () => {};
+let alAvisar = () => {};
+// Quien está en la terminal contesta enseguida: solo se avisa si la espera o el trabajo se alargan.
+const ESPERA_AVISO = Number(process.env.RUSTY_ESPERA_AVISO) || 15_000;
+const TRABAJO_LARGO = 60_000;
 let reloj = null;
 let cola = Promise.resolve();
 
 const registradas = () => remoto.leerSesiones().filter((s) => s.interactiva && s.entrypoint === 'cli' && s.sessionId && s.lista);
+
+function revisarAvisos(viva, { estado, esperando, nombre }) {
+  if (viva.estado !== estado) {
+    if (viva.estado === 'busy' && estado === 'idle' && Date.now() - viva.desde > TRABAJO_LARGO) {
+      alAvisar({ clase: 'completada', titulo: `Terminó en la terminal: ${nombre ?? 'Claude Code'}`, cuerpo: 'Claude está esperando tu próximo mensaje.', destino: { sesionId: viva.id } });
+    }
+    Object.assign(viva, { estado, desde: Date.now(), avisada: false });
+  }
+  if (estado !== 'waiting' || viva.avisada || Date.now() - viva.desde < ESPERA_AVISO) return;
+  viva.avisada = true;
+  const permiso = esperando === 'permission prompt';
+  alAvisar({
+    clase: permiso ? 'permiso' : 'pregunta', titulo: permiso ? 'Claude pide permiso en una terminal' : 'Claude te hizo una pregunta en una terminal',
+    cuerpo: nombre ?? 'Claude Code', destino: { sesionId: viva.id },
+  });
+}
 
 function revisar({ inicial = false } = {}) {
   const presentes = new Map(registradas().map((s) => [s.sessionId, s]));
@@ -37,6 +57,7 @@ function revisar({ inicial = false } = {}) {
     const otroEstado = firma !== viva.firma;
     if (!otroEstado && Date.now() < viva.proxima) continue;
     const inicio = Date.now();
+    revisarAvisos(viva, s);
     viva.firma = firma;
     codigo.actualizarViva(viva.id, s, otroEstado);
     // Una transcripción enorme tarda en leerse: se espacia para no ocupar a la app.
@@ -97,6 +118,7 @@ function responder({ id, herramienta, permitir }) {
 function iniciar(opciones) {
   alAbrir = opciones.alAbrir ?? alAbrir;
   avisarCambio = opciones.avisarCambio ?? avisarCambio;
+  alAvisar = opciones.alAvisar ?? alAvisar;
   const pasada = (datos) => { try { revisar(datos); } catch (error) { console.error('[Terminales en vivo]', error); } };
   pasada({ inicial: true });
   clearInterval(reloj);

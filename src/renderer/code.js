@@ -73,6 +73,7 @@ const box = h(
         'div',
         { class: 'composer-tools' },
         h('button', { class: 'tool', id: 'code-folder-btn', type: 'button', title: 'Elegir carpeta de trabajo', 'aria-label': 'Elegir carpeta de trabajo' }, icon('carpeta')),
+        h('button', { class: 'tool', id: 'code-dictate', type: 'button', title: 'Dictar', 'aria-label': 'Dictar', onclick: () => { prompt.focus(); attempt('sistema:dictar'); } }, icon('microfono')),
         h('button', { class: 'tool send', id: 'code-send', type: 'button', title: 'Enviar', 'aria-label': 'Enviar', hidden: true }, icon('enviar')),
         h('button', { class: 'tool send', id: 'code-stop', type: 'button', title: 'Detener', 'aria-label': 'Detener', hidden: true }, icon('parar')),
       ),
@@ -93,6 +94,9 @@ const prompt = $('#prompt-code');
 const sendBtn = $('#code-send');
 const stopBtn = $('#code-stop');
 
+const PEDIDO = prompt.placeholder;
+const sugerencia = () => (enCurso || actual?.viva ? null : actual?.sugerencia ?? null);
+
 function carpetaElegida() {
   return carpetaNueva || '';
 }
@@ -100,6 +104,7 @@ function carpetaElegida() {
 function updateComposer() {
   if (!prompt) return;
   const hayTexto = prompt.value.trim() !== '';
+  prompt.placeholder = sugerencia() ? `${sugerencia()}  (Tab para usarlo)` : PEDIDO;
   const viva = actual?.viva ?? null;
   // En una terminal se puede escribir mientras trabaja: Claude lo lee al terminar.
   stopBtn.hidden = !enCurso || Boolean(viva && hayTexto);
@@ -177,6 +182,11 @@ function textoPlano(sesion) {
     .join('\n\n');
 }
 
+// Vista de la transcripción: «enfoque» deja solo los mensajes, y las otras abren el detalle.
+const vista = () => prefs().vista ?? 'normal';
+const VISTAS = [['normal', 'Normal'], ['enfoque', 'Enfoque'], ['pensamiento', 'Pensamiento'], ['detallada', 'Detallada']];
+let vistaPintada = null;
+
 function bloqueHerramienta(bloque) {
   const nombre = String(bloque.nombre ?? 'herramienta');
   const etiqueta = TOOL_LABELS[nombre.toLowerCase()] ?? `Usó ${nombre}`;
@@ -184,7 +194,7 @@ function bloqueHerramienta(bloque) {
   const entrada = bloque.entrada && Object.keys(bloque.entrada).length ? JSON.stringify(bloque.entrada, null, 2) : '';
   return h(
     'details',
-    { class: 'step' },
+    { class: 'step', open: vista() === 'detallada' },
     h('summary', {}, icon('codigo'), h('span', { class: 'clip' }, etiqueta), detalle && h('span', { class: 'step-error' }, detalle)),
     h(
       'div',
@@ -199,10 +209,12 @@ function bloqueHerramienta(bloque) {
 
 function renderAssistant(mensaje, index, esUltimo) {
   const cuerpo = h('div', { class: 'message-body' });
+  const ultimoTexto = mensaje.bloques.findLast((bloque) => bloque.t === 'texto');
   for (const bloque of mensaje.bloques) {
+    if (vista() === 'enfoque' && bloque !== ultimoTexto) continue;
     if (bloque.t === 'texto') cuerpo.append(renderMarkdown(bloque.texto));
     else if (bloque.t === 'pensando') {
-      cuerpo.append(h('details', { class: 'step' }, h('summary', {}, icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')), renderMarkdown(bloque.texto)));
+      cuerpo.append(h('details', { class: 'step', open: ['pensamiento', 'detallada'].includes(vista()) }, h('summary', {}, icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')), renderMarkdown(bloque.texto)));
     } else if (bloque.t === 'herramienta') cuerpo.append(bloqueHerramienta(bloque));
   }
   const pie = h('div', { class: 'message-foot' });
@@ -241,6 +253,9 @@ function renderAssistant(mensaje, index, esUltimo) {
 function renderMensajes() {
   if (!actual) return;
   const cerca = nearBottom();
+  // Se conserva lo que se abrió o cerró a mano mientras llega la respuesta.
+  const abiertos = vistaPintada === `${actualId} ${vista()}` ? [...messagesEl.querySelectorAll('details.step')].map(({ open }) => open) : [];
+  vistaPintada = `${actualId} ${vista()}`;
   const nodos = [];
   if (actual.mensajes.length === 0) {
     nodos.push(h('p', { class: 'empty code-vacio' }, actual.viva
@@ -258,11 +273,13 @@ function renderMensajes() {
   // En una terminal, el mensaje aparece antes de que empiece la respuesta.
   if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(h('p', { class: 'working' }, icon('logo'), 'Trabajando…'));
   messagesEl.replaceChildren(...nodos);
+  messagesEl.querySelectorAll('details.step').forEach((paso, i) => { if (abiertos[i] !== undefined) paso.open = abiertos[i]; });
   if (cerca) requestAnimationFrame(toBottom);
   titleBtn.firstElementChild.textContent = actual.titulo;
 }
 
 function showSesion(sesion, { scroll = false } = {}) {
+  const sesionPrevia = actualId;
   actual = sesion;
   actualId = sesion.id;
   enCurso = Boolean(sesion.enCurso);
@@ -272,7 +289,7 @@ function showSesion(sesion, { scroll = false } = {}) {
   renderMensajes();
   updateComposer();
   renderSesiones();
-  if (scroll) requestAnimationFrame(toBottom);
+  if (scroll && (sesionPrevia !== sesion.id || data.ajustes.bajarAlEnviar !== false)) requestAnimationFrame(toBottom);
   if (panelAbierto) dibujarPanel();
 }
 
@@ -318,8 +335,12 @@ function menuSesion(sesion) {
       },
     },
     { label: sesion.fijado ? 'Dejar de fijar' : 'Fijar', icon: 'fijar', action: () => attempt('codigo:cambiar', { id: sesion.id, fijado: !sesion.fijado }) },
+    { label: sesion.archivada ? 'Desarchivar' : 'Archivar', icon: 'archivo', action: () => attempt('codigo:cambiar', { id: sesion.id, archivada: !sesion.archivada }) },
     { label: 'Abrir en una ventana nueva', icon: 'nuevo', action: () => request('ventana:nueva', { modo: 'code', id: sesion.id }) },
     'hr',
+    ...(sesion.id === actualId ? [{ heading: 'Vista de la transcripción' }, ...VISTAS.map(([id, label]) => ({
+      label, checked: vista() === id, action: async () => { await attempt('codigo:preferencias', { vista: id }); await refresh(); renderMensajes(); },
+    })), 'hr'] : []),
     {
       label: 'Eliminar…',
       icon: 'papelera',
@@ -334,8 +355,13 @@ function menuSesion(sesion) {
   ];
 }
 
+let verArchivadas = false;
+
 function renderSesiones() {
-  const sesiones = data.codigo?.sesiones ?? [];
+  const todas = data.codigo?.sesiones ?? [];
+  const archivadas = todas.filter((sesion) => sesion.archivada);
+  if (archivadas.length === 0) verArchivadas = false;
+  const sesiones = verArchivadas ? archivadas : todas.filter((sesion) => !sesion.archivada);
   codeList.replaceChildren(
     ...(sesiones.length === 0
       ? [h('li', { class: 'list-empty' }, 'Todavía no hay sesiones')]
@@ -356,6 +382,8 @@ function renderSesiones() {
             mas,
           );
         })),
+    ...(archivadas.length ? [h('li', { class: 'chat-row' }, h('button', { class: 'side-item suave', onclick: () => { verArchivadas = !verArchivadas; renderSesiones(); } },
+      icon(verArchivadas ? 'flecha-izq' : 'archivo', 'tiny'), h('span', { class: 'clip' }, verArchivadas ? 'Volver a recientes' : `Archivadas (${archivadas.length})`)))] : []),
   );
   codeList.hidden = !abiertosUi.recientes;
   $('#btn-code-recent').setAttribute('aria-expanded', String(abiertosUi.recientes));
@@ -447,7 +475,7 @@ function menuCarpetas() {
 }
 
 function menuPermisos() {
-  return PERMISOS.map(([id, label, detail]) => ({
+  return PERMISOS.filter(([id]) => id !== 'bypassPermissions' || prefs().permitirOmision).map(([id, label, detail]) => ({
     label, detail, checked: permisos() === id,
     action: () => attempt('codigo:preferencias', { permisos: id }),
   }));
@@ -542,10 +570,13 @@ function arbol(nodos, nivel = 0) {
   );
 }
 
+let archivoPedido = null;
+
 async function pintarArbol(cuerpo) {
+  archivoPedido = null;
   cuerpo.replaceChildren(h('p', { class: 'empty' }, 'Cargando archivos…'));
   const resultado = await attempt('codigo:archivos', actual.carpeta);
-  if (panelTipo !== 'archivos' || !panelAbierto) return;
+  if (panelTipo !== 'archivos' || !panelAbierto || archivoPedido) return;
   if (!resultado) return cuerpo.replaceChildren(h('p', { class: 'empty' }, 'No se pudieron leer los archivos.'));
   cuerpo.replaceChildren(
     h('div', { class: 'panel-toolbar' }, h('span', { class: 'clip', title: resultado.raiz }, resultado.raiz), iconButton('refrescar', 'Actualizar', () => pintarArbol(cuerpo))),
@@ -560,8 +591,9 @@ function pintarArchivos(cuerpo) {
 async function mostrarArchivo(ruta) {
   const cuerpo = panelEl.querySelector('.code-panel-body');
   if (!cuerpo || !actual) return;
+  archivoPedido = ruta;
   const resultado = await attempt('codigo:leer', { carpeta: actual.carpeta, ruta });
-  if (!resultado) return;
+  if (!resultado || archivoPedido !== ruta) return;
   cuerpo.replaceChildren(
     h('div', { class: 'panel-toolbar' }, h('button', { class: 'btn-quiet', onclick: () => pintarArbol(cuerpo) }, '← Archivos'), h('span', { class: 'clip', title: ruta }, ruta), iconButton('copiar', 'Copiar', (event) => copyText(resultado.contenido, event.currentTarget))),
     h('pre', { class: 'artifact-source' }, resultado.contenido),
@@ -628,35 +660,94 @@ function pintarTerminal(cuerpo) {
   campo.focus();
 }
 
+// Navegador integrado: una vista aislada, sin acceso a Rusty. main.js decide qué cookies conserva.
+let paginaNavegador = '';
+
+const completarUrl = (texto) => {
+  const url = String(texto ?? '').trim();
+  return !url || /^[a-z]+:\/\//i.test(url) ? url : `${/^(localhost|[\d.]+)(:|\/|$)/i.test(url) ? 'http' : 'https'}://${url}`;
+};
+const esWeb = (url) => /^https?:\/\//i.test(url);
+
 function pintarNavegador(cuerpo) {
-  const marco = h('iframe', { class: 'code-browser', title: 'Navegador', sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups' });
-  const campo = h('input', { class: 'field', type: 'text', value: 'http://localhost:3000', placeholder: 'http://localhost:3000', spellcheck: false, 'aria-label': 'Dirección' });
+  const campo = h('input', { class: 'field', type: 'text', value: paginaNavegador, placeholder: 'http://localhost:3000', spellcheck: false, 'aria-label': 'Dirección' });
+  const zona = h('div', { class: 'code-browser' }, h('p', { class: 'empty' }, 'Escribí una dirección para verla acá.'));
+  let marco = null;
   const abrir = () => {
-    let url = campo.value.trim();
+    const url = completarUrl(campo.value);
     if (!url) return;
-    if (!/^[a-z]+:\/\//i.test(url)) url = `http://${url}`;
-    if (!/^https?:\/\//i.test(url)) return toast('Solo se pueden abrir direcciones http o https.');
-    marco.src = url;
+    if (!esWeb(url)) { toast('Solo se pueden abrir direcciones http o https.'); return; }
+    paginaNavegador = url;
+    if (marco) { marco.loadURL(url).catch(() => {}); return; }
+    marco = h('webview', { src: url, partition: `navegador-${actual.id}` });
+    const seguir = ({ url: nueva }) => { if (esWeb(nueva)) { paginaNavegador = nueva; campo.value = nueva; } };
+    marco.addEventListener('did-navigate', seguir);
+    marco.addEventListener('did-navigate-in-page', (evento) => { if (evento.isMainFrame) seguir(evento); });
+    marco.addEventListener('did-start-loading', () => fallo.replaceChildren());
+    marco.addEventListener('did-fail-load', ({ isMainFrame, errorCode, errorDescription }) => {
+      if (isMainFrame && errorCode !== -3) fallo.replaceChildren(`No se pudo abrir la página (${errorDescription}).`);
+    });
+    zona.replaceChildren(marco);
   };
+  const fallo = h('div', { class: 'browser-note', role: 'status' });
   campo.addEventListener('keydown', (event) => { if (event.key === 'Enter') abrir(); });
   const abrirFuera = () => {
-    let url = campo.value.trim();
-    if (!/^[a-z]+:\/\//i.test(url)) url = `http://${url}`;
-    if (/^https?:\/\//i.test(url)) window.open(url, '_blank');
+    const url = completarUrl(campo.value);
+    if (esWeb(url)) attempt('sistema:abrir', { que: 'url', url });
     else toast('Solo se pueden abrir direcciones http o https.');
   };
   cuerpo.replaceChildren(
-    h('div', { class: 'panel-toolbar browser-bar' }, campo, iconButton('refrescar', 'Ir', abrir), iconButton('web', 'Abrir en el navegador', abrirFuera)),
-    h('div', { class: 'browser-note' }, 'Algunos sitios no permiten mostrarse dentro de la app; ábrelos en el navegador.'),
-    marco,
+    h('div', { class: 'panel-toolbar browser-bar' },
+      iconButton('flecha-izq', 'Atrás', () => { if (marco?.canGoBack()) marco.goBack(); }), campo,
+      iconButton('refrescar', 'Ir', () => { if (marco && completarUrl(campo.value) === paginaNavegador) marco.reload(); else abrir(); }),
+      iconButton('web', 'Abrir en el navegador', abrirFuera)),
+    fallo, zona,
   );
-  abrir();
+  if (campo.value) abrir();
+  else campo.focus();
+}
+
+function verEnNavegador(url) {
+  paginaNavegador = url;
+  panelTipo = 'navegador';
+  dibujarPanel(true);
+}
+
+// Los enlaces de las respuestas se abren en el panel. Con Ctrl van al navegador del sistema.
+messagesEl.addEventListener('click', (event) => {
+  const enlace = event.target.closest('a[href]');
+  if (!enlace || !esWeb(enlace.href) || event.ctrlKey || prefs().enlacesDentro === false) return;
+  event.preventDefault();
+  verEnNavegador(enlace.href);
+});
+
+// Al terminar, muestra el último archivo que escribió Claude dentro de la carpeta.
+async function mostrarEscrito(sesion) {
+  if (prefs().abrirArchivos === false) return;
+  const escrito = sesion.mensajes.at(-1)?.bloques?.findLast((b) => b.t === 'herramienta' && /^write$/i.test(b.nombre ?? '') && b.resultado && !b.resultado.error)?.entrada?.file_path;
+  if (!escrito) return;
+  const plana = (ruta) => ruta.replaceAll('\\', '/').replace(/\/$/, '');
+  const raiz = `${plana(sesion.carpeta)}/`;
+  const completa = plana(escrito);
+  const relativa = completa.toLowerCase().startsWith(raiz.toLowerCase()) ? completa.slice(raiz.length) : /^([a-z]:|\/)/i.test(completa) ? null : completa;
+  if (!relativa) return;
+  if (!panelAbierto || panelTipo !== 'archivos') {
+    panelTipo = 'archivos';
+    dibujarPanel(true);
+  }
+  await mostrarArchivo(relativa);
 }
 
 /* ---------- Eventos ---------- */
 
 prompt.addEventListener('input', updateComposer);
 prompt.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && !event.shiftKey && !prompt.value && sugerencia()) {
+    event.preventDefault();
+    prompt.value = sugerencia();
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   enviarTexto(prompt.value);
@@ -669,7 +760,7 @@ box.querySelector('#code-folder-opt').addEventListener('click', (event) => openM
 box.querySelector('#code-local-opt').addEventListener('click', (event) => openMenu(event.currentTarget, [
   { heading: 'Dónde se ejecuta' },
   { label: 'Local', detail: 'En este equipo', checked: true, action: () => {} },
-  { label: 'Nube (Claude Code en la web)', detail: 'No disponible en Rusty', action: () => toast('La ejecución en la nube de Claude Code no está disponible en Rusty: las sesiones se ejecutan en este equipo.') },
+  ...(data.variante === 'distribuible' ? [] : [{ label: 'Nube', detail: 'Se abre en claude.ai/code, en tu navegador', action: () => attempt('sistema:abrir', { que: 'url', url: 'https://claude.ai/code' }) }]),
 ]));
 box.querySelector('#code-perm-opt').addEventListener('click', (event) => openMenu(event.currentTarget, menuPermisos()));
 box.querySelector('#code-model-opt').addEventListener('click', (event) => openMenu(event.currentTarget, menuModelo()));
@@ -723,7 +814,7 @@ window.addEventListener('code-orden', async ({ detail }) => {
     else toast('Abre una sesión para llevarla a otra ventana.');
   }
   if (orden === 'sesion-anterior' || orden === 'sesion-siguiente') {
-    const lista = data.codigo?.sesiones ?? [];
+    const lista = (data.codigo?.sesiones ?? []).filter((sesion) => !sesion.archivada);
     if (lista.length === 0) return;
     const indice = lista.findIndex((sesion) => sesion.id === actualId);
     const paso = orden === 'sesion-anterior' ? -1 : 1;
@@ -736,9 +827,11 @@ window.rusty.alAvanceCodigo((id, sesion, live) => {
   if (route().mode !== 'code') return;
   if (actualId === id) {
     const cerca = nearBottom();
+    const termino = enCurso && !live && !sesion.viva;
     actual = sesion;
     enCurso = live;
     renderMensajes();
+    if (termino) mostrarEscrito(sesion);
     updateComposer();
     if (cerca) requestAnimationFrame(toBottom);
   }

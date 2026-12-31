@@ -3,19 +3,27 @@
 // por eso la ventana se crea a mano desde el menú Ayuda → Acerca de Claude.
 const { BrowserWindow, app, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const actualizador = require('./actualizador');
+const variante = require('./variante');
 
 const AYUDA = 'https://support.claude.com/';
 let ventana = null;
 let instalado = false;
 
+// Lo que cuenta el actualizador, en una frase.
+function explicar({ disponible, fase, version, actual, error }) {
+  if (!disponible) return 'Esta copia corre desde el código fuente: se actualiza con git y npm install. Para recibir versiones nuevas solas, instalala con npm run instalador.';
+  if (fase === 'al-dia') return `Tenés la última versión (${actual}).`;
+  if (fase === 'lista') return `La versión ${version} está lista. Se instala desde Configuración → Aplicación de escritorio.`;
+  if (fase === 'demorada') return `Hay una versión ${version}; espera a que dejes la conexión de uso medido.`;
+  return error ?? 'Buscando…';
+}
+
 function instalar() {
   if (instalado) return;
   instalado = true;
-  ipcMain.handle('acerca:version', () => ({ version: app.getVersion() }));
-  ipcMain.handle(
-    'acerca:actualizaciones',
-    () => 'No se ha podido comprobar si hay actualizaciones. Esta copia local de Rusty no tiene actualizador automático: actualiza las dependencias con npm install y vuelve a abrir la app.',
-  );
+  ipcMain.handle('acerca:version', () => ({ version: app.getVersion(), distribuible: variante.distribuible }));
+  ipcMain.handle('acerca:actualizaciones', async () => explicar(await actualizador.buscar()));
   ipcMain.handle('acerca:ayuda', () => shell.openExternal(AYUDA));
   ipcMain.handle('acerca:soporte', () => shell.openExternal(AYUDA));
   ipcMain.handle('acerca:cerrar', (event) => {
@@ -35,7 +43,7 @@ function abrir(padre) {
     width: 306,
     height: 421,
     parent: padre && !padre.isDestroyed() ? padre : undefined,
-    title: 'Acerca de Claude',
+    title: `Acerca de ${variante.producto}`,
     show: false,
     frame: true,
     resizable: false,
@@ -62,4 +70,4 @@ function abrir(padre) {
   return ventana;
 }
 
-module.exports = { abrir };
+module.exports = { abrir, explicar };

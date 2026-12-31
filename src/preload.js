@@ -21,7 +21,10 @@ const PEDIDOS = [
   'dueto:enviar',
   'ventana:nueva', 'ventana:principal', 'ventana:rapida', 'rapida:cerrar',
   'sistema:info', 'sistema:copiar-id', 'sistema:abrir', 'sistema:limpiar-cache', 'sistema:reiniciar', 'sistema:devtools',
-  'sistema:aceleracion', 'sistema:comentario',
+  'sistema:aceleracion', 'sistema:comentario', 'sistema:diagnostico', 'sistema:dictar', 'sistema:avisar-prueba',
+  'actualizar:ver', 'actualizar:buscar', 'actualizar:instalar', 'actualizar:origen',
+  'conectores:conectar', 'conectores:cancelar', 'conectores:desconectar', 'conectores:agregar', 'conectores:quitar',
+  'perfil:ver', 'perfil:guardar', 'perfil:foto', 'perfil:exportar', 'codigo:configuracion',
 ];
 
 contextBridge.exposeInMainWorld('rusty', {

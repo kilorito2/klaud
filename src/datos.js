@@ -26,7 +26,75 @@ const AJUSTES = {
   avisosAuto: true,
   idInstalacion: null,
   mcpPermisos: {},
+  // Cuenta y apariencia
+  apodo: '',
+  trabajo: '',
+  idioma: 'es',
+  fuenteInterfaz: 'predeterminada',
+  fuenteRespuestas: 'interfaz',
+  contraste: 'sistema',
+  conversacionesDinamicas: true,
+  bajarAlEnviar: true,
+  atajosTecla: true,
+  fuenteCodigo: '',
+  tamanoCodigo: 12,
+  buscarChats: true,
+  // Notificaciones de Windows
+  avisoPermiso: 'banner',
+  avisoPregunta: 'banner',
+  avisoCompletada: 'banner',
+  avisoProgramada: 'banner',
+  sonidoAviso: 'sistema',
+  llamarAtencion: false,
+  silencioActivo: false,
+  silencioDesde: '22:00',
+  silencioHasta: '07:00',
+  silencioDias: [0, 1, 2, 3, 4, 5, 6],
+  // Aplicación. `null` = todavía no se eligió: lo decide main.js según cómo se instaló.
+  ejecutarAlInicio: null,
+  atajoDictado: '',
+  mantenerActiva: false,
+  activaTrabajando: true,
+  activaConBateria: true,
+  pausarMedida: true,
+  preguntarDescarga: true,
+  actualizarSolo: true,
+  origenActualizaciones: '',
+  plantillasFijas: [],
 };
+
+const AVISOS = ['banner', 'insignia', 'no'];
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const FUENTES = ['predeterminada', 'sistema', 'atkinson', 'dislexia'];
+// Qué valores acepta cada ajuste. Lo que no pasa la regla se ignora y queda como estaba.
+const una = (opciones) => (valor) => (opciones.includes(valor) ? valor : undefined);
+const logico = (valor) => (typeof valor === 'boolean' ? valor : undefined);
+const texto = (largo) => (valor) => (typeof valor === 'string' ? valor.trim().slice(0, largo) : undefined);
+const hora = (valor) => (HORA.test(valor) ? valor : undefined);
+const REGLAS = {
+  apodo: texto(60),
+  trabajo: texto(60),
+  idioma: una(['es', 'en']),
+  fuenteInterfaz: una(FUENTES),
+  fuenteRespuestas: una(['interfaz', 'serif', ...FUENTES.slice(1)]),
+  contraste: una(['sistema', 'aumentado']),
+  // Va dentro de una regla CSS: solo nombres de fuente comunes.
+  fuenteCodigo: (valor) => (typeof valor === 'string' && /^[\p{L}\p{N} ._-]{0,60}$/u.test(valor.trim()) ? valor.trim() : undefined),
+  tamanoCodigo: (valor) => (Number.isInteger(Number(valor)) && valor >= 10 && valor <= 20 ? Number(valor) : undefined),
+  avisoPermiso: una(AVISOS),
+  avisoPregunta: una(AVISOS),
+  avisoCompletada: una(['banner', 'no']),
+  avisoProgramada: una(AVISOS),
+  sonidoAviso: una(['sistema', 'ninguno']),
+  silencioDesde: hora,
+  silencioHasta: hora,
+  silencioDias: (valor) => (Array.isArray(valor) ? [0, 1, 2, 3, 4, 5, 6].filter((dia) => valor.includes(dia)) : undefined),
+  atajoDictado: texto(60),
+  origenActualizaciones: texto(500),
+  plantillasFijas: (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string'))].slice(0, 20) : undefined),
+};
+for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'llamarAtencion', 'silencioActivo',
+  'ejecutarAlInicio', 'mantenerActiva', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
 const IMAGENES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
@@ -128,6 +196,11 @@ function cambiarAjustes(cambios) {
   for (const clave of ['cerrarABandeja', 'aceleracionHardware', 'leerRespuestas', 'saludarPorNombre', 'reducirMovimiento', 'avisosAuto']) {
     if (typeof cambios[clave] === 'boolean') ajustes[clave] = cambios[clave];
   }
+  for (const [clave, regla] of Object.entries(REGLAS)) {
+    if (!Object.hasOwn(cambios, clave)) continue;
+    const valor = regla(cambios[clave]);
+    if (valor !== undefined) ajustes[clave] = valor;
+  }
   for (const nombre of Object.keys(AJUSTES.plugins)) {
     if (typeof cambios.plugins?.[nombre] === 'boolean') ajustes.plugins[nombre] = cambios.plugins[nombre];
   }
@@ -176,6 +249,56 @@ async function leerClave() {
     // Se cifró con otra cuenta de Windows: hay que volver a ponerla.
     return null;
   }
+}
+
+// Otros secretos (sesiones de los conectores), con el mismo cifrado y en un archivo aparte.
+async function guardarSecreto(nombre, valor) {
+  const guardados = leer(ruta('secretos.json'), {});
+  if (valor === null) delete guardados[nombre];
+  else {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite cifrar la sesión en este equipo, así que no la guardé.');
+    const cifrado = (await safeStorage.encryptStringAsync(JSON.stringify(valor))).toString('base64');
+    // Se vuelve a leer: otro conector pudo guardar el suyo mientras se cifraba.
+    Object.assign(guardados, leer(ruta('secretos.json'), {}));
+    guardados[nombre] = cifrado;
+  }
+  escribir(ruta('secretos.json'), guardados);
+}
+
+async function leerSecreto(nombre) {
+  const cifrado = leer(ruta('secretos.json'), {})[nombre];
+  if (!cifrado) return null;
+  try {
+    return JSON.parse((await safeStorage.decryptStringAsync(Buffer.from(cifrado, 'base64'))).result);
+  } catch {
+    return null;
+  }
+}
+
+// Perfil local: nombre de usuario, presentación, foto y artefactos elegidos.
+const perfilVacio = { usuario: '', presentacion: '', foto: null, artefactos: [], creado: null };
+const verPerfil = () => ({ ...perfilVacio, ...leer(ruta('perfil.json'), {}) });
+function guardarPerfil(cambios) {
+  const perfil = verPerfil();
+  if (typeof cambios.usuario === 'string') {
+    const usuario = cambios.usuario.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{1,29}$/.test(usuario)) throw new Error('El usuario lleva entre 2 y 30 letras, números, puntos o guiones.');
+    perfil.usuario = usuario;
+  }
+  if (typeof cambios.presentacion === 'string') perfil.presentacion = cambios.presentacion.trim().slice(0, 300);
+  if (Array.isArray(cambios.artefactos)) perfil.artefactos = cambios.artefactos.filter((id) => artefactos.has(id));
+  if (cambios.foto === null) perfil.foto = null;
+  if (Buffer.isBuffer(cambios.foto)) {
+    const imagen = nativeImage.createFromBuffer(cambios.foto);
+    if (imagen.isEmpty()) throw new Error('No pude leer esa imagen. Probá con un PNG o JPG.');
+    const { width, height } = imagen.getSize();
+    const lado = Math.min(width, height);
+    const recorte = imagen.crop({ x: Math.floor((width - lado) / 2), y: Math.floor((height - lado) / 2), width: lado, height: lado });
+    perfil.foto = `data:image/png;base64,${recorte.resize({ width: 256, height: 256, quality: 'best' }).toPNG().toString('base64')}`;
+  }
+  if (perfil.usuario && !perfil.creado) perfil.creado = Date.now();
+  escribir(ruta('perfil.json'), perfil);
+  return perfil;
 }
 
 const verAjustes = () => {
@@ -447,7 +570,42 @@ function leerCarpeta(carpeta) {
   return { archivos, omitidos };
 }
 
+// Un mcp.json con un error de formato se lee como vacío; escribir encima borraría los conectores.
+function configMcpEditable() {
+  try {
+    if (fs.existsSync(rutaMcp())) JSON.parse(fs.readFileSync(rutaMcp(), 'utf8'));
+  } catch {
+    throw new Error('mcp.json tiene un error de formato. Corregilo antes de cambiar los conectores.');
+  }
+  return leerConfigMcp();
+}
+
+// Agrega un conector remoto a mcp.json sin tocar los demás.
+function agregarConector({ nombre, url }) {
+  nombre = String(nombre ?? '').trim();
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u.test(nombre)) throw new Error('Poné un nombre con letras, números, espacios, puntos o guiones.');
+  let direccion;
+  try { direccion = new URL(String(url ?? '').trim()); } catch { throw new Error('La dirección no es válida.'); }
+  const local = ['localhost', '127.0.0.1'].includes(direccion.hostname);
+  if (direccion.protocol !== 'https:' && !(local && direccion.protocol === 'http:')) throw new Error('La dirección tiene que empezar con https://.');
+  const config = configMcpEditable();
+  if (config.mcpServers[nombre]) throw new Error('Ya hay un conector con ese nombre.');
+  config.mcpServers[nombre] = { type: 'http', url: direccion.href };
+  guardarConfigMcp(JSON.stringify(config));
+  return leerConfigMcp();
+}
+
+function quitarConector(nombre) {
+  const config = configMcpEditable();
+  if (!config.mcpServers[nombre]) throw new Error('Ese conector ya no existe.');
+  delete config.mcpServers[nombre];
+  guardarConfigMcp(JSON.stringify(config));
+  return leerConfigMcp();
+}
+
 module.exports = {
+  agregarConector, quitarConector,
+  guardarSecreto, leerSecreto, verPerfil, guardarPerfil,
   iniciar, chats, proyectos, artefactos, rutaDatos,
   verAjustes, cambiarAjustes, guardarClave, leerClave, alCambiarAjustes, permitirHerramienta, revocarPermisos,
   leerConfigMcp, guardarConfigMcp, rutaMcp,

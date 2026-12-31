@@ -1,5 +1,5 @@
 const {
-  app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, nativeTheme, shell, globalShortcut, screen, session, clipboard,
+  app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, nativeTheme, shell, globalShortcut, screen, session, clipboard,
 } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -9,9 +9,19 @@ const acerca = require('./acerca');
 const chats = require('./chats');
 const artefactos = require('./artefactos');
 const datos = require('./datos');
+const variante = require('./variante');
+const avisos = require('./avisos');
+const energia = require('./energia');
+const inicio = require('./inicio');
+const actualizador = require('./actualizador');
+const dictado = require('./dictado');
 
 // Solo en desarrollo: carpeta de datos propia (la usan las pruebas end-to-end).
 if (!app.isPackaged && process.env.RUSTY_DATA_DIR) app.setPath('userData', process.env.RUSTY_DATA_DIR);
+// La edición para distribuir guarda lo suyo aparte, por si conviven las dos en el mismo equipo.
+else if (app.isPackaged && variante.distribuible && !app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Rusty API'));
+}
 
 // La aceleración de hardware se decide antes de que Electron esté listo.
 try {
@@ -22,7 +32,9 @@ try {
 }
 
 artefactos.registrarEsquema();
-app.setAppUserModelId('com.rusty.desktop');
+// Windows muestra las notificaciones a nombre del acceso directo con este mismo id; sin instalar,
+// la forma admitida es usar el ejecutable.
+app.setAppUserModelId(app.isPackaged ? (variante.distribuible ? 'com.rusty.api' : 'com.rusty.desktop') : process.execPath);
 
 const PALETAS = {
   oscura: {
@@ -44,9 +56,6 @@ const ventanas = new Set();
 let mainWindow = null;
 let quickWindow = null;
 let tray = null;
-let atajoActual = null;
-let atajoDeseado = null;
-let atajoError = null;
 let saliendo = false;
 let quitting = false;
 
@@ -103,6 +112,29 @@ function confine(contents, win) {
   });
   contents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame ? event.url !== contents.getURL() : !artefactos.esVista(event.url)) event.preventDefault();
+  });
+}
+
+// Navegador del panel de Code: páginas ajenas, sin acceso a Rusty ni al sistema. La partición la
+// decide esta función y no la página, según Configuración → Code → Conservar cookies.
+function protegerNavegador(win) {
+  win.webContents.on('will-attach-webview', (event, preferencias, params) => {
+    const sesion = /^navegador-([\w-]{1,80})$/.exec(params.partition ?? '')?.[1];
+    if (!sesion || !/^https?:\/\//i.test(params.src ?? '')) { event.preventDefault(); return; }
+    delete preferencias.preload;
+    Object.assign(preferencias, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false });
+    const cookies = chats.preferenciasCodigo().cookies;
+    preferencias.partition = cookies === 'compartidas' ? 'persist:navegador' : cookies === 'sesion' ? `persist:navegador-${sesion}` : 'navegador';
+  });
+  win.webContents.on('did-attach-webview', (_event, contenido) => {
+    contenido.session.setPermissionRequestHandler((_contenido, _permiso, responder) => responder(false));
+    contenido.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) contenido.loadURL(url).catch(() => {});
+      return { action: 'deny' };
+    });
+    contenido.on('will-frame-navigate', (event) => {
+      if (!/^(https?|about|blob|data):/i.test(event.url)) event.preventDefault();
+    });
   });
 }
 
@@ -168,12 +200,14 @@ function mostrarPrincipal(opciones = {}) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (opciones.configuracion) mainWindow.webContents.send('orden', 'configuracion');
     if (opciones.chatId) mainWindow.webContents.send('orden', 'abrir-chat', opciones.chatId);
+    if (opciones.sesionId) mainWindow.webContents.send('orden', 'abrir-codigo', opciones.sesionId);
   };
   if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', avisar);
   else avisar();
 }
 
-function createWindow(ruta) {
+// Con `oculta`, la ventana se prepara pero no aparece: Rusty queda en la bandeja.
+function createWindow(ruta, { oculta = false } = {}) {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -191,11 +225,13 @@ function createWindow(ruta) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true,
     },
   });
 
   // Se muestra recién cuando está pintada, para que no haya un destello blanco.
-  win.once('ready-to-show', () => win.show());
+  if (!oculta) win.once('ready-to-show', () => win.show());
+  win.on('focus', () => avisos.limpiar(win));
   // El zoom queda guardado entre sesiones, y recargar cierra cualquier diálogo.
   win.webContents.on('did-finish-load', () => {
     oscurecidas.delete(win);
@@ -205,6 +241,7 @@ function createWindow(ruta) {
     ajustarBarra(win);
   });
   confine(win.webContents, win);
+  protegerNavegador(win);
   win.on('close', (event) => {
     if (quitting) return;
     if (datos.verAjustes().cerrarABandeja) {
@@ -244,44 +281,54 @@ function crearBandeja() {
   tray.on('double-click', () => mostrarPrincipal());
 }
 
+// Atajo global de un ajuste. Si no se puede registrar, queda el anterior y se explica por qué.
+function crearAtajo(clave, accion) {
+  return {
+    actual: '',
+    error: null,
+    aplicar(ajustes, cambios, estricto) {
+      const pedido = String(ajustes[clave] ?? '').trim();
+      if (pedido === this.actual && !Object.hasOwn(cambios, clave)) return;
+      if (pedido && !(pedido === this.actual && globalShortcut.isRegistered(pedido))) {
+        let registrado = false;
+        try { registrado = globalShortcut.register(pedido, accion); } catch { /* combinación no válida */ }
+        if (!registrado) {
+          const error = `No se puede usar el atajo "${pedido}": no es válido o lo usa otra aplicación.`;
+          if (estricto && Object.hasOwn(cambios, clave)) throw new Error(error);
+          this.error = error;
+          return;
+        }
+      }
+      if (this.actual && this.actual !== pedido) {
+        try { globalShortcut.unregister(this.actual); } catch { /* nada */ }
+      }
+      this.actual = pedido;
+      this.error = null;
+    },
+  };
+}
+
+const ATAJOS = {
+  rapido: crearAtajo('atajoRapido', () => toggleQuick()),
+  // Trae Rusty al frente, con el cursor en el mensaje, y empieza a dictar.
+  dictado: crearAtajo('atajoDictado', () => {
+    mostrarPrincipal();
+    mainWindow.webContents.send('orden', 'dictar');
+  }),
+};
+
 // Aplica en el proceso principal lo que cambió en los ajustes guardados.
-function aplicarNativo(ajustes, cambios = {}, { estricto = true } = {}) {
+function aplicarNativo(ajustes, cambios, { estricto = true } = {}) {
+  cambios ??= {};
   nativeTheme.themeSource = ['light', 'dark', 'system'].includes(ajustes.tema) ? ajustes.tema : 'dark';
-  if (Object.prototype.hasOwnProperty.call(cambios ?? {}, 'zoomInterfaz')) {
+  if (Object.hasOwn(cambios, 'zoomInterfaz')) {
     for (const win of ventanas) aplicarZoomBase(win);
   }
 
-  const atajo = typeof ajustes.atajoRapido === 'string' ? ajustes.atajoRapido.trim() : '';
-  const cambioAtajo = Object.prototype.hasOwnProperty.call(cambios ?? {}, 'atajoRapido');
-  if (cambioAtajo || atajo !== atajoDeseado) {
-    let registrado = true;
-    if (atajo && !(atajo === atajoActual && globalShortcut.isRegistered(atajo))) {
-      try {
-        registrado = globalShortcut.register(atajo, toggleQuick);
-      } catch {
-        registrado = false;
-      }
-    }
-    if (!registrado) {
-      atajoError = `No se puede usar el atajo "${atajo}": no es válido o lo usa otra aplicación.`;
-      if (estricto) throw new Error(atajoError);
-      // En el arranque no se corta nada: la ventana rápida sigue disponible desde la bandeja.
-      atajoDeseado = atajo;
-      for (const win of ventanas) {
-        if (!win.isDestroyed()) {
-          win.setBackgroundColor(fondoActual());
-          ajustarBarra(win);
-        }
-      }
-      return;
-    }
-    if (atajoActual && atajoActual !== atajo) {
-      try { globalShortcut.unregister(atajoActual); } catch { /* nada */ }
-    }
-    atajoActual = atajo;
-    atajoDeseado = atajo;
-    atajoError = null;
-  }
+  // En el arranque no se corta nada: la ventana rápida sigue disponible desde la bandeja.
+  for (const atajo of Object.values(ATAJOS)) atajo.aplicar(ajustes, cambios, estricto);
+  if (Object.hasOwn(cambios, 'ejecutarAlInicio')) inicio.aplicar(Boolean(ajustes.ejecutarAlInicio));
+  energia.aplicar(ajustes);
 
   for (const win of ventanas) {
     if (win.isDestroyed()) continue;
@@ -309,20 +356,38 @@ function datosDiagnostico() {
   ].join('\n');
 }
 
+function salir({ reabrir = false } = {}) {
+  if (reabrir) app.relaunch();
+  quitting = true;
+  app.quit();
+}
+
+// Mismo trato que en chats.js: `{ resultado }` si salió bien o `{ error }` con el mensaje.
+function atenderSistema(canal, accion) {
+  ipcMain.handle(canal, async (event, valor) => {
+    try {
+      return { resultado: await accion(valor ?? {}, event) };
+    } catch (error) {
+      console.error(`[IPC ${canal}]`, error);
+      return { error: error.message };
+    }
+  });
+}
+
 function registrarSistema() {
-  ipcMain.handle('ventana:nueva', (_event, { modo, id } = {}) => {
+  atenderSistema('ventana:nueva', ({ modo, id } = {}) => {
     const ruta = modo === 'code' && id ? `codigo=${encodeURIComponent(id)}` : id ? `chat=${encodeURIComponent(id)}` : undefined;
     createWindow(ruta);
     return true;
   });
-  ipcMain.handle('ventana:principal', (_event, opciones) => {
+  atenderSistema('ventana:principal', (opciones) => {
     mostrarPrincipal(opciones && typeof opciones === 'object' ? opciones : {});
     return true;
   });
-  ipcMain.handle('ventana:rapida', () => { toggleQuick(); return true; });
-  ipcMain.handle('rapida:cerrar', () => { quickWindow?.hide(); return true; });
+  atenderSistema('ventana:rapida', () => { toggleQuick(); return true; });
+  atenderSistema('rapida:cerrar', () => { quickWindow?.hide(); return true; });
 
-  ipcMain.handle('sistema:info', () => {
+  atenderSistema('sistema:info', () => {
     const ajustes = datos.verAjustes();
     return {
       version: app.getVersion(),
@@ -333,21 +398,24 @@ function registrarSistema() {
       plataforma: `${process.platform} ${os.release()} (${os.arch()})`,
       idInstalacion: ajustes.idInstalacion,
       usuario: (() => {
-        try { return os.userInfo().username; } catch { return 'usuario'; }
+        try { return os.userInfo().username; } catch { return ''; }
       })(),
       rutaDatos: path.join(app.getPath('userData'), 'datos'),
       rutaRegistros: app.getPath('logs'),
-      atajoActivo: Boolean(atajoActual) && globalShortcut.isRegistered(atajoActual),
-      atajoError,
+      atajoActivo: Boolean(ATAJOS.rapido.actual) && globalShortcut.isRegistered(ATAJOS.rapido.actual),
+      atajoError: ATAJOS.rapido.error,
+      dictadoError: ATAJOS.dictado.error,
+      inicio: inicio.ver(),
+      evitandoSuspension: energia.evitando(),
     };
   });
-  ipcMain.handle('sistema:copiar-id', () => {
+  atenderSistema('sistema:copiar-id', () => {
     const id = datos.verAjustes().idInstalacion;
     clipboard.writeText(id);
     return id;
   });
   // «Enviar comentarios» del menú del perfil: Rusty es local, así que se guarda en el equipo.
-  ipcMain.handle('sistema:comentario', (_event, texto) => {
+  atenderSistema('sistema:comentario', (texto) => {
     const contenido = String(texto ?? '').trim().slice(0, 20_000);
     if (!contenido) throw new Error('El comentario está vacío.');
     const carpeta = path.join(app.getPath('userData'), 'datos');
@@ -355,9 +423,9 @@ function registrarSistema() {
     const ruta = path.join(carpeta, 'comentarios.md');
     const fecha = new Date().toLocaleString('es-AR');
     fs.appendFileSync(ruta, `## ${fecha}\n\n${contenido}\n\n`, 'utf8');
-    return { resultado: { ruta } };
+    return { ruta };
   });
-  ipcMain.handle('sistema:abrir', async (_event, { que, url } = {}) => {
+  atenderSistema('sistema:abrir', async ({ que, url } = {}) => {
     if (que === 'url') {
       if (typeof url === 'string' && /^(https?:|mailto:)/i.test(url)) await shell.openExternal(url);
       return true;
@@ -372,49 +440,65 @@ function registrarSistema() {
       fs.mkdirSync(destino, { recursive: true });
     }
     else if (que === 'mcp') destino = datos.rutaMcp();
+    else if (que === 'settings-code') {
+      destino = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+      if (!fs.existsSync(destino)) throw new Error('Claude Code todavía no tiene un settings.json: se crea al cambiar algo con /config.');
+    }
     if (!destino) return false;
     const problema = await shell.openPath(destino);
     if (problema) throw new Error(problema);
     return true;
   });
-  ipcMain.handle('sistema:diagnostico', async () => {
+  atenderSistema('sistema:diagnostico', async () => {
     const informe = datosDiagnostico();
     const destino = path.join(app.getPath('downloads'), 'rusty-diagnostico.txt');
     fs.writeFileSync(destino, informe, 'utf8');
     shell.showItemInFolder(destino);
     return { ruta: destino, informe };
   });
-  ipcMain.handle('sistema:limpiar-cache', async () => {
+  atenderSistema('sistema:limpiar-cache', async () => {
     await session.defaultSession.clearCache();
-    app.relaunch();
-    quitting = true;
-    app.quit();
+    salir({ reabrir: true });
     return true;
   });
-  ipcMain.handle('sistema:reiniciar', () => {
-    app.relaunch();
-    quitting = true;
-    app.quit();
+  atenderSistema('sistema:reiniciar', () => {
+    salir({ reabrir: true });
     return true;
   });
-  ipcMain.handle('sistema:devtools', (event) => {
+  atenderSistema('sistema:devtools', (_valor, event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win) win.webContents.openDevTools({ mode: 'detach' });
     return true;
   });
-  ipcMain.handle('sistema:aceleracion', async (_event, { activar } = {}) => {
+  atenderSistema('sistema:aceleracion', async ({ activar } = {}) => {
     datos.cambiarAjustes({ aceleracionHardware: Boolean(activar) });
-    app.relaunch();
-    quitting = true;
-    app.quit();
+    salir({ reabrir: true });
     return true;
+  });
+  atenderSistema('sistema:dictar', () => dictado.iniciar());
+  atenderSistema('sistema:avisar-prueba', () => avisos.notificar({
+    clase: 'completada', titulo: 'Rusty', cuerpo: 'Así se ven los avisos de Rusty.', siempre: true,
+  }) ?? 'no');
+
+  atenderSistema('actualizar:ver', () => actualizador.ver());
+  atenderSistema('actualizar:buscar', () => actualizador.buscar());
+  atenderSistema('actualizar:instalar', () => actualizador.instalar(() => salir()));
+  atenderSistema('actualizar:origen', async (_valor, event) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Carpeta donde se publican las versiones nuevas', properties: ['openDirectory'],
+    });
+    if (canceled) return null;
+    datos.cambiarAjustes({ origenActualizaciones: filePaths[0] });
+    return filePaths[0];
   });
 }
 
 // Una sola copia a la vez, porque comparten lo guardado: abrirla de nuevo muestra la ventana.
 if (!app.requestSingleInstanceLock()) app.exit();
 
-app.on('second-instance', () => mostrarPrincipal());
+app.on('second-instance', (_event, argumentos) => {
+  if (!argumentos.includes('--oculto')) mostrarPrincipal();
+});
 
 app.on('before-quit', () => { quitting = true; });
 
@@ -425,6 +509,7 @@ app.on('will-quit', (event) => {
   try { globalShortcut.unregisterAll(); } catch { /* nada */ }
   tray?.destroy();
   tray = null;
+  actualizador.cerrar();
   chats.cerrar().catch(() => {}).finally(() => app.exit(0));
 });
 
@@ -438,7 +523,10 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   datos.alCambiarAjustes(aplicarNativo);
   artefactos.iniciar();
+  avisos.iniciar({ ventana: () => mainWindow, abrir: (destino) => mostrarPrincipal(destino) });
+  energia.iniciar({ trabajando: chats.trabajando });
   await chats.iniciar({
+    alCambiar: energia.revisar,
     alAbrirTerminal: (id) => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       // Se muestra sin quitarle el foco a la terminal donde se está escribiendo.
@@ -447,6 +535,16 @@ app.whenReady().then(async () => {
     },
   });
   aplicarNativo(datos.verAjustes(), {}, { estricto: false });
+  // La primera vez que se abre instalada, la edición personal queda para arrancar con Windows: sin
+  // Rusty en la bandeja nadie detecta las terminales. Se apaga en Aplicación de escritorio.
+  if (datos.verAjustes().ejecutarAlInicio === null && app.isPackaged) {
+    try { datos.cambiarAjustes({ ejecutarAlInicio: !variante.distribuible }); } catch (error) { console.error('[Inicio]', error); }
+  }
+  actualizador.iniciar({
+    avisarCambio: () => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('datos:cambio');
+    },
+  });
   nativeTheme.on('updated', () => {
     for (const win of ventanas) {
       if (win.isDestroyed()) continue;
@@ -496,7 +594,7 @@ app.whenReady().then(async () => {
   });
 
   crearBandeja();
-  mainWindow = createWindow();
+  mainWindow = createWindow(undefined, { oculta: inicio.oculto() });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().filter((win) => win !== quickWindow).length === 0) mainWindow = createWindow();

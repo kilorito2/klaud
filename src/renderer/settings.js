@@ -1,7 +1,9 @@
 // Configuración: ventana de dos paneles (navegación + sección) con la misma estructura
 // y lenguaje visual que Claude Desktop. Cada control está conectado a una función real.
 import { attempt, data, navigate, onData, refresh, request } from './store.js';
+import { accionesConector, agregarConector, ESTADOS_CONECTOR } from './connectors.js';
 import { editarMcp } from './pages.js';
+import { abrirPerfil, avatar, tienePerfil } from './profile.js';
 import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
 import { h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
@@ -29,25 +31,30 @@ const ICONOS = {
 };
 
 const SECCIONES = [
-  { id: 'cuenta', label: 'Cuenta', grupo: 1, palabras: 'perfil nombre acceso suscripcion clave api iniciar sesion comprobar id instalacion anthropic' },
+  { id: 'cuenta', label: 'Cuenta', grupo: 1, palabras: 'perfil foto apodo trabajo idioma nombre acceso suscripcion clave api iniciar sesion comprobar id instalacion anthropic' },
   { id: 'facturacion', label: 'Facturación', grupo: 1, palabras: 'plan pro factura pago suscripcion api consola' },
   { id: 'uso', label: 'Uso', grupo: 1, palabras: 'limites uso plan 5 horas semanal sesion actual todos los modelos creditos' },
-  { id: 'apariencia', label: 'Apariencia', grupo: 2, palabras: 'tema claro oscuro sistema ancho conversacion accesibilidad movimiento reducir' },
-  { id: 'tuclaude', label: 'Tu Claude', grupo: 2, palabras: 'instrucciones personales memoria chats personalizacion' },
+  { id: 'apariencia', label: 'Apariencia', grupo: 2, palabras: 'tema claro oscuro sistema ancho conversacion fuente letra tamaño codigo contraste dislexia desplazarse atajos tecla idioma accesibilidad movimiento reducir' },
+  { id: 'tuclaude', label: 'Tu Claude', grupo: 2, palabras: 'instrucciones personales memoria buscar chats personalizacion' },
   { id: 'capacidades', label: 'Capacidades', grupo: 2, palabras: 'artefactos graficos diagramas busqueda web leer paginas ejecutar codigo plugins voz leer respuestas dictado' },
-  { id: 'notificaciones', label: 'Notificaciones', grupo: 2, palabras: 'avisos notificaciones tareas programadas ventana rapida' },
+  { id: 'notificaciones', label: 'Notificaciones', grupo: 2, palabras: 'avisos notificaciones banners insignia sonido parpadeo permisos preguntas tarea completada tareas programadas' },
   { id: 'privacidad', label: 'Privacidad', grupo: 2, palabras: 'datos carpeta registros diagnostico privacidad' },
-  { id: 'bienestar', label: 'Bienestar', grupo: 2, palabras: 'descanso recordatorio pausa bienestar' },
+  { id: 'bienestar', label: 'Bienestar', grupo: 2, palabras: 'descanso recordatorio pausa bienestar horas de silencio no molestar' },
   { id: 'plugins', label: 'Plugins', grupo: 3, palabras: 'conectores mcp servidores herramientas mcp.json' },
-  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones' },
-  { id: 'aplicacion', label: 'Aplicación de escritorio', grupo: 4, palabras: 'version atajo entrada rapida bandeja aceleracion hardware diagnostico registros reiniciar atajos teclado' },
+  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones memoria estilo sugerencias flujos archivar navegador cookies transcripcion settings.json' },
+  { id: 'aplicacion', label: 'Aplicación de escritorio', grupo: 4, palabras: 'version actualizaciones inicio arranque windows descargas dictado suspender activa atajo entrada rapida bandeja aceleracion hardware diagnostico registros reiniciar atajos teclado' },
 ];
 
 const MODOS_CODIGO = [
   ['auto', 'Automático'], ['acceptEdits', 'Aceptar ediciones'], ['plan', 'Solo planificar'],
   ['manual', 'Preguntar'], ['dontAsk', 'No preguntar'], ['bypassPermissions', 'Sin permisos'],
 ];
-const ESTADOS_CONECTOR = { lista: 'Conectado', iniciando: 'Iniciando…', error: 'Error', detenido: 'Desactivado' };
+const TRABAJOS = ['Ingeniería de software', 'Producto', 'Diseño', 'Ciencia de datos', 'Marketing', 'Ventas', 'Finanzas', 'Operaciones', 'Recursos humanos', 'Legal', 'Educación', 'Estudiante', 'Investigación', 'Creación de contenido', 'Otro'];
+const FUENTES = [['predeterminada', 'Predeterminada'], ['sistema', 'Del sistema'], ['atkinson', 'Atkinson Hyperlegible Next'], ['dislexia', 'OpenDyslexic']];
+const NIVELES = [['no', 'Desactivado'], ['insignia', 'Solo insignia'], ['banner', 'Banners']];
+const DIAS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo']];
+export const IDIOMAS = [['es', 'Español'], ['en', 'English']];
+const distribuible = () => data.variante === 'distribuible';
 
 let dialog = null;
 let seccionActual = 'cuenta';
@@ -231,12 +238,16 @@ function segmentado(opciones, valor, accion, { iconos = false, etiqueta } = {}) 
   );
 }
 
+// Fila con un interruptor o una lista atados a un ajuste.
+const filaAjuste = (clave, titulo, descripcion) => fila(titulo, descripcion, conmutador(Boolean(data.ajustes[clave]), (valor) => cambiar({ [clave]: valor }), titulo));
+const filaLista = (clave, titulo, descripcion, opciones) => fila(titulo, descripcion, selector(opciones, data.ajustes[clave], (valor) => cambiar({ [clave]: valor }), { caja: true, etiqueta: titulo }));
+
 /* ---------- Secciones ---------- */
 
 function paneCuenta() {
   const ajustes = data.ajustes;
   const sub = data.suscripcion ?? { disponible: false, activa: false };
-  const usuario = sistema.usuario || 'usuario';
+  const usuario = sistema.usuario || '';
   const noticia = razon ? h('p', { class: 'cfg-aviso', role: 'alert' }, razon) : null;
 
   const estado = h('div', { class: 'cfg-status' });
@@ -336,25 +347,43 @@ function paneCuenta() {
   return [
     noticia,
     tituloSeccion('Perfil'),
+    fila(tienePerfil() ? 'Tu perfil' : 'Perfil', 'Foto, presentación y los artefactos que quieras mostrar. Se guarda en esta computadora.',
+      h('span', { class: 'cfg-perfil' }, avatar('perfil-foto chica'), boton(tienePerfil() ? 'Ver perfil' : 'Crear perfil', () => { dialog.close(); abrirPerfil(); }))),
     fila('Nombre completo', 'Así te llamamos en Rusty. Se guarda solo en esta computadora.', nombre),
+    fila('¿Cómo querés que Claude te llame?', 'Claude lo usa en los chats de Rusty.', h('input', {
+      class: 'cfg-input', type: 'text', value: ajustes.apodo ?? '', maxLength: 60, spellcheck: false, ariaLabel: '¿Cómo querés que Claude te llame?',
+      onchange: (evento) => cambiar({ apodo: evento.target.value }),
+    })),
+    fila('¿Qué describe mejor tu trabajo?', 'Ayuda a Claude a dar ejemplos que te sirvan.', selector(
+      [['', 'Elegí una opción'], ...TRABAJOS.map((trabajo) => [trabajo, trabajo])], ajustes.trabajo ?? '', (valor) => cambiar({ trabajo: valor }),
+      { caja: true, etiqueta: '¿Qué describe mejor tu trabajo?' },
+    )),
+    fila('Idioma', 'Idioma de los menús y las pantallas. Claude responde en el idioma en que le escribas.', selector(IDIOMAS, ajustes.idioma ?? 'es', cambiarIdioma, { caja: true, etiqueta: 'Idioma' })),
     fila('Saludarte por tu nombre en esta aplicación', 'Si lo desactivás, el saludo de inicio no usa tu nombre.', conmutador(ajustes.saludarPorNombre !== false, (valor) => cambiar({ saludarPorNombre: valor }), 'Saludarte por tu nombre en esta aplicación')),
     tituloGrupo('Acceso a Claude'),
+    distribuible() ? h('p', { class: 'cfg-parrafo' }, 'Rusty usa tu propia clave de la API de Claude. Se crea en platform.claude.com y el consumo se factura en tu cuenta.') : [
     h('div', { class: 'cfg-status-block' }, estado, h('div', { class: 'cfg-acciones' }, comprobar, iniciarSesion)),
     h('p', { class: 'cfg-parrafo' }, 'La suscripción usa el SDK oficial de Claude Agent con tu sesión de Claude Code (plan Pro o Max). La clave de la API es opcional y solo se usa si elegís esa vía o si la suscripción no está disponible en modo Automático.'),
     fila('Método de acceso', 'Automático usa la suscripción si está activa; si no, la clave de la API.', selector(
       [['auto', 'Automático (suscripción primero)'], ['suscripcion', 'Solo suscripción de Claude'], ['api', 'Solo clave de la API']],
       ajustes.modoAcceso ?? 'auto', (valor) => cambiar({ modoAcceso: valor }), { caja: true, etiqueta: 'Método de acceso' },
     )),
+    ],
     bloque(
-      'Clave de la API (alternativa)',
+      distribuible() ? 'Clave de la API' : 'Clave de la API (alternativa)',
       'Se guarda cifrada con tu cuenta de Windows y nunca llega a la interfaz. El plan Pro no incluye el uso de la API: se paga aparte en platform.claude.com.',
       h('div', { class: 'cfg-campo-fila' }, clave, guardarClave, quitarClave || null),
       mensajeClave,
     ),
     tituloGrupo('Instalación'),
     fila('ID de la instalación', h('code', { class: 'cfg-code' }, ajustes.idInstalacion ?? ''), boton('Copiar', copiarId, { clase: 'cfg-btn-ghost', title: 'Copiar ID de instalación' })),
-    fila('Cuenta de Anthropic', 'Gestioná tu cuenta, la seguridad, los dispositivos y la facturación en claude.ai.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/account'))),
+    !distribuible() && fila('Cuenta de Anthropic', 'Gestioná tu cuenta, la seguridad, los dispositivos y la facturación en claude.ai.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/account'))),
   ];
+}
+
+export async function cambiarIdioma(idioma) {
+  // Se recarga para volver a dibujar todo en el idioma nuevo.
+  if ((await attempt('ajustes:cambiar', { idioma })) !== undefined) location.reload();
 }
 
 function paneFacturacion() {
@@ -408,7 +437,7 @@ function paneUso() {
     if (falloUso) cuerpo.push(h('p', { class: 'cfg-aviso', role: 'alert' }, `No se pudo actualizar: ${falloUso}`));
     const actualizar = boton('Actualizar', () => consultarUso(true), { clase: 'cfg-btn-ghost' });
     actualizar.disabled = consultandoUso;
-    cuerpo.push(fila(consultandoUso ? 'Consultando tu plan…' : textoActualizado(uso), 'Son los límites de tu cuenta, los mismos que muestra /usage en Claude Code. Consultarlos no gasta cuota.', actualizar));
+    cuerpo.push(fila(consultandoUso ? 'Consultando tu plan…' : textoActualizado(uso), uso?.fuente === 'respuesta' ? 'Es el último dato que llegó junto con una respuesta de Claude.' : 'Son los límites de tu cuenta, los mismos que muestra /usage en Claude Code. Consultarlos no gasta cuota.', actualizar));
     if (uso?.extra) {
       cuerpo.push(fila('Uso extra', uso.extra.activo
         ? `Activado: si llegás a un límite, podés seguir con cobro aparte.${uso.extra.usado === null ? '' : ` Llevás usado el ${Math.round(uso.extra.usado * 100)}% de tu tope mensual.`}`
@@ -430,22 +459,33 @@ function paneApariencia() {
       ajustes.tema ?? 'dark', (valor) => cambiar({ tema: valor }), { iconos: true, etiqueta: 'Tema' },
     )),
     fila('Ancho de la conversación', 'El ancho máximo que pueden tener la conversación y el campo de mensaje.', selector(
-      [['estrecho', 'Estrecho'], ['estandar', 'Estándar'], ['ancho', 'Ancho']],
+      [['estrecho', 'Estrecho'], ['estandar', 'Mediano'], ['ancho', 'Ancho']],
       ajustes.anchoConversacion ?? 'estrecho', (valor) => cambiar({ anchoConversacion: valor }), { etiqueta: 'Ancho de la conversación' },
     )),
     fila('Zoom', 'Tamaño de toda la interfaz. Los atajos Ctrl + y Ctrl - lo ajustan temporalmente.', selector(
       [['0.9', '90%'], ['1', '100%'], ['1.1', '110%'], ['1.25', '125%']],
       String(ajustes.zoomInterfaz ?? 1), (valor) => cambiar({ zoomInterfaz: Number(valor) }), { etiqueta: 'Zoom' },
     )),
+    filaLista('fuenteInterfaz', 'Fuente de la interfaz', 'Atkinson y OpenDyslexic facilitan la lectura.', FUENTES),
+    filaLista('fuenteRespuestas', 'Fuente de las respuestas', 'La letra de los mensajes de Claude.', [['interfaz', 'Coincidir con la interfaz'], ['serif', 'Con serifa'], ...FUENTES.slice(1)]),
+    fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', h('input', {
+      class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código',
+      onchange: (evento) => cambiar({ fuenteCodigo: evento.target.value }),
+    })),
+    fila('Tamaño de fuente del código', null, selector([10, 11, 12, 13, 14, 16, 18, 20].map((n) => [String(n), `${n} px`]), String(ajustes.tamanoCodigo ?? 12), (valor) => cambiar({ tamanoCodigo: Number(valor) }), { etiqueta: 'Tamaño de fuente del código' })),
     tituloGrupo('Accesibilidad'),
+    filaLista('contraste', 'Contraste', 'Aumentado oscurece o aclara los textos secundarios y los bordes.', [['sistema', 'Automático'], ['aumentado', 'Aumentado']]),
     fila('Movimiento', 'Reduce las animaciones y transiciones de la interfaz.', selector(
-      [['sistema', 'Sistema'], ['reducido', 'Reducir']],
+      [['sistema', 'Automático'], ['reducido', 'Reducido']],
       ajustes.reducirMovimiento ? 'reducido' : 'sistema', (valor) => cambiar({ reducirMovimiento: valor === 'reducido' }), { etiqueta: 'Movimiento' },
     )),
     fila('Mensajes emergentes', 'Elegí si los avisos breves se cierran solos o esperan un clic.', selector(
-      [['auto', 'Cerrar automáticamente'], ['manual', 'Mantener hasta hacer clic']],
+      [['auto', 'Cerrar automáticamente'], ['manual', 'En pantalla']],
       ajustes.avisosAuto === false ? 'manual' : 'auto', (valor) => cambiar({ avisosAuto: valor === 'auto' }), { etiqueta: 'Mensajes emergentes' },
     )),
+    filaAjuste('conversacionesDinamicas', 'Conversaciones dinámicas', 'Dibuja solo los mensajes que se ven, para que los chats largos sean fluidos. Desactivalo si usás un lector de pantalla.'),
+    filaAjuste('bajarAlEnviar', 'Desplazarse al final al enviar', 'Al mandar un mensaje, la conversación baja hasta la respuesta.'),
+    filaAjuste('atajosTecla', 'Atajos de una sola tecla', 'Escribir en cualquier lugar empieza un mensaje y «/» abre la búsqueda.'),
   ];
 }
 
@@ -467,7 +507,8 @@ function paneTuClaude() {
       h('div', { class: 'cfg-campo-fila' }, instrucciones, guardar),
     ),
     tituloGrupo('Memoria'),
-    fila('Buscar y consultar chats', 'Rusty no sincroniza la memoria ni el historial de búsqueda de claude.ai. Si querés contexto entre chats, usá estas instrucciones o los archivos de un proyecto.', boton('Más información', () => abrirUrl('https://support.claude.com/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context'), { clase: 'cfg-btn-ghost' })),
+    filaAjuste('buscarChats', 'Buscar y consultar chats', 'Claude puede buscar en los chats guardados en esta computadora cuando le sirva para responder. Los de incógnito no se incluyen.'),
+    fila('Generar memoria a partir de los chats', 'Esa memoria la arma claude.ai en la nube y no se comparte con otras aplicaciones. Acá podés usar estas instrucciones o los archivos de un proyecto.', boton('Más información', () => abrirUrl('https://support.claude.com/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context'), { clase: 'cfg-btn-ghost' })),
   ];
 }
 
@@ -485,21 +526,36 @@ function paneCapacidades() {
       : 'Cálculos y análisis de datos en el sandbox de código de Anthropic.'),
     tituloGrupo('Voz'),
     fila('Leer las respuestas en voz alta', 'Usa las voces instaladas en Windows.', conmutador(Boolean(ajustes.leerRespuestas), (valor) => cambiar({ leerRespuestas: valor }), 'Leer las respuestas en voz alta')),
-    fila('Dictado', 'Electron no trae reconocimiento de voz: presioná Windows + H para dictar en el cuadro de texto.'),
+    fila('Dictado', 'Usa el reconocimiento de voz de Windows. Se abre con el micrófono del mensaje o con un atajo.', boton('Elegir atajo', () => irASeccion('aplicacion'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Conectores'),
-    fila('Servidores MCP', 'Las herramientas de tus servidores locales se ofrecen en el chat y piden permiso la primera vez.', boton('Administrar', () => irASeccion('plugins'))),
+    fila('Servidores MCP', 'Las herramientas de tus conectores se ofrecen en el chat y piden permiso la primera vez.', boton('Administrar', () => irASeccion('plugins'))),
   ];
 }
 
 function paneNotificaciones() {
   return [
     tituloSeccion('Notificaciones'),
+    h('p', { class: 'cfg-parrafo' }, 'Avisan cuando no estás mirando Rusty. Al tocarlas se abre el chat o la sesión.'),
     tituloGrupo('En esta computadora'),
-    fila('Notificaciones push', 'Rusty es una aplicación local: no envía notificaciones push, correos electrónicos ni avisos de Anthropic. Las respuestas, los permisos y las tareas se ven dentro de la app.'),
-    fila('Tareas programadas', 'Se ejecutan mientras Rusty está abierto. El resultado queda en un chat nuevo titulado «⏰ …».', boton('Abrir Programadas', () => { dialog.close(); navigate('programadas'); }, { clase: 'cfg-btn-ghost' })),
-    fila('Ventana rápida', 'Se abre con el atajo global y se oculta al perder el foco.', boton('Abrir ventana rápida', async () => { await attempt('ventana:rapida'); }, { clase: 'cfg-btn-ghost' })),
+    filaLista('avisoPermiso', 'Solicitudes de permiso', 'Claude necesita tu aprobación para usar una herramienta.', NIVELES),
+    !distribuible() && filaLista('avisoPregunta', 'Preguntas', 'Claude Code te pide en una terminal que elijas entre opciones.', NIVELES),
+    filaLista('avisoCompletada', 'Tarea completada', 'Cuando Claude termina de responder o una sesión de Code termina su trabajo.', NIVELES.filter(([id]) => id !== 'insignia')),
+    filaLista('avisoProgramada', 'Tareas programadas', 'Cuando una tarea programada termina o falla.', NIVELES),
+    filaLista('sonidoAviso', 'Sonido de notificación', 'Se reproduce cuando aparece una notificación.', [['sistema', 'Sonido del sistema'], ['ninguno', 'Ninguno']]),
+    filaAjuste('llamarAtencion', 'Llamar la atención en las notificaciones', 'Hace parpadear el icono de la barra de tareas cuando Claude necesita tu atención.'),
+    fila('Probar', 'Muestra un aviso de ejemplo. Si no aparece, revisá No molestar y los permisos de Rusty en Windows.', boton('Mostrar un aviso', async () => {
+      const como = await attempt('sistema:avisar-prueba');
+      if (como === 'no') toast('«Tarea completada» está desactivado, así que no se muestra ningún aviso.');
+      if (como === 'insignia') toast('Estás en horas de silencio: por ahora no se muestran banners.');
+    }, { clase: 'cfg-btn-ghost' })),
+    fila('Horas de silencio', ajustesSilencio(), boton('Configurar', () => irASeccion('bienestar'), { clase: 'cfg-btn-ghost' })),
+    !distribuible() && fila('Correo y teléfono', 'Los avisos por correo y en el teléfono los manda claude.ai desde la nube: se eligen en tu cuenta.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/notifications'), { clase: 'cfg-btn-ghost' })),
   ];
 }
+
+const ajustesSilencio = () => (data.ajustes.silencioActivo
+  ? `Sin banners de ${data.ajustes.silencioDesde} a ${data.ajustes.silencioHasta}.`
+  : 'Desactivadas.');
 
 function panePrivacidad() {
   const importacion = data.importacionClaude ?? {};
@@ -593,7 +649,19 @@ function paneBienestar() {
       [['0', 'Ninguno'], ['30', 'Cada 30 minutos'], ['60', 'Cada 60 minutos'], ['90', 'Cada 90 minutos']],
       String(ajustes.descansoCadaMin ?? 0), (valor) => cambiar({ descansoCadaMin: Number(valor) }), { caja: true, etiqueta: 'Recordatorios para tomar un descanso' },
     )),
-    h('p', { class: 'cfg-parrafo' }, 'Los recordatorios se muestran mientras Rusty esté abierto. El informe de bienestar y las horas de silencio de claude.ai no están disponibles en esta copia local.'),
+    filaAjuste('silencioActivo', 'Horas de silencio', 'En ese horario Rusty no muestra banners ni reproduce sonidos: solo queda la insignia.'),
+    ajustes.silencioActivo && fila('Horario', 'Si termina antes de lo que empieza, sigue hasta el día siguiente.', h('span', { class: 'cfg-horas' },
+      h('input', { class: 'cfg-input', type: 'time', value: ajustes.silencioDesde, ariaLabel: 'Desde', onchange: (evento) => cambiar({ silencioDesde: evento.target.value }) }),
+      h('span', {}, 'a'),
+      h('input', { class: 'cfg-input', type: 'time', value: ajustes.silencioHasta, ariaLabel: 'Hasta', onchange: (evento) => cambiar({ silencioHasta: evento.target.value }) }))),
+    ajustes.silencioActivo && fila('Días', null, h('div', { class: 'cfg-dias', role: 'group', 'aria-label': 'Días' }, DIAS.map(([dia, letra, nombre]) => {
+      const elegido = ajustes.silencioDias.includes(dia);
+      return h('button', {
+        type: 'button', class: elegido ? 'sel' : '', title: nombre, 'aria-label': nombre, 'aria-pressed': String(elegido),
+        onclick: () => cambiar({ silencioDias: elegido ? ajustes.silencioDias.filter((otro) => otro !== dia) : [...ajustes.silencioDias, dia] }),
+      }, letra);
+    }))),
+    h('p', { class: 'cfg-parrafo' }, 'Los recordatorios se muestran mientras Rusty esté abierto.'),
   ];
 }
 
@@ -604,7 +672,7 @@ function pintarListaPlugins(contenedor) {
   });
   if (servidores.length === 0) {
     contenedor.replaceChildren(h('p', { class: 'cfg-parrafo' }, (data.conectores ?? []).length === 0
-      ? 'No hay conectores configurados. Agregá servidores locales por stdio en mcp.json con el formato de claude_desktop_config.json.'
+      ? 'No hay conectores configurados. Agregá uno remoto con su dirección o un servidor local en mcp.json.'
       : 'Ningún conector coincide con el filtro.'));
     return;
   }
@@ -621,11 +689,7 @@ function pintarListaPlugins(contenedor) {
       servidor.error && h('p', { class: 'form-error' }, servidor.error),
       (servidor.herramientas?.length ?? 0) > 0 && h('div', { class: 'cfg-plugin-tools' }, servidor.herramientas.map((tool) => h('span', { class: 'cfg-chip', title: tool.descripcion || tool.nombre }, tool.nombre))),
     ),
-    h('div', { class: 'cfg-acciones' }, servidor.estado !== 'detenido' && boton('Reiniciar', async () => {
-      await attempt('conectores:reiniciar', servidor.nombre);
-      await refresh();
-      renderPane();
-    }, { clase: 'cfg-btn-ghost' })),
+    h('div', { class: 'cfg-acciones' }, accionesConector(servidor)),
   )));
 }
 
@@ -641,15 +705,16 @@ function panePlugins() {
   pintarListaPlugins(lista);
   return [
     tituloSeccion('Plugins'),
-    h('div', { class: 'cfg-plugins-top' }, campo, boton('Editar configuración', () => editarMcp()), boton('Abrir mcp.json', () => accionSistema('mcp'), { clase: 'cfg-btn-ghost', title: 'Abrir mcp.json' })),
+    h('div', { class: 'cfg-plugins-top' }, campo, boton('Agregar conector', () => agregarConector()), boton('Editar configuración', () => editarMcp(), { clase: 'cfg-btn-ghost' }), boton('Abrir mcp.json', () => accionSistema('mcp'), { clase: 'cfg-btn-ghost', title: 'Abrir mcp.json' })),
     tituloGrupo(`Tus plugins · ${servidores.length} conector${servidores.length === 1 ? '' : 'es'} · ${herramientas} herramienta${herramientas === 1 ? '' : 's'}`),
     lista,
-    h('p', { class: 'cfg-parrafo' }, 'Los conectores locales por stdio se inician con Rusty. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez; los permisos recordados se administran en la página Plugins de la barra lateral.'),
+    h('p', { class: 'cfg-parrafo' }, 'Los conectores se inician con Rusty. Si uno pide iniciar sesión, se abre tu navegador y la sesión queda cifrada en esta computadora. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez; los permisos recordados se administran en la página Plugins de la barra lateral.'),
   ];
 }
 
 function paneCode() {
   const prefs = data.codigo?.preferencias ?? { modelo: '', esfuerzo: '', permisos: 'auto' };
+  const filaCodigo = (clave, titulo, descripcion) => fila(titulo, descripcion, conmutador(Boolean(prefs[clave]), (valor) => cambiarCodigo({ [clave]: valor }), titulo));
   const modelos = [['', 'Predeterminado de Claude Code'], ...data.modelos.map(({ id, nombre }) => [id, nombre])];
   const esfuerzos = [['', 'Predeterminado'], ...data.esfuerzos.map(({ id, nombre }) => [id, nombre])];
   return [
@@ -666,46 +731,94 @@ function paneCode() {
     tituloGrupo('Claude Code'),
     fila('Modelo predeterminado', 'Se usa en las sesiones nuevas del modo Código.', selector(modelos, prefs.modelo ?? '', (valor) => cambiarCodigo({ modelo: valor }), { caja: true, etiqueta: 'Modelo predeterminado' })),
     fila('Esfuerzo', 'Controla cuánto razona el modelo antes de responder.', selector(esfuerzos, prefs.esfuerzo ?? '', (valor) => cambiarCodigo({ esfuerzo: valor }), { caja: true, etiqueta: 'Esfuerzo' })),
-    fila('Permisos', 'Cómo actúa Claude Code cuando una acción necesita autorización.', selector(MODOS_CODIGO, prefs.permisos ?? 'auto', (valor) => cambiarCodigo({ permisos: valor }), { caja: true, etiqueta: 'Permisos' })),
+    fila('Permisos', 'Cómo actúa Claude Code cuando una acción necesita autorización.', selector(MODOS_CODIGO.filter(([id]) => id !== 'bypassPermissions' || prefs.permitirOmision), prefs.permisos ?? 'auto', (valor) => cambiarCodigo({ permisos: valor }), { caja: true, etiqueta: 'Permisos' })),
+    filaCodigo('permitirOmision', 'Permitir el modo de omisión de permisos', 'Agrega «Sin permisos», que ejecuta todo sin confirmar. Usalo solo en carpetas de confianza.'),
+    fila('Estilo de salida', 'Cómo escribe Claude Code en las sesiones de Rusty.', selector(
+      [['', 'El de Claude Code'], ...(data.codigo?.estilos ?? []).map((id) => [id, { default: 'Predeterminado', Explanatory: 'Explicativo', Learning: 'Aprendizaje' }[id] ?? id])],
+      prefs.estilo ?? '', (valor) => cambiarCodigo({ estilo: valor }), { caja: true, etiqueta: 'Estilo de salida' },
+    )),
+    filaCodigo('memoria', 'Memoria automática', 'Claude guarda y consulta apuntes de cada proyecto.'),
+    filaCodigo('sugerencias', 'Sugerencias de prompts', 'Al terminar, propone el próximo mensaje. Se acepta con Tab.'),
+    filaCodigo('resumen', 'Resumen y próximos pasos', 'Claude cierra cada tarea con un resumen breve y los pasos que siguen.'),
+    filaCodigo('flujos', 'Flujos de trabajo dinámicos', 'Permite que Claude coordine varios agentes en una misma tarea.'),
+    filaCodigo('cambiarModelo', 'Cambiar de modelo cuando se marque un mensaje', 'Si se desactiva, la sesión se detiene en lugar de seguir con otro modelo.'),
+    tituloGrupo('Sesiones'),
+    fila('Vista de transcripción predeterminada', 'Qué se ve de cada respuesta.', selector(
+      [['normal', 'Normal'], ['enfoque', 'Enfoque'], ['pensamiento', 'Pensamiento'], ['detallada', 'Detallada']], prefs.vista ?? 'normal',
+      (valor) => cambiarCodigo({ vista: valor }), { caja: true, etiqueta: 'Vista de transcripción predeterminada' },
+    )),
+    fila('Archivar sesiones inactivas', 'Las archiva si pasan ese tiempo sin actividad. Nunca las fijadas ni las que están en marcha.', selector(
+      [['0', 'Nunca'], ['7', 'Después de 7 días'], ['14', 'Después de 14 días'], ['30', 'Después de 30 días'], ['90', 'Después de 90 días']], String(prefs.archivarDias ?? 0),
+      (valor) => cambiarCodigo({ archivarDias: Number(valor) }), { caja: true, etiqueta: 'Archivar sesiones inactivas' },
+    )),
+    filaAjuste('activaTrabajando', 'Mantener la computadora activa mientras Claude trabaja', 'Si cerrás la tapa, la computadora se suspende igual.'),
+    data.ajustes.activaTrabajando && filaAjuste('activaConBateria', 'Mantener activa con batería', 'Si se desactiva, solo se aplica con el cargador conectado.'),
+    tituloGrupo('Navegador del panel'),
+    filaCodigo('enlacesDentro', 'Abrir los enlaces en el navegador integrado', 'Los enlaces de las respuestas de Code se abren en el panel.'),
+    filaCodigo('abrirArchivos', 'Abrir automáticamente los archivos que escribe Claude', 'Al terminar, el panel muestra el último archivo que escribió.'),
+    fila('Conservar cookies', 'Cuánto duran los inicios de sesión del navegador integrado.', selector(
+      [['salir', 'Hasta salir'], ['compartidas', 'Compartidas entre sesiones'], ['sesion', 'Por sesión']], prefs.cookies ?? 'salir',
+      (valor) => cambiarCodigo({ cookies: valor }), { caja: true, etiqueta: 'Conservar cookies' },
+    )),
+    tituloGrupo('Más'),
+    fila('Archivo de configuración', 'El settings.json de Claude Code, que comparten todas tus terminales.', boton('Abrir settings.json', () => accionSistema('settings-code'), { clase: 'cfg-btn-ghost' })),
     fila('Tema y fuente de código', null, boton('Abrir Apariencia', () => irASeccion('apariencia'), { clase: 'cfg-btn-ghost' })),
     fila('Inicios de sesión de Claude Code', null, boton('Abrir Cuenta', () => irASeccion('cuenta'), { clase: 'cfg-btn-ghost' })),
-    fila('Control remoto de Claude Code', 'Iniciá un servidor y seguí sesiones desde claude.ai/code o la app móvil.', boton('Abrir Control remoto', () => { dialog.close(); openRemote({ carpeta: data.codigo?.carpetas?.[0] ?? '' }); })),
+    !distribuible() && fila('Conectar las sesiones nuevas a Remote Control', 'Cada «claude» que abras en una terminal se va a poder seguir desde otros dispositivos. Cambia la configuración de Claude Code.', conmutador(
+      Boolean(data.codigo?.remotoInicio), async (valor) => { await attempt('codigo:configuracion', { remotoInicio: valor }); await refresh(); renderPane(); }, 'Conectar las sesiones nuevas a Remote Control',
+    )),
+    !distribuible() && fila('Control remoto de Claude Code', 'Iniciá un servidor y seguí sesiones desde claude.ai/code o la app móvil.', boton('Abrir Control remoto', () => { dialog.close(); openRemote({ carpeta: data.codigo?.carpetas?.[0] ?? '' }); })),
+  ];
+}
+
+const TEXTO_ACTUALIZACION = {
+  'sin-revisar': () => 'Todavía no se buscaron versiones nuevas.',
+  buscando: () => 'Buscando…',
+  bajando: ({ version }) => `Bajando la versión ${version}…`,
+  demorada: ({ version }) => `Hay una versión ${version}. Se baja cuando dejes la conexión de uso medido, o en 12 horas.`,
+  'al-dia': ({ revisado }) => `Tenés la última versión. Revisado ${timeAgo(revisado)}.`,
+  lista: ({ version }) => `La versión ${version} está lista para instalar.`,
+  error: ({ error }) => error,
+};
+
+function filasActualizacion() {
+  const estado = data.actualizacion ?? {};
+  if (!estado.disponible) {
+    return [fila('Actualizaciones', 'Esta copia corre desde el código fuente, así que no se actualiza sola. El instalador se arma con npm run instalador.')];
+  }
+  const ocupada = ['buscando', 'bajando'].includes(estado.fase);
+  const buscar = boton('Buscar actualizaciones', () => attempt('actualizar:buscar'), { clase: 'cfg-btn-ghost' });
+  buscar.disabled = ocupada;
+  return [
+    fila('Actualizaciones', TEXTO_ACTUALIZACION[estado.fase]?.(estado) ?? '', estado.fase === 'lista'
+      ? boton('Reiniciar e instalar', () => attempt('actualizar:instalar')) : buscar),
+    estado.fase === 'lista' && estado.novedades && h('p', { class: 'cfg-parrafo' }, estado.novedades),
+    filaAjuste('actualizarSolo', 'Buscar actualizaciones automáticamente', 'Al abrir Rusty y cada seis horas. Nunca se instala sin que lo pidas.'),
+    fila('Origen de las actualizaciones', estado.origen || 'Sin definir.', h('div', { class: 'cfg-acciones' },
+      boton('Elegir carpeta', async () => { if (await attempt('actualizar:origen')) { await refresh(); renderPane(); } }, { clase: 'cfg-btn-ghost' }),
+      data.ajustes.origenActualizaciones && boton('Restablecer', () => cambiar({ origenActualizaciones: '' }), { clase: 'cfg-btn-ghost' }))),
+    filaAjuste('pausarMedida', 'Pausar descargas en conexiones de uso medido', 'En redes con datos limitados, las actualizaciones se retrasan hasta 12 horas.'),
   ];
 }
 
 function paneAplicacion() {
   const ajustes = data.ajustes;
-  const atajo = h('input', {
-    class: 'cfg-input cfg-tecla', type: 'text', value: ajustes.atajoRapido ?? '', placeholder: 'Sin atajo',
-    spellcheck: false, ariaLabel: 'Atajo de teclado de la Entrada Rápida',
-  });
-  const guardarAtajo = async () => {
-    const valor = atajo.value.trim();
-    if (valor === (data.ajustes.atajoRapido ?? '')) return;
-    const resultado = await attempt('ajustes:cambiar', { atajoRapido: valor });
-    if (resultado !== undefined) {
+  const campoAtajo = (clave, etiqueta, quitado) => {
+    const guardar = async (valor) => {
+      if (valor === (data.ajustes[clave] ?? '')) return;
+      if ((await attempt('ajustes:cambiar', { [clave]: valor })) === undefined) return;
       await refresh();
-      const info = await attempt('sistema:info');
-      if (info) sistema = info;
-      toast(valor ? `Atajo rápido: ${valor}` : 'Ventana rápida sin atajo global.');
+      sistema = (await attempt('sistema:info')) ?? sistema;
+      toast(valor ? `Atajo guardado: ${valor}` : quitado);
       renderPane();
-    }
+    };
+    const campo = h('input', { class: 'cfg-input cfg-tecla', type: 'text', value: ajustes[clave] ?? '', placeholder: 'Sin atajo', spellcheck: false, ariaLabel: etiqueta });
+    campo.addEventListener('keydown', (evento) => { if (evento.key === 'Enter') { evento.preventDefault(); campo.blur(); } });
+    campo.addEventListener('blur', () => guardar(campo.value.trim()));
+    return h('span', { class: 'cfg-key-group' }, campo, h('button', {
+      class: 'cfg-key-clear', type: 'button', title: 'Borrar atajo', ariaLabel: 'Borrar atajo', onclick: () => guardar(''),
+    }, svgIcono(ICONOS.cerrar, 'cfg-ico')));
   };
-  atajo.addEventListener('keydown', (evento) => { if (evento.key === 'Enter') { evento.preventDefault(); atajo.blur(); } });
-  atajo.addEventListener('blur', () => { guardarAtajo(); });
-  const borrarAtajo = h('button', {
-    class: 'cfg-key-clear', type: 'button', title: 'Borrar atajo', ariaLabel: 'Borrar atajo',
-    onclick: async () => {
-      const resultado = await attempt('ajustes:cambiar', { atajoRapido: '' });
-      if (resultado !== undefined) {
-        await refresh();
-        const info = await attempt('sistema:info');
-        if (info) sistema = info;
-        toast('Ventana rápida sin atajo global.');
-        renderPane();
-      }
-    },
-  }, svgIcono(ICONOS.cerrar, 'cfg-ico'));
 
   const accionesRegistro = h('div', { class: 'cfg-acciones' },
     boton('Generar diagnóstico', async () => {
@@ -718,10 +831,23 @@ function paneAplicacion() {
   return [
     tituloSeccion('Aplicación de escritorio'),
     fila('Versión de la aplicación de escritorio', null, h('span', { class: 'cfg-valor' }, data.version ?? sistema.version ?? '')),
-    fila('Atajo de teclado de la Entrada Rápida', 'Abre Rusty rápidamente desde cualquier lugar.', h('span', { class: 'cfg-key-group' }, atajo, borrarAtajo)),
-    sistema.atajoError && h('p', { class: 'cfg-aviso' }, `${sistema.atajoError} Podés usar la ventana rápida desde la bandeja o elegir otro atajo.`),
-    fila('Atajos de teclado', null, boton('Administrar', () => window.dispatchEvent(new CustomEvent('rusty-atajos')), { clase: 'cfg-btn-ghost' })),
+    ...filasActualizacion(),
+    tituloGrupo('Inicio y segundo plano'),
+    fila('Ejecutar al inicio', 'Inicia Rusty cuando entrás a Windows, sin abrir la ventana: queda en la bandeja y detecta las terminales con «claude».', conmutador(
+      Boolean(sistema.inicio?.activo), async (valor) => { await attempt('ajustes:cambiar', { ejecutarAlInicio: valor }); sistema = (await attempt('sistema:info')) ?? sistema; renderPane(); }, 'Ejecutar al inicio',
+    )),
+    sistema.inicio?.bloqueado && h('p', { class: 'cfg-aviso' }, 'Windows lo tiene desactivado. Habilitá Rusty en Administrador de tareas → Aplicaciones de arranque.'),
     fila('Mantener Rusty en ejecución en la bandeja del sistema', 'Al cerrar la ventana, Rusty sigue abierto en la bandeja y podés volver desde su icono.', conmutador(Boolean(ajustes.cerrarABandeja), (valor) => cambiar({ cerrarABandeja: valor }), 'Mantener Rusty en la bandeja')),
+    filaAjuste('mantenerActiva', 'Mantener la computadora activa', 'Evita que se suspenda por inactividad mientras Rusty esté abierto, para que corran las tareas programadas. Si cerrás la tapa, se suspende igual.'),
+    tituloGrupo('Atajos'),
+    fila('Atajo de teclado de la Entrada Rápida', 'Abre Rusty rápidamente desde cualquier lugar.', campoAtajo('atajoRapido', 'Atajo de teclado de la Entrada Rápida', 'Ventana rápida sin atajo global.')),
+    sistema.atajoError && h('p', { class: 'cfg-aviso' }, `${sistema.atajoError} Podés usar la ventana rápida desde la bandeja o elegir otro atajo.`),
+    fila('Atajo de dictado', 'Trae Rusty al frente y empieza a dictar un mensaje con el reconocimiento de voz de Windows.', campoAtajo('atajoDictado', 'Atajo de dictado', 'Dictado sin atajo global.')),
+    sistema.dictadoError && h('p', { class: 'cfg-aviso' }, sistema.dictadoError),
+    fila('Atajos de teclado', null, boton('Administrar', () => window.dispatchEvent(new CustomEvent('rusty-atajos')), { clase: 'cfg-btn-ghost' })),
+    tituloGrupo('Descargas'),
+    filaAjuste('preguntarDescarga', 'Preguntar dónde guardar las descargas', 'Si se desactiva, van a tu carpeta Descargas. Si el nombre ya existe, se pregunta igual.'),
+    tituloGrupo('Solución de problemas'),
     fila('Aceleración de hardware', 'Si la cambiás, Rusty se reinicia. Desactivarla puede ayudar si la interfaz se ve mal.', conmutador(Boolean(ajustes.aceleracionHardware), async (valor) => {
       const resultado = await attempt('sistema:aceleracion', { activar: valor });
       if (resultado !== undefined && resultado !== null) return;
@@ -752,7 +878,7 @@ const PANES = {
 function renderNav() {
   if (!navLista) return;
   const consulta = normalizar(buscador?.value.trim() ?? '');
-  const visibles = SECCIONES.filter((seccion) => !consulta || normalizar(`${seccion.label} ${seccion.palabras}`).includes(consulta));
+  const visibles = SECCIONES.filter((seccion) => !(distribuible() && ['facturacion', 'uso'].includes(seccion.id))).filter((seccion) => !consulta || normalizar(`${seccion.label} ${seccion.palabras}`).includes(consulta));
   const nodos = [];
   let grupoAnterior = null;
   for (const seccion of visibles) {
@@ -781,7 +907,7 @@ function renderPane() {
   const constructor = PANES[seccionActual] ?? PANES.cuenta;
   try {
     const contenido = constructor();
-    paneEl.replaceChildren(...[].concat(contenido).filter((nodo) => nodo !== null && nodo !== undefined && nodo !== false));
+    paneEl.replaceChildren(...contenido.flat().filter((nodo) => nodo !== null && nodo !== undefined && nodo !== false));
   } catch (error) {
     paneEl.replaceChildren(h('p', { class: 'form-error' }, `No se pudo mostrar esta sección: ${error.message}`));
   }

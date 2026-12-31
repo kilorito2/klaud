@@ -1,6 +1,6 @@
 // CLI falsa de Claude Code para las pruebas: imita la salida NDJSON stream-json y el
 // servidor de `claude remote-control`. No usa la red ni la cuenta del usuario.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -28,6 +28,20 @@ const enSegundos = (horas) => Math.floor(Date.now() / 1000) + horas * 3600;
 const usoFalso = () => {
   try { return JSON.parse(readFileSync(join(homedir(), 'uso-falso.json'), 'utf8')); } catch { return {}; }
 };
+
+// `claude -p /usage`: el respaldo de texto que se usa si la consulta del SDK falla.
+if (args[0] === '-p' && args[1] === '/usage') {
+  const { errorTexto, error, horas = 8, semana = 6 } = usoFalso();
+  if (errorTexto ?? error) {
+    process.stderr.write(`${errorTexto ?? error}\n`);
+    process.exit(1);
+  }
+  send({
+    type: 'result', subtype: 'success', is_error: false, num_turns: 0, usage: { output_tokens: 0 },
+    result: `You are currently using your subscription\n\nCurrent session: ${horas}% used · 52m of 5h · resets 11:59pm (UTC)\nCurrent week (all models): ${semana}% used · day 1 of 7 · resets Jan 6, 2099, 5pm (UTC)`,
+  });
+  process.exit(0);
+}
 
 // Rechaza lo mismo que la CLI 2.1.358 (comprobado con la real), para que un argumento
 // inválido haga fallar la prueba en vez de pasar inadvertido.
@@ -105,6 +119,8 @@ if (args[0] === 'remote-control') {
   if (r >= 0) sessionId = args[r + 1];
   const prompt = args[args.length - 1] ?? '';
   const falla = prompt.includes('falla');
+  const escribe = prompt.includes('escribe el informe');
+  appendFileSync(join(homedir(), 'cli-args.jsonl'), `${JSON.stringify({ args, clave: process.env.ANTHROPIC_API_KEY ?? null })}\n`);
 
   const evento = (event) => send({ type: 'stream_event', event, session_id: sessionId, parent_tool_use_id: null });
 
@@ -120,8 +136,9 @@ if (args[0] === 'remote-control') {
     send({ type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Trabajando en la tarea.' }] }, session_id: sessionId });
     await dormir(30);
 
-    const nombreHerramienta = falla ? 'Bash' : 'Read';
-    const entrada = falla ? { command: 'echo falla' } : { file_path: 'nota.txt' };
+    if (escribe) writeFileSync('informe.md', 'Informe de prueba terminado\n');
+    const nombreHerramienta = falla ? 'Bash' : escribe ? 'Write' : 'Read';
+    const entrada = falla ? { command: 'echo falla' } : escribe ? { file_path: join(process.cwd(), 'informe.md'), content: 'Informe de prueba terminado\n' } : { file_path: 'nota.txt' };
     evento({ type: 'message_start', message: { id: 'm2', role: 'assistant', content: [] } });
     evento({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: nombreHerramienta, input: {} } });
     evento({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(entrada) } });
@@ -131,7 +148,7 @@ if (args[0] === 'remote-control') {
     send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: [{ type: 'text', text: 'Contenido de nota.txt' }] }] }, session_id: sessionId });
     await dormir(20);
 
-    const final = falla ? 'No pude completar la tarea.' : 'Hecho. Cambié el archivo.';
+    const final = falla ? 'No pude completar la tarea.' : escribe ? `Listo. Mirá [la página](${process.env.PRUEBA_PAGINA ?? 'https://example.com'}).` : 'Hecho. Cambié el archivo.';
     send({ type: 'assistant', message: { id: 'm3', role: 'assistant', content: [{ type: 'text', text: final }] }, session_id: sessionId });
     // Aviso de límites del plan, igual que lo entrega Claude Code con la suscripción.
     send({
@@ -150,6 +167,7 @@ if (args[0] === 'remote-control') {
       type: 'result', subtype: falla ? 'error_during_execution' : 'success', is_error: falla, result: final,
       duration_ms: 1200, num_turns: 2, total_cost_usd: 0.0123, session_id: sessionId,
     });
+    if (!falla && args.includes('--prompt-suggestions')) send({ type: 'prompt_suggestion', suggestion: 'agregá una prueba', session_id: sessionId });
     process.exit(falla ? 1 : 0);
   })();
 }

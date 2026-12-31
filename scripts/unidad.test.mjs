@@ -75,6 +75,29 @@ describe('uso del plan', () => {
     assert.deepEqual([porModelo[0].nombre, porModelo[0].utilization], ['Fable', 0.12]);
     assert.deepEqual(extra, { activo: true, usado: 0.25 });
   });
+  test('respaldo: entiende el texto de /usage con su zona horaria', () => {
+    const ahora = Date.parse('2026-12-31T12:00:00Z');
+    const { ventanas, porModelo, fuente } = uso.registrarTexto([
+      'You are currently using your subscription to power your Claude Code usage', '',
+      'Current session: 34% used · 52m of 5h · resets Dec 31, 10:20am (America/Argentina/Buenos_Aires)',
+      'Current week (all models): 10% used · day 1 of 7 · resets Jan 6, 2027, 5pm (America/Argentina/Buenos_Aires)',
+      'Current week (Opus): 100% used · resets 3pm (Zona/Inventada)', 'Current week (Fable): 2.5% used',
+    ].join('\n'), ahora);
+    assert.equal(fuente, 'texto');
+    assert.deepEqual([ventanas.five_hour.utilization, ventanas.five_hour.resetsAt], [0.34, Date.parse('2026-12-31T13:20:00Z') / 1000]);
+    assert.deepEqual([ventanas.seven_day.utilization, ventanas.seven_day.resetsAt], [0.1, Date.parse('2027-01-06T20:00:00Z') / 1000]);
+    assert.deepEqual([ventanas.seven_day_opus.status, ventanas.seven_day_opus.resetsAt], ['rejected', null], 'sin zona conocida no inventa la hora');
+    assert.deepEqual([porModelo[0].nombre, porModelo[0].utilization], ['Fable', 0.025]);
+    // Sin año, un reinicio de enero visto en diciembre es del año siguiente; sin día, es el próximo.
+    const otro = uso.registrarTexto('Current session: 1% used · resets 9am (UTC)\nCurrent week (all models): 1% used · resets Jan 2, 9am (UTC)', ahora).ventanas;
+    assert.equal(otro.five_hour.resetsAt, Date.parse('2027-01-01T09:00:00Z') / 1000);
+    assert.equal(otro.seven_day.resetsAt, Date.parse('2027-01-02T09:00:00Z') / 1000);
+  });
+  test('respaldo: un texto desconocido no pisa lo guardado', () => {
+    const antes = uso.ver();
+    assert.throws(() => uso.registrarTexto('Usage is unavailable'), /formato conocido/);
+    assert.deepEqual(uso.ver(), antes);
+  });
   test('una consulta fallida no borra ni inventa datos', () => {
     const antes = uso.ver();
     assert.throws(() => uso.registrarConsulta({ rate_limits_available: true, rate_limits: null }), /no devolvió los límites/);

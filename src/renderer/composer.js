@@ -282,11 +282,13 @@ toolsButton.addEventListener('click', () =>
 
 /* ---------- Voz ---------- */
 
-// Electron no trae reconocimiento de voz: se usa el dictado de Windows.
-$('#btn-dictate').addEventListener('click', () => {
-  input.focus();
-  toast('Presiona Windows + H para dictar en el cuadro de texto.');
-});
+// Electron no trae reconocimiento de voz: se abre el dictado de Windows sobre el mensaje.
+export function dictar() {
+  const campo = $(`#prompt-${route().mode}`);
+  campo.focus();
+  attempt('sistema:dictar');
+}
+$('#btn-dictate').addEventListener('click', dictar);
 
 const voiceOn = () => Boolean(data.ajustes.leerRespuestas);
 

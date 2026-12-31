@@ -3,12 +3,14 @@ import './pages.js';
 import './chat-list.js';
 import './code.js';
 import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts.js';
-import { addAttachments, importFolder, salirDeIncognito, startDraft } from './composer.js';
+import { addAttachments, dictar, importFolder, salirDeIncognito, startDraft } from './composer.js';
 import { openDevices } from './devices.js';
+import { abrirPerfil, pintarFotoLateral, tienePerfil } from './profile.js';
 import { newProject } from './projects.js';
 import { openSearch } from './search.js';
-import { openSettings, resumenImportacion } from './settings.js';
+import { cambiarIdioma, IDIOMAS, openSettings, resumenImportacion } from './settings.js';
 import { closeFlyout, setSidebarMode } from './sidebar.js';
+import { planBonito } from './usage.js';
 import { attempt, canGo, data, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
 import { $, configurarAvisosAuto, confirmDialog, createDialog, h, openMenu, showDialog, toast } from './ui.js';
 
@@ -147,19 +149,25 @@ async function cerrarSesionPerfil() {
   toast('No hay ninguna sesión de Claude iniciada.');
 }
 
-$('#btn-profile').addEventListener('click', (event) =>
+const distribuible = () => data.variante === 'distribuible';
+
+$('#btn-profile').addEventListener('click', (event) => {
+  const lista = data.actualizacion?.fase === 'lista';
   openMenu(event.currentTarget, [
-    { header: data.suscripcion?.email || 'Iniciá sesión en Claude Code' },
+    { header: distribuible() ? nombreVisible() || 'Rusty' : data.suscripcion?.email || 'Iniciá sesión en Claude Code' },
+    ...(lista ? [{ label: `Reiniciar para instalar la versión ${data.actualizacion.version}`, icon: 'refrescar', action: () => attempt('actualizar:instalar') }, 'hr'] : []),
     { label: 'Configuración', icon: 'engranaje', shortcut: 'Ctrl+,', action: () => openSettings() },
+    { label: tienePerfil() ? 'Ver perfil' : distribuible() ? 'Crear perfil' : 'Crear perfil de Claude', icon: 'usuario-mas', action: abrirPerfil },
     {
-      label: 'Crear perfil de Claude',
-      icon: 'usuario-mas',
-      action: () => {
-        openSettings(undefined, 'cuenta');
-        toast('Rusty usa un solo perfil de Claude: la cuenta de tu sesión de Claude Code.');
-      },
+      label: 'Idioma',
+      icon: 'web',
+      submenu: [
+        { heading: 'Idioma' },
+        ...IDIOMAS.map(([id, label]) => ({ label, checked: (data.ajustes.idioma ?? 'es') === id, action: () => cambiarIdioma(id) })),
+        'hr',
+        { label: 'Volver', back: true },
+      ],
     },
-    { label: 'Idioma', icon: 'web', action: () => toast('Rusty está en español por ahora.') },
     {
       label: 'Ayuda',
       icon: 'ayuda',
@@ -175,33 +183,35 @@ $('#btn-profile').addEventListener('click', (event) =>
     },
     { label: 'Enviar comentarios', icon: 'comentarios', action: () => abrirComentarios() },
     'hr',
-    { label: 'Ver todos los planes', icon: 'planes', action: () => abrirEnlace('https://claude.ai/upgrade') },
+    ...(distribuible() ? [] : [{ label: 'Ver todos los planes', icon: 'planes', action: () => abrirEnlace('https://claude.ai/upgrade') }]),
     { label: 'Obtén apps y extensiones', icon: 'dispositivos', action: () => openDevices() },
     'hr',
-    { label: 'Cerrar sesión', icon: 'salir', action: () => cerrarSesionPerfil() },
-  ], { className: 'menu-perfil' }),
-);
+    { label: distribuible() ? 'Quitar la clave de la API' : 'Cerrar sesión', icon: 'salir', action: () => cerrarSesionPerfil() },
+  ], { className: 'menu-perfil' });
+});
 
 $('#btn-devices')?.addEventListener('click', () => openDevices());
 
 // Usuario del sistema para el saludo.
-let usuario = 'usuario';
+let usuario = '';
 const nombreVisible = () => (data.ajustes.nombrePerfil || '').trim() || usuario;
 const saludaPorNombre = () => data.ajustes.saludarPorNombre !== false;
 function greeting(hour) {
   if (!saludaPorNombre()) return '¿En qué puedo ayudarte hoy?';
   const nombre = nombreVisible();
   if (hour < 6 || hour >= 22) return 'Es una sesión de improvisación a altas horas de la noche.';
-  if (hour < 12) return `Buenos días, ${nombre}`;
-  if (hour < 20) return `Buenas tardes, ${nombre}`;
-  return `Buenas noches, ${nombre}`;
+  const saludo = hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
+  return nombre ? `${saludo}, ${nombre}` : saludo;
 }
 function pintarSaludo() {
   $('#greeting').textContent = greeting(new Date().getHours());
   const codeGreeting = $('#code-greeting');
-  if (codeGreeting) codeGreeting.textContent = saludaPorNombre() ? `¿Qué sigue, ${nombreVisible()}?` : '¿Qué sigue?';
+  if (codeGreeting) codeGreeting.textContent = saludaPorNombre() && nombreVisible() ? `¿Qué sigue, ${nombreVisible()}?` : '¿Qué sigue?';
   const etiqueta = document.querySelector('.profile-name');
-  if (etiqueta) etiqueta.textContent = nombreVisible();
+  if (etiqueta) etiqueta.textContent = nombreVisible() || 'Tu cuenta';
+  pintarFotoLateral();
+  const conPlan = data.suscripcion?.activa && data.ajustes.modoAcceso !== 'api' && data.suscripcion.plan;
+  $('.profile-plan').textContent = conPlan ? `· ${planBonito(data.suscripcion.plan)}` : data.ajustes.tieneClave ? '· API' : '';
 }
 pintarSaludo();
 
@@ -232,6 +242,21 @@ function programarDescanso() {
   }, minutos * 60_000);
 }
 
+// Las fuentes propias traen el alfabeto latino; lo demás sale de las del sistema.
+const SISTEMA = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
+const FAMILIAS = {
+  predeterminada: SISTEMA, sistema: 'system-ui, sans-serif', serif: "'Newsreader', Georgia, serif",
+  atkinson: `'Atkinson Hyperlegible Next', ${SISTEMA}`, dislexia: `'OpenDyslexic', ${SISTEMA}`,
+};
+
+function aplicarFuentes({ fuenteInterfaz, fuenteRespuestas, fuenteCodigo, tamanoCodigo }) {
+  const { style } = document.documentElement;
+  style.setProperty('--fuente-interfaz', FAMILIAS[fuenteInterfaz] ?? SISTEMA);
+  style.setProperty('--fuente-respuestas', FAMILIAS[fuenteRespuestas] ?? 'inherit');
+  style.setProperty('--fuente-codigo', `${fuenteCodigo ? `'${fuenteCodigo}', ` : ''}Consolas, 'Cascadia Mono', monospace`);
+  style.setProperty('--escala-codigo', String((Number(tamanoCodigo) || 12) / 12));
+}
+
 // Apariencia: tema, ancho de la conversación y movimiento reducido.
 function aplicarApariencia() {
   applyTheme();
@@ -239,12 +264,19 @@ function aplicarApariencia() {
   const ancho = data.ajustes.anchoConversacion ?? 'estrecho';
   document.body.dataset.ancho = ['estrecho', 'estandar', 'ancho'].includes(ancho) ? ancho : 'estrecho';
   document.body.classList.toggle('movimiento-reducido', Boolean(data.ajustes.reducirMovimiento));
+  document.body.classList.toggle('conversacion-dinamica', data.ajustes.conversacionesDinamicas !== false);
+  document.documentElement.classList.toggle('mas-contraste', data.ajustes.contraste === 'aumentado');
+  aplicarFuentes(data.ajustes);
   configurarAvisosAuto(data.ajustes.avisosAuto !== false);
 }
 
+let faseActualizacion = data.actualizacion?.fase;
 onData(() => {
   aplicarApariencia();
   programarDescanso();
+  const { fase, version } = data.actualizacion ?? {};
+  if (fase !== faseActualizacion && fase === 'lista') toast(`Rusty ${version} está listo. Instalalo desde el menú de tu cuenta.`);
+  faseActualizacion = fase;
 });
 esquema.addEventListener('change', applyTheme);
 window.addEventListener('rusty-tema', applyTheme);
@@ -365,10 +397,30 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !findBar.hidden && document.activeElement !== findInput) closeFind();
 });
 
+/* ---------- Atajos de una sola tecla ---------- */
+
+window.addEventListener('keydown', (event) => {
+  if (data.ajustes.atajosTecla === false || event.defaultPrevented || event.isComposing) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1 || event.key === ' ') return;
+  const { activeElement: foco } = document;
+  if (foco?.matches('input, textarea, select, iframe, webview, [contenteditable]')) return;
+  if (document.querySelector('dialog[open], :popover-open:not(#toast)')) return;
+  if (event.key === '/') {
+    event.preventDefault();
+    openSearch();
+    return;
+  }
+  // La tecla cae en el cuadro de mensaje, que acaba de recibir el foco.
+  const campo = $(`#prompt-${route().mode}`);
+  if (campo?.checkVisibility()) campo.focus();
+});
+
 /* ---------- Diálogos de ayuda ---------- */
 
 function mostrarAtajos() {
   const filas = [
+    ['Cualquier letra', 'Empezar a escribir un mensaje'],
+    ['/', 'Buscar'],
     ['Ctrl+N', 'Nueva sesión de chat'],
     ['Ctrl+,', 'Configuración'],
     ['Ctrl+K / Ctrl+Shift+K', 'Buscar chats, proyectos, artefactos, sesiones de código y tareas'],
@@ -396,6 +448,12 @@ function mostrarAtajos() {
 
 function mostrarCambios() {
   const novedades = [
+    ['Instalador y actualizaciones', 'Rusty ya se instala como cualquier programa, puede iniciarse con Windows en la bandeja y avisa cuando hay una versión nueva. Nunca la instala sin que lo pidas.'],
+    ['Avisos de Windows', 'Te avisa cuando Claude pide permiso, hace una pregunta, termina, o cuando corre o falla una tarea programada. Se eligen en Configuración → Notificaciones, con horas de silencio.'],
+    ['Conectores con inicio de sesión', 'Los conectores remotos que piden una cuenta se conectan desde tu navegador y la sesión queda cifrada en esta computadora.'],
+    ['Perfil, idioma y plantillas', 'Creá tu perfil con foto y artefactos, usá Rusty en español o inglés y fijá plantillas en la barra lateral.'],
+    ['Más opciones de Code', 'Memoria, sugerencias, estilo de salida, vista de la transcripción, archivado y un navegador integrado que abre cualquier sitio.'],
+    ['Lectura más cómoda', 'Fuentes para la interfaz, las respuestas y el código, más contraste y atajos de una sola tecla.'],
     ['Tus terminales, en vivo', 'Escribí `claude` en cualquier terminal y la sesión se abre sola en Rusty: la seguís en vivo, le escribís, la frenás y le das permisos desde acá, en esa misma terminal.'],
     ['Control remoto de Claude Code', 'El panel muestra las sesiones que están vivas de verdad, avisa si un servidor se corta y puede evitar que la computadora se suspenda.'],
     ['Uso del plan', 'Los límites se consultan en el momento, sin gastar cuota, y dicen cuándo se actualizaron. Un límite que ya se restableció no muestra más su porcentaje viejo.'],
@@ -415,7 +473,7 @@ function mostrarCambios() {
   const dialog = createDialog(
     'Registro de cambios',
     [
-      h('p', { class: 'dialog-text' }, 'Rusty 0.1.0 · basado en la app oficial Claude Desktop 20.10192.1 (evidencia REA).'),
+      h('p', { class: 'dialog-text' }, distribuible() ? 'Novedades de Rusty.' : 'Novedades de Rusty, basado en la app oficial Claude Desktop 20.10192.1.'),
       h('div', { class: 'changelog' }, ...novedades.map(([titulo, texto]) => h('section', {}, h('h3', {}, titulo), h('p', {}, texto)))),
     ],
     { className: 'changelog-dialog' },
@@ -452,6 +510,10 @@ window.rusty.alOrdenar(async (orden, valor) => {
     if (project) navigate('proyecto', project.id);
   } else if (orden === 'abrir-chat') {
     if (valor) navigate('chat', valor);
+  } else if (orden === 'abrir-codigo') {
+    if (valor) window.dispatchEvent(new CustomEvent('code-open', { detail: valor }));
+  } else if (orden === 'dictar') {
+    dictar();
   } else if (orden === 'abrir-archivo') {
     if (esCodigo) return alCodigo();
     const adjuntos = await attempt('archivo:elegir');
@@ -536,7 +598,8 @@ window.rusty.alOrdenar(async (orden, valor) => {
         : 'No encontré sesiones nuevas de Claude Code para importar.');
     }
   } else if (orden === 'buscar-actualizaciones') {
-    toast('Esta copia local no tiene actualizador automático: actualiza las dependencias con npm install y vuelve a abrir la app.');
+    openSettings(undefined, 'aplicacion');
+    if (data.actualizacion?.disponible) await attempt('actualizar:buscar');
   }
 });
 

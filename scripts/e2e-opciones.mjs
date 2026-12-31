@@ -1,0 +1,357 @@
+// Prueba end-to-end de las opciones: avisos, conectores con inicio de sesión, actualizaciones,
+// plantillas fijas, perfil, preferencias de Code, navegador y apariencia. Todo es local y falso.
+// Uso: node scripts/e2e-opciones.mjs <carpeta-de-trabajo-nueva>
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { matarArbol, Remote, sleep, sockets, until } from './arnes.mjs';
+import { rutaElectron } from './electron-ruta.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const work = resolve(process.argv[2] ?? '');
+if (!process.argv[2] || existsSync(work)) {
+  console.error('Indica una carpeta de trabajo que todavía no exista.');
+  process.exit(2);
+}
+const carpeta = (...partes) => { const ruta = join(work, ...partes); mkdirSync(ruta, { recursive: true }); return ruta; };
+const dataDir = carpeta('datos-app');
+const espacio = carpeta('proyecto');
+const home = carpeta('home');
+const descargas = carpeta('descargas');
+const publicadas = carpeta('publicadas');
+carpeta('home', '.claude', 'output-styles');
+writeFileSync(join(home, '.claude', 'output-styles', 'Pirata.md'), '---\nname: Pirata\n---\nHablá como pirata.\n');
+writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', propio: { conservar: true } }));
+carpeta('datos-app', 'datos');
+writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api', nombrePerfil: 'Ana' }));
+writeFileSync(join(dataDir, 'datos', 'codigo.json'), JSON.stringify({ preferencias: { modelo: '', esfuerzo: '', permisos: 'auto' }, carpetas: [espacio] }));
+const archivo = (nombre) => join(work, nombre);
+const capturas = process.env.E2E_CAPTURAS ? carpeta('capturas') : null;
+const foto = async (nombre) => {
+  if (!capturas) return;
+  const { data } = await page.enviar('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(join(capturas, `${nombre}.png`), Buffer.from(data, 'base64'));
+};
+
+/* ---------- Servidores falsos ---------- */
+
+const escuchar = (servidor) => new Promise((listo) => servidor.listen(0, '127.0.0.1', () => listo(servidor.address().port)));
+const leer = (pedido) => new Promise((listo) => { let texto = ''; pedido.on('data', (t) => { texto += t; }).on('end', () => listo(texto)); });
+const json = (respuesta, estado, objeto, cabeceras = {}) => { respuesta.writeHead(estado, { 'content-type': 'application/json', ...cabeceras }); respuesta.end(JSON.stringify(objeto)); };
+
+const pedidosApi = [];
+const api = http.createServer(async (pedido, respuesta) => {
+  if (pedido.method === 'GET') return json(respuesta, 200, { data: [{ type: 'model', id: 'claude-sonnet-5-6', display_name: 'Sonnet 5.6', created_at: '2026-01-01T00:00:00Z' }], has_more: false });
+  const cuerpo = JSON.parse(await leer(pedido));
+  pedidosApi.push(cuerpo);
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  if (!cuerpo.stream) return json(respuesta, 200, { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [{ type: 'text', text: 'Receta de pan' }], stop_reason: 'end_turn', usage });
+  const ultimo = cuerpo.messages.at(-1).content;
+  const texto = JSON.stringify(ultimo);
+  if (texto.includes('#error')) return json(respuesta, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'Falla de prueba' } });
+  const resultado = Array.isArray(ultimo) && ultimo.find((bloque) => bloque.type === 'tool_result');
+  const usar = !resultado && (texto.includes('#recordar') ? ['buscar_chats', { consulta: 'pan masa' }] : texto.includes('#nube') ? ['mcp__Nube__saludar', { nombre: 'Ana' }] : null);
+  const bloque = usar ? { type: 'tool_use', id: `toolu_${randomUUID()}`, name: usar[0], input: {} } : { type: 'text', text: '' };
+  const delta = usar ? { type: 'input_json_delta', partial_json: JSON.stringify(usar[1]) } : { type: 'text_delta', text: resultado ? `Resultado: ${JSON.stringify(resultado.content)}` : 'La masa del pan leva una hora.' };
+  respuesta.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const evento of [
+    { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [], stop_reason: null, usage } },
+    { type: 'content_block_start', index: 0, content_block: bloque }, { type: 'content_block_delta', index: 0, delta }, { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: usar ? 'tool_use' : 'end_turn' }, usage }, { type: 'message_stop' },
+  ]) respuesta.write(`event: ${evento.type}\ndata: ${JSON.stringify(evento)}\n\n`);
+  return respuesta.end();
+});
+
+// Conector remoto que pide iniciar sesión: registro, permiso con PKCE, renovación y MCP por HTTP.
+const nube = { registros: 0, renovaciones: 0, codigos: new Map(), acceso: null };
+const conector = http.createServer(async (pedido, respuesta) => {
+  const base = `http://127.0.0.1:${conector.address().port}`;
+  const url = new URL(pedido.url, base);
+  if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(respuesta, 200, { resource: `${base}/mcp`, authorization_servers: [base] });
+  if (url.pathname.startsWith('/.well-known/')) {
+    return json(respuesta, 200, {
+      issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`,
+      response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+    });
+  }
+  const cuerpo = await leer(pedido);
+  if (url.pathname === '/register') { nube.registros += 1; return json(respuesta, 201, { ...JSON.parse(cuerpo), client_id: `cliente-${nube.registros}` }); }
+  if (url.pathname === '/token') {
+    const datos = new URLSearchParams(cuerpo);
+    if (datos.get('grant_type') === 'refresh_token') nube.renovaciones += 1;
+    else {
+      const esperado = nube.codigos.get(datos.get('code'));
+      if (!esperado || createHash('sha256').update(datos.get('code_verifier')).digest('base64url') !== esperado) return json(respuesta, 400, { error: 'invalid_grant' });
+      nube.codigos.delete(datos.get('code'));
+    }
+    nube.acceso = randomUUID();
+    return json(respuesta, 200, { access_token: nube.acceso, token_type: 'Bearer', refresh_token: 'renovar', expires_in: 3600 });
+  }
+  if (url.pathname !== '/mcp') return json(respuesta, 404, {});
+  if (!nube.acceso || pedido.headers.authorization !== `Bearer ${nube.acceso}`) return json(respuesta, 401, {}, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` });
+  if (pedido.method !== 'POST') { respuesta.writeHead(405); return respuesta.end(); }
+  const { id, method, params } = JSON.parse(cuerpo);
+  if (id === undefined) { respuesta.writeHead(202); return respuesta.end(); }
+  const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'nube', version: '1' } }
+    : method === 'tools/list' ? { tools: [{ name: 'saludar', description: 'Saluda', inputSchema: { type: 'object', properties: { nombre: { type: 'string' } } } }] }
+      : { content: [{ type: 'text', text: `Hola desde la nube, ${params.arguments.nombre}` }] };
+  return json(respuesta, 200, { jsonrpc: '2.0', id, result });
+});
+
+const sitio = http.createServer((pedido, respuesta) => {
+  respuesta.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY', 'set-cookie': 'visita=1' });
+  respuesta.end(`<title>Sitio</title><p>Página de prueba ${pedido.headers.cookie ?? 'sin cookies'}</p><script>document.body.append(' rusty=' + typeof window.rusty + ' require=' + typeof window.require)</script>`);
+});
+
+const sonda = http.createServer();
+const [apiPort, nubePort, sitioPort, debugPort] = await Promise.all([api, conector, sitio, sonda].map(escuchar));
+await new Promise((listo) => sonda.close(listo));
+
+/* ---------- Rusty ---------- */
+
+const salida = [];
+const entorno = {
+  ...process.env, RUSTY_DATA_DIR: dataDir, RUSTY_API_URL: `http://127.0.0.1:${apiPort}`, RUSTY_CLAUDE_CODE_SCRIPT: join(root, 'scripts', 'fake-claude-cli.mjs'),
+  USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
+  RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
+  RUSTY_ACTUALIZAR: 'simular', RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
+};
+for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
+
+let child;
+let page;
+const objetivos = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
+async function abrirApp() {
+  child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`], { cwd: root, env: entorno, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  for (const canal of [child.stdout, child.stderr]) canal.on('data', (trozo) => salida.push(trozo.toString('utf8')));
+  const { webSocketDebuggerUrl } = await until('ventana principal', async () => (await objetivos()).find((t) => t.type === 'page' && t.url.includes('index.html')));
+  page = await Remote.open(webSocketDebuggerUrl);
+  await until('inicio', () => page.eval(`document.readyState === 'complete' && Boolean(document.querySelector('.side-nav .side-item'))`));
+}
+const paso = (nombre) => console.log(`\n▶ ${nombre}`);
+const todo = () => page.ipcResultado('datos:todo');
+const ajustar = async (cambios) => { await page.ipcResultado('ajustes:cambiar', cambios); await sleep(150); };
+const lineas = (nombre) => (existsSync(archivo(nombre)) ? readFileSync(archivo(nombre), 'utf8').trim().split('\n').filter(Boolean).map((linea) => JSON.parse(linea)) : []);
+const avisoNuevo = (desde, clase) => until(`aviso de ${clase}`, async () => lineas('avisos.jsonl').slice(desde).find((aviso) => aviso.clase === clase));
+const estilo = (selector, propiedad) => page.eval(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(propiedad)}]`);
+const conectorNube = async () => (await todo()).conectores.find(({ nombre }) => nombre === 'Nube');
+const abrirSeccion = async (seccion, texto) => {
+  await page.eval(`window.dispatchEvent(new CustomEvent('rusty-config', { detail: { seccion: ${JSON.stringify(seccion)} } }))`);
+  await page.see(texto);
+};
+const cerrarConfig = () => page.eval(`document.querySelectorAll('dialog[open]').forEach((d) => d.close())`);
+const mandar = async (texto) => { await page.click('.side-nav .side-item[data-id="crear"]'); await page.fill('#prompt-chat', texto); await page.click('#btn-send'); };
+
+let bien = false;
+try {
+  await abrirApp();
+  await page.ipcResultado('ajustes:clave', 'clave-de-prueba');
+
+  // Las dos partes no dependen entre sí: E2E_PARTE permite correrlas a la vez.
+  if (process.env.E2E_PARTE !== 'code') {
+    paso('Avisos: respuesta, tarea programada con falla, horas de silencio y desactivados');
+    let antes = lineas('avisos.jsonl').length;
+    await mandar('Cómo hago la masa del pan');
+    await page.see('La masa del pan leva una hora.');
+    let aviso = await avisoNuevo(antes, 'completada');
+    assert.equal(aviso.banner, true);
+    assert.ok(aviso.cuerpo.includes('La masa del pan'), aviso.cuerpo);
+    const chatPan = (await todo()).chats[0];
+    assert.equal(aviso.destino.chatId, chatPan.id);
+    antes = lineas('avisos.jsonl').length;
+    const tarea = await page.ipcResultado('programada:guardar', { nombre: 'Informe diario', texto: '#error', cuando: Date.now() + 9e6 });
+    await page.ipcResultado('programada:ejecutar', tarea.id);
+    aviso = await avisoNuevo(antes, 'programada');
+    assert.ok(aviso.titulo.includes('Falló la tarea: Informe diario'), aviso.titulo);
+    await until('error anotado en la tarea', async () => (await todo()).programadas.find(({ id }) => id === tarea.id)?.ultimoError);
+    const ahora = new Date();
+    const hora = (delta) => { const f = new Date(ahora.getTime() + delta * 60_000); return `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`; };
+    await ajustar({ silencioActivo: true, silencioDesde: hora(-60), silencioHasta: hora(60) });
+    assert.equal(await page.ipcResultado('sistema:avisar-prueba'), 'insignia');
+    await ajustar({ silencioActivo: false, avisoCompletada: 'no' });
+    assert.equal(await page.ipcResultado('sistema:avisar-prueba'), 'no');
+    await ajustar({ avisoCompletada: 'banner' });
+
+    paso('Buscar y consultar chats: Claude encuentra una conversación anterior, y se puede apagar');
+    await mandar('#recordar');
+    await page.see('Receta de pan');
+    await until('resultado de la búsqueda', async () => (await page.text()).includes('leva una hora'));
+    assert.ok(pedidosApi.at(-1).tools.some(({ name }) => name === 'buscar_chats'));
+    await ajustar({ buscarChats: false, apodo: 'Capitana', trabajo: 'Diseño' });
+    await mandar('Hola de nuevo');
+    await until('pedido sin búsqueda', async () => pedidosApi.some((p) => p.stream && JSON.stringify(p.messages).includes('Hola de nuevo')));
+    const pedido = pedidosApi.find((p) => p.stream && JSON.stringify(p.messages).includes('Hola de nuevo'));
+    assert.ok(!pedido.tools?.some(({ name }) => name === 'buscar_chats'));
+    assert.ok(JSON.stringify(pedido.system).includes('Capitana') && JSON.stringify(pedido.system).includes('Diseño'));
+
+    paso('Conector remoto: pide sesión, abre el navegador, se conecta, se usa, se renueva y se cierra');
+    await page.click('.side-nav .side-item[data-id="plugins"]');
+    await page.ipcResultado('conectores:agregar', { nombre: 'Nube', url: `http://127.0.0.1:${nubePort}/mcp` });
+    await until('conector que pide sesión', async () => (await conectorNube())?.estado === 'sesion');
+    await page.see('Requiere iniciar sesión');
+    await foto('conector-sesion');
+    await page.clickTexto('#view-page button', 'Conectar');
+    const direccion = new URL(await until('navegador abierto', async () => readFileSync(archivo('navegador.txt'), 'utf8')));
+    const vuelta = new URL(direccion.searchParams.get('redirect_uri'));
+    const visitar = (datos) => fetch(`${vuelta.href}?${new URLSearchParams(datos)}`).then(({ status }) => status);
+    assert.equal(await visitar({ code: 'robado', state: 'otro' }), 400);
+    nube.codigos.set('permiso', direccion.searchParams.get('code_challenge'));
+    assert.equal(await visitar({ code: 'permiso', state: direccion.searchParams.get('state') }), 200);
+    await until('conector conectado', async () => (await conectorNube())?.estado === 'lista');
+    await mandar('#nube');
+    await until('permiso de herramienta', () => page.eval(`Boolean(document.querySelector('.permiso-dialog[open]'))`));
+    assert.ok(lineas('avisos.jsonl').some(({ clase }) => clase === 'permiso'));
+    await page.clickTexto('.permiso-dialog button', 'Permitir siempre');
+    await page.see('Hola desde la nube, Ana');
+    nube.acceso = 'vencido';
+    await page.ipcResultado('conectores:reiniciar', 'Nube');
+    await until('sesión renovada', async () => nube.renovaciones === 1 && (await conectorNube())?.estado === 'lista');
+    const enDisco = readFileSync(join(dataDir, 'datos', 'mcp.json'), 'utf8');
+    assert.ok(!enDisco.includes('renovar') && !enDisco.includes(nube.acceso), 'la sesión no se guarda en mcp.json');
+    await page.ipcResultado('conectores:desconectar', 'Nube');
+    await until('sesión cerrada', async () => (await conectorNube())?.estado === 'sesion');
+    await page.ipcResultado('conectores:quitar', 'Nube');
+    assert.equal(await conectorNube(), undefined);
+
+    paso('Actualizaciones: encuentra, comprueba la huella y prepara; rechaza un instalador alterado');
+    const publicar = (version, contenido, huella = contenido) => {
+      writeFileSync(join(publicadas, `Rusty-${version}.exe`), contenido);
+      writeFileSync(join(publicadas, 'actualizacion.json'), JSON.stringify({ version, archivo: `Rusty-${version}.exe`, sha512: createHash('sha512').update(huella).digest('base64'), novedades: 'Mejoras de prueba', variante: process.env.E2E_VARIANTE ?? 'personal' }));
+    };
+    await ajustar({ origenActualizaciones: publicadas });
+    publicar('9.0.0', 'alterado', 'original');
+    assert.equal((await page.ipcResultado('actualizar:buscar')).fase, 'error');
+    publicar('0.0.1', 'viejo');
+    assert.equal((await page.ipcResultado('actualizar:buscar')).fase, 'al-dia');
+    publicar('9.0.1', 'bueno');
+    assert.equal((await page.ipcResultado('actualizar:buscar')).fase, 'lista');
+    await abrirSeccion('aplicacion', 'La versión 9.0.1 está lista para instalar.');
+    await foto('aplicacion');
+    assert.ok((await page.ipcResultado('actualizar:instalar')).simulado.endsWith('Rusty-9.0.1.exe'));
+    await cerrarConfig();
+
+    paso('Plantillas: se fijan, sobreviven al reinicio de la vista y se desfijan');
+    await page.click('.side-nav .side-item[data-id="crear"]');
+    await ajustar({ plantillasFijas: ['documentos', 'pizarra'] });
+    await until('plantillas en la barra', () => page.eval(`[...document.querySelectorAll('.side-item.fija')].map((b) => b.textContent.trim()).join() === 'Documentos,Pizarra'`));
+    await page.clickTexto('.side-item.fija', 'Pizarra');
+    assert.ok((await page.eval(`document.querySelector('#prompt-chat').value`)).length > 10);
+    await page.fill('#prompt-chat', '');
+    await page.click('.side-row [aria-label="Desfijar de la barra lateral"]');
+    await until('plantilla desfijada', async () => (await todo()).ajustes.plantillasFijas.join() === 'pizarra');
+
+    paso('Perfil: se crea, se ve y se exporta como página');
+    await page.click('#btn-profile');
+    await page.clickTexto('.menu-perfil button', 'Crear perfil de Claude');
+    await page.see('Artefactos para mostrar');
+    await page.fill('.perfil-form [name="nombre"]', 'Ana López');
+    await page.fill('.perfil-form [name="usuario"]', 'ana.lopez');
+    await page.fill('.perfil-form [name="presentacion"]', 'Diseño <b>pan</b>');
+    await page.clickTexto('.perfil-form button', 'Crear perfil');
+    await page.see('@ana.lopez');
+    await foto('perfil');
+    const exportada = readFileSync(await page.ipcResultado('perfil:exportar'), 'utf8');
+    assert.ok(exportada.includes('Ana López') && !exportada.includes('<b>pan</b>'));
+
+    paso('Apariencia: fuentes, código, contraste, atajos de una tecla y dictado');
+    await page.click('.side-nav .side-item[data-id="crear"]');
+    await ajustar({ fuenteInterfaz: 'atkinson', fuenteRespuestas: 'serif', fuenteCodigo: 'Cascadia Mono', tamanoCodigo: 18, contraste: 'aumentado' });
+    assert.ok((await estilo('body', 'fontFamily')).startsWith('"Atkinson Hyperlegible Next"'));
+    assert.ok(await page.eval(`document.fonts.load("16px 'Atkinson Hyperlegible Next'").then((f) => f.length > 0)`));
+    assert.ok(await page.eval(`document.fonts.load("16px OpenDyslexic").then((f) => f.length > 0)`));
+    assert.equal(await page.eval(`document.documentElement.style.getPropertyValue('--escala-codigo')`), '1.5');
+    assert.equal(await page.eval(`getComputedStyle(document.documentElement).getPropertyValue('--texto-suave').trim()`), '#d0d0d0');
+    await foto('apariencia');
+    const tecla = (key) => page.enviar('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key }).then(() => page.enviar('Input.dispatchKeyEvent', { type: 'keyUp', key }));
+    await page.eval('document.activeElement.blur()');
+    await tecla('q');
+    await until('la letra cae en el mensaje', () => page.eval(`document.querySelector('#prompt-chat').value === 'q'`));
+    await page.fill('#prompt-chat', '');
+    await page.eval('document.activeElement.blur()');
+    await tecla('/');
+    await until('búsqueda abierta', () => page.eval(`Boolean(document.querySelector('dialog[open]'))`));
+    await cerrarConfig();
+    await page.click('#btn-dictate');
+    await until('dictado', async () => existsSync(archivo('dictado.txt')));
+    await ajustar({ fuenteInterfaz: 'predeterminada', fuenteRespuestas: 'interfaz', fuenteCodigo: '', tamanoCodigo: 12, contraste: 'sistema' });
+  }
+
+  if (process.env.E2E_PARTE !== 'chat') {
+    paso('Todas las secciones de Configuración se dibujan sin errores');
+    const secciones = await page.eval(`(async () => {
+      window.dispatchEvent(new CustomEvent('rusty-config', { detail: { seccion: 'general' } }));
+      await new Promise((r) => setTimeout(r, 400));
+      const nombres = [];
+      for (const boton of document.querySelectorAll('dialog[open] .cfg-nav-item')) {
+        boton.click();
+        await new Promise((r) => setTimeout(r, 120));
+        nombres.push([boton.textContent.trim(), document.querySelector('dialog[open]').innerText.length]);
+      }
+      return nombres;
+    })()`);
+    console.log(secciones.map(([nombre]) => nombre).join(' · '));
+    assert.ok(secciones.length >= 10 && secciones.every(([, largo]) => largo > 150), JSON.stringify(secciones));
+    await cerrarConfig();
+
+    paso('Code: preferencias que llegan a Claude Code, sugerencia, archivo escrito, vista y archivado');
+    await page.click('.mode[data-mode="code"]');
+    assert.ok((await todo()).codigo.estilos.includes('Pirata'));
+    await page.ipcResultado('codigo:preferencias', { memoria: false, flujos: false, cambiarModelo: false, estilo: 'Pirata' });
+    await page.click('#code-perm-opt');
+    assert.ok(!(await page.text()).includes('Sin permisos'));
+    await page.eval(`document.querySelector('.flyout.menu').hidePopover()`);
+    const abrirCarpeta = async () => { await page.click('#btn-code-new'); await page.clickTexto('#code-folders .side-item', 'proyecto'); };
+    await abrirCarpeta();
+    await page.fill('#prompt-code', 'escribe el informe');
+    await page.click('#code-send');
+    await page.see('Informe de prueba terminado');
+    await foto('code-archivo');
+    const { args } = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { autoMemoryEnabled: false, disableWorkflows: true, switchModelsOnFlag: false, outputStyle: 'Pirata' });
+    assert.ok(args.includes('--prompt-suggestions') && args.includes('--append-system-prompt'));
+    await until('sugerencia', () => page.eval(`document.querySelector('#prompt-code').placeholder.startsWith('agregá una prueba')`));
+    await page.eval(`document.querySelector('#prompt-code').focus()`);
+    await page.enviar('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await page.eval(`document.querySelector('#prompt-code').value`), 'agregá una prueba');
+    await page.fill('#prompt-code', '');
+    await page.ipcResultado('codigo:preferencias', { vista: 'enfoque' });
+    const sesion = (await todo()).codigo.sesiones[0];
+    await page.eval(`window.dispatchEvent(new CustomEvent('code-open', { detail: ${JSON.stringify(sesion.id)} }))`);
+    await until('vista de enfoque', () => page.eval(`document.querySelectorAll('#code-messages .step').length === 0`));
+    await page.ipcResultado('codigo:preferencias', { vista: 'normal' });
+
+    paso('Navegador integrado: abre el enlace de la respuesta, aislado de Rusty');
+    await page.clickTexto('#code-messages a', 'la página');
+    const guia = await until('vista del navegador', async () => (await objetivos()).find((t) => t.type === 'webview' && t.url.includes(String(sitioPort))));
+    const web = await Remote.open(guia.webSocketDebuggerUrl);
+    await until('página cargada y aislada', async () => (await web.text()).includes('rusty=undefined require=undefined'));
+    await foto('navegador');
+
+    paso('Archivar y desarchivar sesiones; settings.json conserva lo ajeno');
+    await page.ipcResultado('codigo:cambiar', { id: sesion.id, archivada: true });
+    await page.see('Archivadas (1)');
+    await page.ipcResultado('codigo:cambiar', { id: sesion.id, archivada: false });
+    await page.gone('Archivadas (1)');
+    await page.ipcResultado('codigo:configuracion', { remotoInicio: true });
+    assert.deepEqual(JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')), { model: 'opus', propio: { conservar: true }, remoteControlAtStartup: true });
+    await page.ipcResultado('codigo:configuracion', { remotoInicio: false });
+  }
+
+  paso('Sin errores de consola');
+  assert.deepEqual(page.problemas, []);
+  bien = true;
+  console.log('\n✔ Todo pasó.');
+} catch (error) {
+  console.error('\n✘ Falló la prueba:', error.stack);
+  try { console.error('\n--- Texto visible ---\n', (await page.text()).slice(0, 2500), '\n--- Consola ---\n', page.problemas.join('\n')); } catch { /* cerrada */ }
+  console.error('\n--- Salida de Electron ---\n', salida.join('').slice(-3000));
+} finally {
+  for (const socket of sockets) { try { socket.close(); } catch { /* nada */ } }
+  if (child) matarArbol(child);
+  for (const servidor of [api, conector, sitio]) { servidor.closeAllConnections(); servidor.close(); }
+  process.exitCode = bien ? 0 : 1;
+}

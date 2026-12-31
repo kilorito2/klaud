@@ -12,6 +12,7 @@ let archivo = null;
 let ejecutarPedido = null;
 let avisarCambio = () => {};
 let avisar = () => {};
+let alFallar = () => {};
 let reloj = null;
 const tareas = new Map();
 
@@ -73,6 +74,8 @@ async function correr(tarea, { manual = false } = {}) {
     tarea.proxima = tarea.repetir === 'no' ? null : siguiente(tarea);
     if (tarea.repetir === 'no') tarea.activa = false;
   } catch (error) {
+    // Se reintenta cada pocos minutos: solo se avisa la primera vez que aparece cada problema.
+    if (tarea.ultimoError !== error.message) alFallar(tarea, error.message);
     tarea.ultimoError = error.message;
     // Si falló (sin clave, sin red…), se reintenta más tarde sin perder la tarea.
     tarea.proxima = Math.max(tarea.proxima ?? Date.now(), Date.now() + REINTENTO_MS);
@@ -84,6 +87,14 @@ async function correr(tarea, { manual = false } = {}) {
   }
 }
 
+// La respuesta llega después de enviado el pedido: acá se anota si terminó mal.
+function anotarResultado(id, error) {
+  const tarea = tareas.get(id);
+  if (!tarea) return;
+  tarea.ultimoError = error ?? null;
+  escribir();
+}
+
 function revisar() {
   const ahora = Date.now();
   for (const tarea of tareas.values()) {
@@ -92,11 +103,12 @@ function revisar() {
   }
 }
 
-function iniciar({ ruta, ejecutar, avisarCambio: cambio, avisar: mostrar }) {
+function iniciar({ ruta, ejecutar, avisarCambio: cambio, avisar: mostrar, alFallar: fallo }) {
   archivo = path.join(ruta, 'programadas.json');
   ejecutarPedido = ejecutar;
   avisarCambio = cambio;
   avisar = mostrar;
+  alFallar = fallo ?? alFallar;
   for (const tarea of leer()) {
     if (!tarea?.id) continue;
     tarea.repetir = REPETICIONES.has(tarea.repetir) ? tarea.repetir : 'no';
@@ -169,4 +181,4 @@ function cerrar() {
   clearInterval(reloj);
 }
 
-module.exports = { iniciar, listar, guardar, eliminar, alternar, ejecutarAhora, cerrar };
+module.exports = { iniciar, listar, guardar, eliminar, alternar, ejecutarAhora, anotarResultado, cerrar };

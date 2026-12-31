@@ -47,6 +47,20 @@ const ARTEFACTO = {
   },
 };
 
+const BUSCAR_CHATS = {
+  name: 'buscar_chats',
+  description:
+    'Busca en las conversaciones anteriores del usuario guardadas en esta computadora. Úsala cuando el usuario se refiera a ' +
+    'algo que ya hablaron o cuando ese contexto ayude a responder. Devuelve título, fecha y fragmentos.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      consulta: { type: 'string', description: 'Palabras clave del tema, separadas por espacios. Vacía: los chats más recientes' },
+    },
+    required: ['consulta'],
+  },
+};
+
 function crearCliente(apiKey) {
   // La otra dirección es solo para las pruebas, que usan un servidor local.
   const pruebas = app.isPackaged ? undefined : process.env.RUSTY_API_URL;
@@ -99,7 +113,7 @@ function historial(mensajes, proyecto) {
   return salida;
 }
 
-function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonales }) {
+function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonales, apodo, trabajo }) {
   const fecha = new Date().toLocaleDateString('es', { dateStyle: 'full' });
   const partes = [
     `Eres Claude, el asistente de Anthropic, dentro de una aplicación de escritorio. Hoy es ${fecha}. Responde en el ` +
@@ -119,13 +133,15 @@ function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonale
     }
     if (proyecto.archivos.length) partes.push('Los archivos del proyecto están al comienzo de la conversación.');
   }
+  if (apodo) partes.push(`El usuario quiere que lo llames «${apodo}».`);
+  if (trabajo) partes.push(`Trabajo del usuario: ${trabajo}. Tenelo en cuenta solo si viene al caso.`);
   if (typeof instruccionesPersonales === 'string' && instruccionesPersonales.trim()) {
     partes.push(`Instrucciones personales del usuario (tenelas en cuenta en todas las conversaciones):\n<instrucciones_personales>\n${instruccionesPersonales.trim().slice(0, 12_000)}\n</instrucciones_personales>`);
   }
   return partes.join('\n\n');
 }
 
-function listaHerramientas({ herramientas, plugins, conectores }) {
+function listaHerramientas({ herramientas, plugins, conectores, buscarChats }) {
   if (herramientas === 'ninguna') return [];
   const lista = [];
   // Llamadas directas: funcionan igual en todos los modelos y se puede mostrar cada una.
@@ -136,6 +152,7 @@ function listaHerramientas({ herramientas, plugins, conectores }) {
   }
   if (plugins.codigo) lista.push({ type: 'code_execution_20260120', name: 'code_execution' });
   if (plugins.artefactos) lista.push(ARTEFACTO);
+  if (buscarChats) lista.push(BUSCAR_CHATS);
   // Herramientas de los conectores MCP configurados (servidores locales por stdio).
   for (const tool of conectores?.herramientas() ?? []) {
     lista.push({
@@ -160,8 +177,9 @@ function atenderArtefacto(bloque, alCrearArtefacto) {
   return { ...resultado, content: 'El artefacto ya se muestra al usuario.' };
 }
 
-async function atenderHerramienta(bloque, { alCrearArtefacto, conectores, alPedirPermiso, senal }) {
+async function atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso, senal }) {
   if (bloque.name === ARTEFACTO.name) return atenderArtefacto(bloque, alCrearArtefacto);
+  if (bloque.name === BUSCAR_CHATS.name) return { type: 'tool_result', tool_use_id: bloque.id, content: alBuscarChats(bloque.input?.consulta) };
   const resultado = { type: 'tool_result', tool_use_id: bloque.id };
   const tool = conectores?.buscar(bloque.name);
   if (!tool) return { ...resultado, is_error: true, content: 'Esa herramienta ya no está disponible.' };
@@ -188,7 +206,7 @@ async function atenderHerramienta(bloque, { alCrearArtefacto, conectores, alPedi
 }
 
 // Completa turno.api (los mensajes tal como los maneja la API) mientras llega la respuesta.
-async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, conectores, alPedirPermiso }) {
+async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso }) {
   const cliente = crearCliente(clave);
   const previos = historial(chat.mensajes.slice(0, chat.mensajes.indexOf(turno)), proyecto);
   let container;
@@ -225,7 +243,7 @@ async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambi
         const llamadas = respuesta.content.filter((bloque) => bloque.type === 'tool_use');
         const resultados = [];
         for (const bloque of llamadas) {
-          resultados.push(await atenderHerramienta(bloque, { alCrearArtefacto, conectores, alPedirPermiso, senal }));
+          resultados.push(await atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso, senal }));
         }
         turno.api.push({ role: 'user', content: resultados });
         alCambiar();
@@ -303,6 +321,6 @@ function explicarError(error) {
 const fueCancelado = (error) => error instanceof APIUserAbortError || error?.name === 'AbortError' || error?.name === 'APIUserAbortError';
 
 module.exports = {
-  MODELOS, ESFUERZOS, ARTEFACTO, instrucciones,
+  MODELOS, ESFUERZOS, ARTEFACTO, BUSCAR_CHATS, instrucciones,
   responder, ponerTitulo, probarClave, explicarError, fueCancelado, dueto,
 };

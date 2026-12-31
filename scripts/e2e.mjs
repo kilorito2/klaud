@@ -9,6 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { matarArbol, Remote, sleep, sockets, until } from './arnes.mjs';
 import { rutaElectron } from './electron-ruta.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -25,17 +26,6 @@ const foto = async (remoto, nombre) => {
   const { data } = await remoto.enviar('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(capturas, `${nombre}.png`), Buffer.from(data, 'base64'));
 };
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-async function until(what, check, timeout = 30_000) {
-  const limite = Date.now() + timeout;
-  for (;;) {
-    const valor = await check().catch(() => null);
-    if (valor) return valor;
-    if (Date.now() > limite) throw new Error(`No ocurrió a tiempo: ${what}`);
-    await sleep(50);
-  }
-}
 
 /* ---------- Escenario en disco ---------- */
 
@@ -197,6 +187,8 @@ const entorno = {
   RUSTY_SIN_MIGRACION: '1',
   RUSTY_IMPORT_POLL_MS: '600000',
   RUSTY_CLAUDE_DESKTOP_DIR: fakeDesktopDir,
+  // Los avisos se anotan: no se muestran en el escritorio de quien corre la prueba.
+  RUSTY_AVISOS_ARCHIVO: join(work, 'avisos.jsonl'),
 };
 // El entorno del agente puede traer ELECTRON_RUN_AS_NODE=1, que impide abrir Electron como app.
 delete entorno.ELECTRON_RUN_AS_NODE;
@@ -209,103 +201,6 @@ const child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}
 const guardarSalida = (trozo) => salida.push(trozo.toString('utf8'));
 child.stdout.on('data', guardarSalida);
 child.stderr.on('data', guardarSalida);
-
-function matarArbol() {
-  if (child.exitCode !== null) return;
-  if (process.platform === 'win32') {
-    try {
-      execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    } catch { /* ya cerró */ }
-  } else {
-    try { child.kill('SIGTERM'); } catch { /* ya cerró */ }
-  }
-}
-
-const sockets = [];
-
-class Remote {
-  static async open(url) {
-    const remoto = new this();
-    remoto.pendientes = new Map();
-    remoto.problemas = [];
-    remoto.siguiente = 0;
-    remoto.socket = new WebSocket(url);
-    sockets.push(remoto.socket);
-    remoto.socket.onmessage = ({ data }) => remoto.recibir(JSON.parse(data));
-    await new Promise((done, fallo) => {
-      remoto.socket.onopen = done;
-      remoto.socket.onerror = () => fallo(new Error(`Sin conexión con ${url}`));
-    });
-    for (const dominio of ['Runtime', 'Log', 'Page']) await remoto.enviar(`${dominio}.enable`);
-    return remoto;
-  }
-  recibir({ id, method, params, result, error }) {
-    if (id) {
-      const pendiente = this.pendientes.get(id);
-      if (!pendiente) return;
-      this.pendientes.delete(id);
-      if (error) pendiente.fallo(new Error(error.message));
-      else pendiente.done(result);
-    } else if (method === 'Runtime.exceptionThrown') {
-      const d = params.exceptionDetails;
-      this.problemas.push(d.exception?.description ?? d.text);
-    } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
-      this.problemas.push(params.entry.text);
-    } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
-      this.problemas.push(params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-    }
-  }
-  enviar(method, params = {}) {
-    const id = ++this.siguiente;
-    this.socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((done, fallo) => {
-      this.pendientes.set(id, { done, fallo });
-      setTimeout(() => fallo(new Error(`Sin respuesta a ${method}`)), 20_000).unref();
-    });
-  }
-  async eval(expresion) {
-    const { result, exceptionDetails } = await this.enviar('Runtime.evaluate', {
-      expression: expresion, awaitPromise: true, returnByValue: true, userGesture: true,
-    });
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-  }
-  // Ventanas hijas sin foco (Acerca de): evaluate sin userGesture/awaitPromise, que ahí se cuelga.
-  async evalBasico(expresion) {
-    const { result, exceptionDetails } = await this.enviar('Runtime.evaluate', { expression: expresion, returnByValue: true });
-    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-    return result.value;
-  }
-  text() {
-    return this.eval('document.body.innerText');
-  }
-  see(texto, timeout) {
-    return until(`ver «${texto}»`, async () => (await this.text()).includes(texto), timeout);
-  }
-  gone(texto, timeout) {
-    return until(`dejar de ver «${texto}»`, async () => !(await this.text()).includes(texto), timeout);
-  }
-  async click(selector) {
-    const hecho = await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
-    if (!hecho) throw new Error(`No existe el selector: ${selector}`);
-  }
-  async clickTexto(selector, texto) {
-    const hecho = await this.eval(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) => n.textContent.includes(${JSON.stringify(texto)})); if (!el) return false; el.click(); return true; })()`);
-    if (!hecho) throw new Error(`No existe ${selector} con texto «${texto}»`);
-  }
-  async fill(selector, valor) {
-    const hecho = await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); el.value = ${JSON.stringify(valor)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    if (!hecho) throw new Error(`No existe el campo: ${selector}`);
-  }
-  async ipc(canal, valor) {
-    return this.eval(`window.rusty.pedir(${JSON.stringify(canal)}, ${JSON.stringify(valor)})`);
-  }
-  async ipcResultado(canal, valor) {
-    const respuesta = await this.ipc(canal, valor);
-    if (respuesta?.error) throw new Error(respuesta.error);
-    return respuesta?.resultado;
-  }
-}
 
 const targets = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
 const targetDe = async (fragmento, timeout = 20_000) =>
@@ -522,7 +417,7 @@ try {
   await until('cambios de Git', async () => page.eval(`document.querySelector('#code-panel').innerText.includes('nota.txt') && (document.querySelector('#code-panel').innerText.includes(' M nota.txt') || document.querySelector('#code-panel').innerText.includes('no es un repositorio'))`), 15_000);
   await foto(page, '10-code-panel-cambios');
   await page.clickTexto('#code-panel .tab', 'Navegador');
-  await until('navegador integrado', async () => page.eval(`Boolean(document.querySelector('#code-panel iframe.code-browser'))`));
+  await until('navegador integrado', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-browser'))`));
   await page.click('#code-panel button[title="Cerrar panel"]');
   await until('panel cerrado', async () => page.eval(`document.querySelector('#code-panel').hidden === true`));
 
@@ -713,7 +608,7 @@ try {
   await acerca.evalBasico(`document.querySelector('#buscar').click()`);
   const estadoBuscando = await acerca.evalBasico(`document.querySelector('#estado').innerText`);
   assert.ok(estadoBuscando.includes('Buscando la última versión'), estadoBuscando);
-  await until('estado de actualización honesto', async () => (await acerca.evalBasico('document.body.innerText')).includes('no tiene actualizador automático'));
+  await until('estado de actualización honesto', async () => (await acerca.evalBasico('document.body.innerText')).includes('código fuente'));
   assert.deepEqual(acerca.problemas, [], acerca.problemas.join(' | '));
   await acerca.evalBasico('window.acerca.cerrar()');
   await until('ventana Acerca de cerrada', async () => !(await targets()).some((t) => /acerca\.html/.test(t.url)));
@@ -1285,7 +1180,7 @@ try {
   for (const socket of sockets) {
     try { socket.close(); } catch { /* nada */ }
   }
-  matarArbol();
+  matarArbol(child);
   await new Promise((done) => api.close(done));
   console.log(exito ? 'Limpieza lista.' : 'Limpieza lista tras el fallo.');
 }

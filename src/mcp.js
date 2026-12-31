@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { SesionOAuth, sinAcceso } = require('./oauth');
 
 const INICIO_TIMEOUT = 90_000;
 const LLAMADA_TIMEOUT = 10 * 60_000;
@@ -263,9 +264,37 @@ class ClienteHttp {
     this.stderr = '';
     this.cliente = null;
     this.transport = null;
+    this.sesion = new SesionOAuth(nombre, config.url);
+    this.espera = null;
   }
 
-  async iniciar() {
+  // Con un encabezado de autorización propio, la sesión no la maneja Rusty.
+  get conClavePropia() {
+    return Object.keys(this.config.headers ?? {}).some((clave) => clave.toLowerCase() === 'authorization');
+  }
+
+  // Con `interactivo`, si el servidor pide iniciar sesión se abre el navegador y se espera la vuelta.
+  async iniciar({ interactivo = false } = {}) {
+    await this.sesion.cargar();
+    if (!interactivo) return this.conectar(this.sesion.iniciada);
+    this.sesion.interactiva = true;
+    this.espera = await this.sesion.escuchar();
+    try {
+      try {
+        await this.conectar(true);
+      } catch (error) {
+        if (!sinAcceso(error)) throw error;
+        await this.transport.finishAuth(await this.espera.codigo);
+        await this.conectar(true);
+      }
+    } finally {
+      this.espera.cerrar();
+      this.espera = null;
+      this.sesion.interactiva = false;
+    }
+  }
+
+  async conectar(conSesion) {
     const [{ Client }, { StreamableHTTPClientTransport }, { SSEClientTransport }] = await Promise.all([
       import('@modelcontextprotocol/sdk/client/index.js'),
       import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
@@ -277,19 +306,16 @@ class ClienteHttp {
       ? Object.fromEntries(Object.entries(this.config.headers).map(([clave, valor]) => [clave, String(valor)]))
       : {};
     const sse = this.config.type === 'sse';
-    this.transport = sse
-      ? new SSEClientTransport(url, { requestInit: { headers } })
-      : new StreamableHTTPClientTransport(url, { requestInit: { headers } });
-    const cerrarTransporte = this.transport.onclose;
-    this.transport.onclose = () => {
-      try { cerrarTransporte?.(); } catch { /* nada */ }
-      if (!this.terminado) {
-        this.terminado = true;
-        this.onfin?.('La conexión con el conector remoto se cerró.');
-      }
+    const opciones = { requestInit: { headers }, ...(conSesion && !this.conClavePropia ? { authProvider: this.sesion } : {}) };
+    this.transport = sse ? new SSEClientTransport(url, opciones) : new StreamableHTTPClientTransport(url, opciones);
+    const cliente = new Client({ name: 'rusty', version: this.version }, { capabilities: {} });
+    await cliente.connect(this.transport);
+    this.cliente = cliente;
+    cliente.onclose = () => {
+      if (this.terminado || this.cliente !== cliente) return;
+      this.terminado = true;
+      this.onfin?.('La conexión con el conector remoto se cerró.');
     };
-    this.cliente = new Client({ name: 'rusty', version: this.version }, { capabilities: {} });
-    await this.cliente.connect(this.transport);
     await this.actualizarHerramientas();
   }
 
@@ -329,6 +355,7 @@ class ClienteHttp {
 
   async cerrar() {
     this.terminado = true;
+    this.espera?.cancelar();
     try { await this.cliente?.close(); } catch { /* ya cerrado */ }
     try { await this.transport?.close(); } catch { /* ya cerrado */ }
     this.cliente = null;
@@ -398,6 +425,7 @@ class Conectores {
       transporte: entrada.config.url ? (entrada.config.type === 'sse' ? 'sse' : 'http') : 'stdio',
       estado: entrada.estado,
       error: entrada.error,
+      conSesion: Boolean(entrada.cliente?.sesion?.iniciada),
       herramientas: entrada.cliente?.herramientas?.map(({ nombre: tool, descripcion }) => ({ nombre: tool, descripcion })) ?? [],
     }));
   }
@@ -446,6 +474,39 @@ class Conectores {
     await this.lanzar(nombre, config);
   }
 
+  // Inicia sesión en un conector remoto con el navegador; termina cuando ya está conectado.
+  async iniciarSesion(nombre) {
+    const entrada = this.entradas.get(nombre);
+    if (!entrada?.config.url) throw new Error('Solo los conectores remotos inician sesión.');
+    if (entrada.estado === 'conectando') throw new Error('Ya hay un inicio de sesión abierto en tu navegador.');
+    const { config } = entrada;
+    await this.eliminar(nombre);
+    await this.lanzar(nombre, config, { interactivo: true });
+    const actual = this.entradas.get(nombre);
+    if (actual?.estado !== 'lista') throw new Error(actual?.error ?? 'No se pudo iniciar sesión en el conector.');
+  }
+
+  async fijarCliente(nombre, config, { id, secreto }) {
+    const sesion = await new SesionOAuth(nombre, config.mcpServers[nombre].url).cargar();
+    await sesion.guardar({ fijo: true, cliente: { client_id: id, ...(secreto && { client_secret: secreto }) } });
+  }
+
+  cancelarSesion(nombre) {
+    this.entradas.get(nombre)?.cliente?.espera?.cancelar();
+  }
+
+  async cerrarSesion(nombre) {
+    const entrada = this.entradas.get(nombre);
+    if (!entrada?.config.url) return;
+    await (await new SesionOAuth(nombre, entrada.config.url).cargar()).olvidar();
+    await this.reiniciar(nombre);
+  }
+
+  // Conectores que Rusty mantiene conectados con una sesión propia (o que la están esperando).
+  conSesion() {
+    return [...this.entradas].filter(([, { cliente, estado }]) => cliente?.sesion?.iniciada || ['sesion', 'conectando'].includes(estado)).map(([nombre]) => nombre);
+  }
+
   async cerrar() {
     await Promise.all([...this.entradas.keys()].map((nombre) => this.eliminar(nombre)));
   }
@@ -459,8 +520,8 @@ class Conectores {
     this.avisar();
   }
 
-  async lanzar(nombre, config) {
-    const entrada = { config, estado: config.disabled ? 'detenido' : 'iniciando', error: null, cliente: null };
+  async lanzar(nombre, config, { interactivo = false } = {}) {
+    const entrada = { config, estado: config.disabled ? 'detenido' : interactivo ? 'conectando' : 'iniciando', error: null, cliente: null };
     this.entradas.set(nombre, entrada);
     this.avisar();
     if (config.disabled) return;
@@ -495,7 +556,7 @@ class Conectores {
       }
     });
     try {
-      await cliente.iniciar();
+      await cliente.iniciar({ interactivo });
       if (!actual()) {
         await cliente.cerrar().catch(() => {});
         return;
@@ -505,6 +566,13 @@ class Conectores {
       this.avisar();
     } catch (error) {
       await cliente.cerrar().catch(() => {});
+      if (config.url && !cliente.conClavePropia && !cliente.sesion.iniciada && (interactivo || sinAcceso(error))) {
+        if (!actual()) return;
+        entrada.estado = 'sesion';
+        entrada.error = interactivo ? error.message : null;
+        this.avisar();
+        return;
+      }
       fallar(cliente.stderr.trim() ? `${error.message}\n${cliente.stderr.trim()}` : error.message);
     }
   }

@@ -7,10 +7,28 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const uso = require('./uso');
+const variante = require('./variante');
 
 const RITMO = 50;
 const SALIDA_MAXIMA = 100_000;
-const PREFERENCIAS = { modelo: '', esfuerzo: '', permisos: 'auto' };
+const PREFERENCIAS = {
+  modelo: '', esfuerzo: '', permisos: 'auto',
+  memoria: true, // memoria automática del proyecto
+  sugerencias: true, // propone el próximo mensaje
+  flujos: true, // flujos de trabajo dinámicos
+  cambiarModelo: true, // seguir con otro modelo si se marca un mensaje
+  resumen: true, // cerrar con un resumen y próximos pasos
+  estilo: '', // estilo de salida; vacío: el de Claude Code
+  permitirOmision: false, // ofrecer el modo «Sin permisos»
+  vista: 'normal',
+  archivarDias: 0,
+  abrirArchivos: true, // mostrar en el panel lo que escribe Claude
+  enlacesDentro: true, // abrir los enlaces en el navegador del panel
+  cookies: 'salir',
+};
+const ELEGIBLES = { vista: ['normal', 'enfoque', 'pensamiento', 'detallada'], archivarDias: [0, 7, 14, 30, 90], cookies: ['salir', 'compartidas', 'sesion'] };
+const RESUMEN = 'Cuando termines una tarea que cambió archivos o ejecutó acciones, cerrá con un resumen de una o dos frases y, si corresponde, hasta tres próximos pasos concretos.';
+const DIA = 24 * 60 * 60_000;
 const MODOS = new Set(['auto', 'acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions']);
 const IGNORAR = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '__pycache__', '.next', '.cache', '.idea', '.vscode']);
 const MAX_ARCHIVOS = 700;
@@ -18,6 +36,8 @@ const MAX_ARCHIVOS = 700;
 let raiz; // userData/datos
 let avisar = () => {};
 let avisarCambio = () => {};
+let alTerminar = () => {};
+let claveApi = async () => null;
 let preferencias = { ...PREFERENCIAS };
 const carpetas = [];
 const sesiones = new Map();
@@ -90,8 +110,8 @@ function bloquesVisibles(turno) {
   return visibles;
 }
 
-const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId }) => ({
-  id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada),
+const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada }) => ({
+  id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
   enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id),
   cliId: cliId ?? null,
 });
@@ -112,6 +132,7 @@ function verSesion(sesion) {
     ...resumen(sesion),
     viva: verViva(sesion),
     creado: sesion.creado,
+    sugerencia: sesion.sugerencia ?? null,
     cliId: sesion.cliId ?? null,
     mensajes: sesion.mensajes.map((mensaje) =>
       mensaje.rol === 'assistant'
@@ -138,13 +159,17 @@ function verTodo() {
     sesiones: recientes().map(resumen),
     preferencias: preferenciasEfectivas(),
     carpetas: [...carpetas],
+    estilos: estilosSalida(),
+    remotoInicio: leerAjustesCli().remoteControlAtStartup === true,
     disponible: !comandoCli().falta,
   };
 }
 
 /* ---------- Inicio y ajustes ---------- */
 
-function iniciar({ avisar: mostrar, avisarCambio: cambio }) {
+function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, claveApi: clave }) {
+  alTerminar = fin ?? alTerminar;
+  claveApi = clave ?? claveApi;
   avisar = mostrar;
   avisarCambio = cambio;
   raiz = path.join(app.getPath('userData'), 'datos');
@@ -152,6 +177,8 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio }) {
   const indice = leerJson(rutaIndice(), {});
   preferencias = { ...PREFERENCIAS, ...(indice.preferencias ?? {}) };
   if (!MODOS.has(preferencias.permisos)) preferencias.permisos = 'auto';
+  // Quien ya usaba «Sin permisos» lo conserva.
+  if (preferencias.permisos === 'bypassPermissions') preferencias.permitirOmision = true;
   for (const carpeta of indice.carpetas ?? []) if (typeof carpeta === 'string' && !carpetas.includes(carpeta)) carpetas.push(carpeta);
   for (const nombre of fs.readdirSync(carpetaSesiones())) {
     if (!nombre.endsWith('.json')) continue;
@@ -173,6 +200,7 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio }) {
   }
   // Completa el historial de las sesiones que se importaron con versiones anteriores.
   vincularImportadas();
+  archivarInactivas();
   guardarIndice();
 }
 
@@ -180,11 +208,80 @@ function cambiarPreferencias(cambios) {
   if (typeof cambios?.modelo === 'string') preferencias.modelo = cambios.modelo.slice(0, 80);
   if (typeof cambios?.esfuerzo === 'string') preferencias.esfuerzo = cambios.esfuerzo.slice(0, 20);
   if (typeof cambios?.permisos === 'string' && MODOS.has(cambios.permisos)) preferencias.permisos = cambios.permisos;
+  for (const [clave, inicial] of Object.entries(PREFERENCIAS)) {
+    const valor = cambios?.[clave];
+    if (typeof inicial === 'boolean' && typeof valor === 'boolean') preferencias[clave] = valor;
+    if (ELEGIBLES[clave]?.includes(valor)) preferencias[clave] = valor;
+  }
+  if (typeof cambios?.estilo === 'string' && (!cambios.estilo || estilosSalida().includes(cambios.estilo))) preferencias.estilo = cambios.estilo;
+  // Apagar la opción también saca del modo a quien lo tenía elegido.
+  if (!preferencias.permitirOmision && preferencias.permisos === 'bypassPermissions') preferencias.permisos = 'auto';
+  if (cambios?.archivarDias) archivarInactivas();
   guardarIndice();
   return { ...preferencias };
 }
 
+// Archiva lo que no se tocó en la cantidad de días elegida. Nunca lo fijado ni lo que está activo.
+function archivarInactivas() {
+  if (!preferencias.archivarDias) return;
+  const limite = Date.now() - preferencias.archivarDias * DIA;
+  for (const sesion of sesiones.values()) {
+    if (sesion.archivada || sesion.fijado || sesion.modificado > limite || enCurso.has(sesion.id) || vivas.has(sesion.id)) continue;
+    sesion.archivada = true;
+    guardarSesion(sesion);
+  }
+}
+
+/* ---------- Configuración de Claude Code (~/.claude) ---------- */
+
+const carpetaCli = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const rutaAjustesCli = () => path.join(carpetaCli(), 'settings.json');
+const leerAjustesCli = () => {
+  const ajustes = leerJson(rutaAjustesCli(), {});
+  return ajustes && typeof ajustes === 'object' ? ajustes : {};
+};
+
+// Estilos de salida: los que trae Claude Code y los que haya creado el usuario.
+function estilosSalida() {
+  let propios = [];
+  try {
+    propios = fs.readdirSync(path.join(carpetaCli(), 'output-styles')).filter((nombre) => nombre.endsWith('.md')).map((nombre) => nombre.slice(0, -3));
+  } catch { /* no creó ninguno */ }
+  return ['default', 'Explanatory', 'Learning', ...propios];
+}
+
+// Cambia una sola clave de settings.json y conserva el resto. Es la configuración de Claude Code,
+// así que ante un archivo que no se entiende no se escribe nada.
+function configurarCli({ remotoInicio }) {
+  const archivo = rutaAjustesCli();
+  let actuales = {};
+  if (fs.existsSync(archivo)) {
+    try { actuales = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch {
+      throw new Error(`No pude leer ${archivo}: tiene un error de formato. Corregilo antes de cambiarlo desde acá.`);
+    }
+  }
+  if (typeof remotoInicio === 'boolean') {
+    if (remotoInicio) actuales.remoteControlAtStartup = true;
+    else delete actuales.remoteControlAtStartup;
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    const temporal = `${archivo}.rusty.tmp`;
+    fs.writeFileSync(temporal, `${JSON.stringify(actuales, null, 2)}\n`);
+    fs.renameSync(temporal, archivo);
+  }
+  return { ruta: archivo, remotoInicio: actuales.remoteControlAtStartup === true };
+}
+
 /* ---------- Ejecución de Claude Code CLI ---------- */
+
+// Lo elegido en Configuración → Code, con los nombres de Claude Code. Solo va lo que cambia algo.
+function ajustesSesion() {
+  return {
+    ...(!preferencias.memoria && { autoMemoryEnabled: false }),
+    ...(!preferencias.flujos && { disableWorkflows: true }),
+    ...(!preferencias.cambiarModelo && { switchModelsOnFlag: false }),
+    ...(preferencias.estilo && { outputStyle: preferencias.estilo }),
+  };
+}
 
 // Solo en desarrollo se puede apuntar a otro ejecutable o a un guion de pruebas.
 function comandoCli() {
@@ -214,6 +311,10 @@ function argumentosCli(sesion, texto) {
   if (preferencias.permisos !== 'bypassPermissions') args.push('--permission-prompts', 'none');
   if (efectivas.modeloCli) args.push('--model', efectivas.modeloCli);
   if (efectivas.esfuerzoEfectivo) args.push('--effort', efectivas.esfuerzoEfectivo);
+  const ajustes = ajustesSesion();
+  if (Object.keys(ajustes).length > 0) args.push('--settings', JSON.stringify(ajustes));
+  if (preferencias.sugerencias) args.push('--prompt-suggestions', 'true');
+  if (preferencias.resumen) args.push('--append-system-prompt', RESUMEN);
   if (sesion.cliId) args.push('--resume', sesion.cliId);
   else args.push('--session-id', sesion.cliNuevo ?? (sesion.cliNuevo = randomUUID()));
   args.push(texto);
@@ -224,8 +325,7 @@ function argumentosCli(sesion, texto) {
 // en ~/.claude/settings.json (`model` puede ser un alias como «opus»; el esfuerzo sale de
 // `modelSettings[<modelo>].effortLevel`). Así la portada muestra «Opus 5.6 Extra» como la oficial.
 function preferenciasEfectivas() {
-  const carpeta = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const ajustes = leerJson(path.join(carpeta, 'settings.json'), {}) ?? {};
+  const ajustes = leerAjustesCli();
   const familias = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
   const solicitado = preferencias.modelo || (typeof ajustes.model === 'string' ? ajustes.model : '');
   const clave = String(solicitado || '').toLowerCase();
@@ -256,6 +356,10 @@ function procesarEvento(sesion, turno, evento, estado) {
   }
   if (evento.type === 'rate_limit_event') {
     uso.registrar(evento);
+    return;
+  }
+  if (evento.type === 'prompt_suggestion') {
+    if (typeof evento.suggestion === 'string') sesion.sugerencia = evento.suggestion.trim().slice(0, 500) || null;
     return;
   }
   if (evento.type === 'system' && evento.subtype === 'init') {
@@ -346,22 +450,28 @@ function procesarEvento(sesion, turno, evento, estado) {
   }
 }
 
-function ejecutar(sesion, turno, texto, cortar) {
+async function ejecutar(sesion, turno, texto, cortar) {
   const cli = comandoCli();
   const args = [...cli.prefijo, ...argumentosCli(sesion, texto)];
   const estado = { cambio: false, herramientas: [], modelo: null };
+  // La edición para distribuir ejecuta Claude Code con la clave de quien la usa.
+  const clave = variante.distribuible ? await claveApi() : null;
   let proceso;
   try {
     proceso = spawn(cli.exe, args, {
       cwd: sesion.carpeta,
-      env: { ...process.env, ...cli.env },
+      env: { ...process.env, ...cli.env, ...(clave && { ANTHROPIC_API_KEY: clave }) },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
   } catch (error) {
     turno.fin = 'error';
     turno.error = `No se pudo iniciar Claude Code: ${error.message}`;
-    return Promise.resolve();
+    enCurso.delete(sesion.id);
+    guardarSesion(sesion);
+    avisar('codigo:avance', sesion.id, verSesion(sesion), false);
+    avisarCambio();
+    return undefined;
   }
 
   return new Promise((resolve) => {
@@ -396,6 +506,7 @@ function ejecutar(sesion, turno, texto, cortar) {
       guardarSesion(sesion);
       avance();
       avisarCambio();
+      if (sesiones.has(sesion.id)) alTerminar(sesion, turno);
       resolve();
     };
 
@@ -506,6 +617,8 @@ async function enviar({ id, texto, carpeta }) {
   }
 
   const turno = { rol: 'assistant', bloques: [], fin: null };
+  sesion.sugerencia = null;
+  sesion.archivada = false;
   sesion.mensajes.push({ rol: 'user', texto }, turno);
   sesion.modificado = Date.now();
   guardarSesion(sesion);
@@ -537,10 +650,11 @@ function eliminar(id) {
   fs.rmSync(ruta('codigo', `${id}.json`), { force: true });
 }
 
-function cambiar({ id, titulo, fijado }) {
+function cambiar({ id, titulo, fijado, archivada }) {
   const sesion = obtener(id);
   if (typeof titulo === 'string' && titulo.trim()) sesion.titulo = titulo.trim().slice(0, 120);
   if (typeof fijado === 'boolean') sesion.fijado = fijado;
+  if (typeof archivada === 'boolean') sesion.archivada = archivada;
   sesion.modificado = Date.now();
   guardarSesion(sesion);
   return verSesion(sesion);
@@ -877,6 +991,7 @@ function vincularViva({ sessionId, carpeta, nombre }) {
     carpetas.length = Math.min(carpetas.length, 10);
     guardarIndice();
   }
+  sesion.archivada = false;
   return sesion.id;
 }
 
@@ -1035,7 +1150,10 @@ function cerrar() {
   for (const { cortar } of enCurso.values()) cortar.abort();
 }
 
-module.exports = { vincularViva, actualizarViva, soltarViva,
+const trabajando = () => enCurso.size > 0 || [...vivas.values()].some(({ estado }) => estado === 'busy');
+
+module.exports = {
+  configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
   iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, ejecutarComando, cambiosGit,
   importarSesionesCli, importarSesionCli, comandoCli,

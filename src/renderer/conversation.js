@@ -3,7 +3,7 @@ import { openArtifact } from './artifacts.js';
 import { chatMenu } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
-import { attempt, findChat, navigate, onData, onRoute, request, route } from './store.js';
+import { attempt, data, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 
 const scroller = $('#app');
@@ -256,7 +256,11 @@ function show(next) {
   toBottom();
 }
 
-window.addEventListener('chat-sent', ({ detail }) => show(detail));
+window.addEventListener('chat-sent', ({ detail }) => {
+  const lugar = chat?.id === detail.id && data.ajustes.bajarAlEnviar === false ? scroller.scrollTop : null;
+  show(detail);
+  if (lugar !== null) scroller.scrollTop = lugar;
+});
 
 onRoute(async ({ mode, view, id }) => {
   if (mode !== 'chat' || view !== 'chat') return renderTitle();
