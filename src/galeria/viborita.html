@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; background: #123524; color: #e9f5d8; font: 600 14px/1.4 'Segoe UI', system-ui, sans-serif }
+  header { display: flex; justify-content: space-between; width: 100% }
+  h1 { font: 800 20px/1.2 'Segoe UI', sans-serif }
+  canvas { width: min(92vw, calc(100vh - 130px), 520px); border-radius: 16px; background: #1b4a32; touch-action: none }
+  p { color: #a9cdaf; font-weight: 400 }
+</style>
+<div><header><h1></h1><span></span></header></div>
+<canvas width="600" height="600" tabindex="0"></canvas><p></p>
+<script>
+const T = (es, en) => (document.documentElement.lang === 'en' ? en : es), $ = (s) => document.querySelector(s);
+const N = 20, L = 30, g = $('canvas').getContext('2d');
+$('h1').textContent = T('Viborita', 'Snake'); $('div').style.width = getComputedStyle($('canvas')).width;
+let cuerpo, rumbo, cola, fruta, puntos, vivo, reloj, record = Number(localStorage.getItem('record')) || 0;
+const libre = () => { let f; do f = [Math.random() * N | 0, Math.random() * N | 0]; while (cuerpo.some(([x, y]) => x === f[0] && y === f[1])); return f; };
+function nuevo() { cuerpo = [[9, 10], [8, 10], [7, 10], [6, 10], [6, 11], [6, 12], [7, 12]]; rumbo = [1, 0]; cola = []; fruta = [14, 7]; puntos = 0; vivo = false; clearTimeout(reloj); pintar(T('Flechas o deslizá para empezar', 'Arrow keys or swipe to start')); }
+function pintar(aviso) {
+  g.clearRect(0, 0, 600, 600);
+  g.fillStyle = '#1f5439'; for (let i = 0; i < N * N; i += 1) if ((i + (i / N | 0)) % 2) g.fillRect(i % N * L, (i / N | 0) * L, L, L);
+  cuerpo.forEach(([x, y], i) => { g.fillStyle = i ? `hsl(${88 + i * 2} 62% ${62 - Math.min(20, i)}%)` : '#f0f7a8'; g.beginPath(); g.roundRect(x * L + 1.5, y * L + 1.5, L - 3, L - 3, 9); g.fill(); });
+  const [x, y] = cuerpo[0]; g.fillStyle = '#123524'; g.beginPath(); g.arc(x * L + 15 + rumbo[0] * 5 - rumbo[1] * 5, y * L + 15 + rumbo[1] * 5 - rumbo[0] * 5, 3, 0, 7); g.arc(x * L + 15 + rumbo[0] * 5 + rumbo[1] * 5, y * L + 15 + rumbo[1] * 5 + rumbo[0] * 5, 3, 0, 7); g.fill();
+  g.fillStyle = '#ff6b57'; g.beginPath(); g.arc(fruta[0] * L + 15, fruta[1] * L + 16, 11, 0, 7); g.fill(); g.fillStyle = '#9be36b'; g.beginPath(); g.ellipse(fruta[0] * L + 19, fruta[1] * L + 5, 5, 3, -.6, 0, 7); g.fill();
+  $('span').textContent = `${puntos} · ${T('récord', 'best')} ${record}`; if (aviso) $('p').textContent = aviso;
+}
+function mover() {
+  rumbo = cola.shift() ?? rumbo; const [x, y] = [cuerpo[0][0] + rumbo[0], cuerpo[0][1] + rumbo[1]];
+  if (x < 0 || y < 0 || x >= N || y >= N || cuerpo.some(([a, b]) => a === x && b === y)) { vivo = false; pintar(T('Perdiste. Tocá una flecha para volver a jugar.', 'Game over. Press an arrow key to play again.')); cuerpo = null; return; }
+  cuerpo.unshift([x, y]);
+  if (x === fruta[0] && y === fruta[1]) { puntos += 1; record = Math.max(record, puntos); localStorage.setItem('record', record); fruta = libre(); } else cuerpo.pop();
+  pintar(' '); reloj = setTimeout(mover, Math.max(65, 150 - puntos * 4));
+}
+function girar(d) { if (!cuerpo) nuevo(); const ultimo = cola.at(-1) ?? rumbo; if (d[0] !== -ultimo[0] || d[1] !== -ultimo[1]) cola.push(d); if (!vivo) { vivo = true; mover(); } }
+addEventListener('keydown', (e) => { const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key]; if (d && !e.repeat) { e.preventDefault(); girar(d); } });
+let toque; $('canvas').onpointerdown = (e) => { toque = [e.clientX, e.clientY]; };
+addEventListener('pointerup', (e) => { if (!toque) return; const x = e.clientX - toque[0], y = e.clientY - toque[1]; toque = null; if (Math.hypot(x, y) > 20) girar(Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)]); });
+nuevo();
+</script>
+</html>

@@ -1,4 +1,6 @@
 // Lo que se puede hacer con un chat guardado, desde la barra lateral o su título.
+import { abrirDividida } from './dividida.js';
+import { enPanel } from './panel.js';
 import { attempt, data, forget } from './store.js';
 import { confirmDialog, formDialog } from './ui.js';
 
@@ -28,6 +30,7 @@ export function chatMenu(chat) {
         label: `Mover a «${project.nombre}»`, icon: 'proyectos', action: () => attempt('chat:cambiar', { id, proyecto: project.id }),
       })),
     ...(proyecto ? [{ label: 'Quitar del proyecto', icon: 'proyectos', action: () => attempt('chat:cambiar', { id, proyecto: null }) }] : []),
+    ...(enPanel ? [] : [{ label: 'Abrir en vista dividida', icon: 'duet', action: () => abrirDividida('chat', id) }]),
     'hr',
     { label: 'Eliminar…', icon: 'papelera', danger: true, action: () => remove(chat) },
   ];

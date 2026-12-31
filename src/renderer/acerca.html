@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-  <title>Acerca de Claude</title>
+  <title>Rusty</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -16,6 +16,10 @@
     }
     .app-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: #d97757; }
     .app-icon svg { width: 44px; height: 44px; }
+    .app-icon img { display: none; width: 64px; height: 64px; }
+    .propia .app-icon { background: none; }
+    .propia .app-icon svg { display: none; }
+    .propia .app-icon img { display: block; }
     h1 { margin: 14px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: 400; letter-spacing: -0.01em; }
     .version { margin: 0; color: #b5b5b5; font-size: 13px; }
     .nota { margin: 8px 0 0; color: #8f8f8f; font-size: 11.5px; line-height: 16px; }
@@ -37,10 +41,11 @@
     <svg viewBox="0 0 34 34">
       <path d="M17 17 9.5 2M17 17 19 2M17 17 27.5 5M17 17 32 15M17 17 32 20.5M17 17 29 27M17 17 23.5 30.5M17 17 16 32.5M17 17 9 30M17 17 4 25M17 17 1 17M17 17 3.5 8" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
     </svg>
+    <img src="assets/rusty.svg" alt="" />
   </div>
-  <h1>Claude</h1>
-  <p class="version" id="version">Versión …</p>
-  <p class="nota">Copia local de Rusty. No es la aplicación oficial de Anthropic.</p>
+  <h1 id="nombre"></h1>
+  <p class="version" id="version"></p>
+  <p class="nota" id="nota"></p>
   <div class="actualizar">
     <button class="boton" id="buscar" type="button">Buscar actualizaciones…</button>
     <p id="estado" role="status"></p>
@@ -51,10 +56,15 @@
   </div>
   <script>
     const $ = (id) => document.getElementById(id);
-    window.acerca.version().then(({ version }) => { $('version').textContent = `Versión ${version}`; });
+    let buscando = '';
+    window.acerca.version().then(({ distribuible, textos }) => {
+      ({ buscando } = textos);
+      document.body.classList.toggle('propia', distribuible);
+      for (const [id, texto] of Object.entries(textos)) if ($(id)) $(id).textContent = texto;
+    });
     $('buscar').addEventListener('click', async () => {
       $('buscar').disabled = true;
-      $('estado').textContent = 'Buscando la última versión…';
+      $('estado').textContent = buscando;
       await new Promise((listo) => setTimeout(listo, 500));
       $('estado').textContent = await window.acerca.actualizaciones();
       $('buscar').disabled = false;

@@ -5,6 +5,7 @@ const { BrowserWindow, app, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const actualizador = require('./actualizador');
 const variante = require('./variante');
+const idioma = require('./idioma');
 
 const AYUDA = 'https://support.claude.com/';
 let ventana = null;
@@ -19,13 +20,24 @@ function explicar({ disponible, fase, version, actual, error }) {
   return error ?? 'Buscando…';
 }
 
+// Textos de la ventana, por id de elemento.
+const textos = () => Object.fromEntries(Object.entries({
+  nombre: variante.producto,
+  version: `Versión ${app.getVersion()}`,
+  nota: variante.distribuible ? 'Aplicación independiente que usa la API de Claude. No está afiliada a Anthropic ni cuenta con su respaldo.' : 'Copia local de Rusty. No es la aplicación oficial de Anthropic.',
+  buscar: 'Buscar actualizaciones…',
+  buscando: 'Buscando…',
+  ayuda: variante.distribuible ? 'Documentación de la API' : 'Ayuda de Claude',
+  soporte: variante.distribuible ? 'Política de uso' : 'Obtener soporte',
+}).map(([id, texto]) => [id, id === 'nombre' ? texto : idioma.t(texto)]));
+
 function instalar() {
   if (instalado) return;
   instalado = true;
-  ipcMain.handle('acerca:version', () => ({ version: app.getVersion(), distribuible: variante.distribuible }));
-  ipcMain.handle('acerca:actualizaciones', async () => explicar(await actualizador.buscar()));
-  ipcMain.handle('acerca:ayuda', () => shell.openExternal(AYUDA));
-  ipcMain.handle('acerca:soporte', () => shell.openExternal(AYUDA));
+  ipcMain.handle('acerca:version', () => ({ version: app.getVersion(), distribuible: variante.distribuible, textos: textos() }));
+  ipcMain.handle('acerca:actualizaciones', async () => idioma.t(explicar(await actualizador.buscar())));
+  ipcMain.handle('acerca:ayuda', () => shell.openExternal(variante.distribuible ? 'https://platform.claude.com/docs' : AYUDA));
+  ipcMain.handle('acerca:soporte', () => shell.openExternal(variante.distribuible ? 'https://www.anthropic.com/legal/aup' : AYUDA));
   ipcMain.handle('acerca:cerrar', (event) => {
     const propia = BrowserWindow.fromWebContents(event.sender);
     if (propia && propia === ventana) propia.close();
@@ -43,7 +55,7 @@ function abrir(padre) {
     width: 306,
     height: 421,
     parent: padre && !padre.isDestroyed() ? padre : undefined,
-    title: `Acerca de ${variante.producto}`,
+    title: idioma.t(`Acerca de ${variante.producto}`),
     show: false,
     frame: true,
     resizable: false,

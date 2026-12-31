@@ -4,7 +4,9 @@
 const { app, dialog } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { armarPagina } = require('./artefactos');
 const datos = require('./datos');
+const idioma = require('./idioma');
 
 const escapar = (texto) => String(texto ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -15,7 +17,7 @@ function ver() {
 
 async function elegirFoto(win) {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: 'Elegir una foto', properties: ['openFile'], filters: [{ name: 'Imágenes', extensions: ['png', 'jpg', 'jpeg'] }],
+    title: idioma.t('Elegir una foto'), properties: ['openFile'], filters: [{ name: idioma.t('Imágenes'), extensions: ['png', 'jpg', 'jpeg'] }],
   });
   if (canceled) return ver();
   return datos.guardarPerfil({ foto: await fs.readFile(filePaths[0]) });
@@ -24,8 +26,8 @@ async function elegirFoto(win) {
 // Página autónoma: cada artefacto va dentro de un marco aislado, sin acceso a la página.
 function pagina(perfil, nombre) {
   const piezas = perfil.artefactos.map((id) => datos.artefactos.get(id)).map(({ titulo, tipo, contenido }) => {
-    const cuerpo = tipo === 'html' || tipo === 'svg'
-      ? `<iframe sandbox="allow-scripts" loading="lazy" title="${escapar(titulo)}" srcdoc="${escapar(contenido)}"></iframe>`
+    const cuerpo = ['html', 'svg', 'react', 'mermaid'].includes(tipo)
+      ? `<iframe sandbox="allow-scripts" loading="lazy" title="${escapar(titulo)}" srcdoc="${escapar(armarPagina({ tipo, contenido }))}"></iframe>`
       : `<pre>${escapar(contenido)}</pre>`;
     return `<section><h2>${escapar(titulo)}</h2>${cuerpo}</section>`;
   }).join('\n');

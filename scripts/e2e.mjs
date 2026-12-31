@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import AdmZip from 'adm-zip';
 import { spawn, execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
@@ -21,6 +21,7 @@ if (!process.argv[2] || existsSync(work)) {
 mkdirSync(work, { recursive: true });
 const capturas = process.env.E2E_CAPTURAS ? join(work, 'capturas') : null;
 if (capturas) mkdirSync(capturas, { recursive: true });
+const dormirFoto = async (remoto, nombre) => { if (capturas) { await new Promise((r) => setTimeout(r, 400)); await foto(remoto, nombre); } };
 const foto = async (remoto, nombre) => {
   if (!capturas) return;
   const { data } = await remoto.enviar('Page.captureScreenshot', { format: 'png' });
@@ -80,6 +81,7 @@ writeFileSync(
 
 let peticiones = 0;
 let contadorIds = 0;
+const pedidosChat = [];
 const api = http.createServer((req, res) => {
   let cuerpo = '';
   req.on('data', (trozo) => { cuerpo += trozo; });
@@ -102,6 +104,7 @@ const api = http.createServer((req, res) => {
     let body;
     try {
       body = JSON.parse(cuerpo);
+      pedidosChat.push(body);
     } catch {
       return json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'JSON inválido' } });
     }
@@ -147,11 +150,26 @@ const api = http.createServer((req, res) => {
       : null;
     if (resultadoHerramienta) {
       const salida = aTexto(resultadoHerramienta.content);
-      eventos.push(...texto(salida.includes('artefacto ya se muestra') ? 'Listo, creé el artefacto.' : `El conector dijo: ${salida}`));
+      eventos.push(...texto(salida.includes('artefacto ya se muestra') ? 'Listo, creé el artefacto.' : /^(Tarea|Recordatorio) \w+/.test(salida) ? `Anotado: ${salida}` : `El conector dijo: ${salida}`));
     } else {
       const pedido = aTexto(ultimo?.content);
       if (pedido.includes('#artefacto')) {
         eventos.push(...herramienta('crear_artefacto', { identificador: 'demo', titulo: 'Demo', tipo: 'html', contenido: '<h1>Hola artefacto</h1>' }));
+      } else if (pedido.includes('#editar')) {
+        eventos.push(...herramienta('editar_artefacto', { identificador: 'demo', cambios: [{ buscar: 'Hola artefacto', reemplazo: 'Chau artefacto' }] }));
+      } else if (pedido.includes('#roto')) {
+        eventos.push(...herramienta('crear_artefacto', { identificador: 'roto', titulo: 'Roto', tipo: 'html', contenido: '<!doctype html><p id="n"></p><script>localStorage.veces=Number(localStorage.veces||0)+1;n.textContent=localStorage.veces;setTimeout(()=>{noExiste()},200)</script>' }));
+      } else if (pedido.includes('#consulta')) {
+        eventos.push(...herramienta('crear_artefacto', { identificador: 'consulta', titulo: 'Consulta', tipo: 'html', contenido: '<script>window.claude.complete("hola").then((r)=>{throw new Error("Contestó: "+r)})</script>' }));
+      } else if (pedido.includes('Llegó la hora')) {
+        eventos.push(...texto(`Te recuerdo: ${pedido.split(': ').at(-1)}`));
+      } else if (pedido.includes('#tarea')) {
+        eventos.push(...herramienta('duet_tarea', { titulo: 'Llamar al contador', detalle: 'Falta el número', estado: 'espera' }));
+      } else if (pedido.includes('#recordar')) {
+        const cuando = new Date(Date.now() + 2500 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+        eventos.push(...herramienta('duet_recordatorio', { texto: 'tomar agua', cuando }));
+      } else if (pedido.includes('#memoria')) {
+        eventos.push(...herramienta('leer_memoria', { recuerdos: ['areas/prueba', 'no/existe'] }));
       } else if (pedido.includes('#mcp')) {
         eventos.push(...herramienta('mcp__falso__saludar', { nombre: 'Ana' }));
       } else {
@@ -186,13 +204,14 @@ const entorno = {
   HOME: fakeHome,
   RUSTY_SIN_MIGRACION: '1',
   RUSTY_IMPORT_POLL_MS: '600000',
+  RUSTY_DUET_MS: '300',
   RUSTY_CLAUDE_DESKTOP_DIR: fakeDesktopDir,
   // Los avisos se anotan: no se muestran en el escritorio de quien corre la prueba.
   RUSTY_AVISOS_ARCHIVO: join(work, 'avisos.jsonl'),
 };
 // El entorno del agente puede traer ELECTRON_RUN_AS_NODE=1, que impide abrir Electron como app.
 delete entorno.ELECTRON_RUN_AS_NODE;
-const child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`], {
+const child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`, '--disable-features=CalculateNativeWinOcclusion'], {
   cwd: root,
   env: entorno,
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -239,14 +258,56 @@ try {
   await page.click('#btn-send');
   await page.see('Listo, creé el artefacto.');
   await until('tarjeta de artefacto', async () => page.eval(`Boolean(document.querySelector('.artifact-card:not([disabled])'))`));
-  await page.click('.artifact-card');
-  await until('panel de artefacto abierto', async () => page.eval(`!document.querySelector('#artifact-panel').hidden && document.querySelector('#artifact-panel').innerText.includes('Demo')`));
+  await until('panel de artefacto abierto solo al terminar', async () => page.eval(`!document.querySelector('#artifact-panel').hidden && document.querySelector('#artifact-panel').innerText.includes('Demo')`));
   const srcArtefacto = await page.eval(`document.querySelector('#artifact-panel iframe')?.src ?? ''`);
   assert.ok(srcArtefacto.startsWith('artefacto://'), `El iframe del artefacto usa ${srcArtefacto}`);
   await sleep(500);
   await foto(page, '03-artefacto');
   await page.click('#artifact-panel button[title="Cerrar"]');
   await until('panel de artefacto cerrado', async () => page.eval(`document.querySelector('#artifact-panel').hidden === true`));
+
+  paso('Artefacto: edición de Claude, versiones, cambio a mano y restaurar');
+  const enPanel = (texto) => page.eval(`document.querySelector('#artifact-panel').textContent.includes(${JSON.stringify(texto)})`);
+  await page.fill('#prompt-chat', '#editar');
+  await page.click('#btn-send');
+  await until('segunda versión abierta', () => enPanel('v2'));
+  await page.clickTexto('#artifact-panel .tab', 'Código');
+  await until('código editado', () => enPanel('Chau artefacto'));
+  await page.click('.artifact-version');
+  await page.clickTexto('.menu .side-item', 'v1');
+  await until('versión anterior', async () => (await enPanel('Hola artefacto')) && enPanel('Estás viendo una versión anterior.'));
+  await foto(page, '03b-artefacto-versiones');
+  await page.clickTexto('#artifact-panel button', 'Restaurar esta versión');
+  await until('versión restaurada', () => enPanel('v3'));
+  await page.click('#artifact-panel button[title="Más opciones"]');
+  await page.clickTexto('.menu .side-item', 'Editar el código');
+  await page.fill('.artifact-editor', '<h1>Hola artefacto a mano</h1>');
+  await page.clickTexto('#artifact-panel button', 'Guardar');
+  await until('cambio a mano guardado', () => enPanel('v4'));
+  await page.fill('#prompt-chat', '#editar');
+  await page.click('#btn-send');
+  await until('Claude edita sobre el cambio a mano', async () => {
+    const { artefactos } = await page.ipcResultado('datos:todo');
+    return artefactos[0].versiones === 5 && artefactos[0].muestra === '<h1>Chau artefacto a mano</h1>';
+  });
+
+  paso('Artefacto: error con «Intentar corregir con Claude», datos guardados y consulta a Claude');
+  await page.fill('#prompt-chat', '#roto');
+  await page.click('#btn-send');
+  await until('aviso del error', () => enPanel('noExiste is not defined'));
+  await foto(page, '03c-artefacto-error');
+  await page.clickTexto('#artifact-panel button', 'Intentar corregir con Claude');
+  await until('error en el cuadro', async () => page.eval(`document.querySelector('#prompt-chat').value.includes('noExiste is not defined')`));
+  await until('datos del artefacto en disco', async () => {
+    const carpeta = join(dataDir, 'datos', 'artefactos-datos');
+    return existsSync(carpeta) && readdirSync(carpeta).some((n) => readFileSync(join(carpeta, n), 'utf8').includes('"veces":"1"'));
+  });
+  await page.fill('#prompt-chat', '#consulta');
+  await page.click('#btn-send');
+  await until('permiso para consultar a Claude', async () => page.eval(`document.querySelector('dialog[open]')?.textContent.includes('Este artefacto quiere usar Claude')`));
+  await page.clickTexto('dialog[open] button', 'Permitir');
+  await until('respuesta de Claude dentro del artefacto', () => enPanel('Contestó: Respuesta de'));
+  await page.click('#artifact-panel button[title="Cerrar"]');
 
   paso('Conector MCP: configuración, descubrimiento de herramientas, permiso y llamada');
   const configMcp = JSON.stringify({ mcpServers: { falso: { command: process.execPath, args: [fakeMcp] } } });
@@ -265,22 +326,37 @@ try {
   await page.see('El conector dijo: Hola, Ana desde MCP');
   await until('permiso recordado', async () => (await page.ipcResultado('datos:todo')).ajustes.mcpPermisos['falso:saludar'] === true);
   await page.click('.side-nav .side-item[data-id="plugins"]');
-  await page.see('Conectores MCP');
+  await page.see('Tus plugins');
   await page.see('Conectado');
-  await page.see('saludar');
   await until('permisos en la página de plugins', async () => page.eval(`document.body.innerText.includes('Permisos recordados') && document.body.innerText.includes('falso · saludar')`));
+  // Con la estructura oficial: buscador, pestañas y Agregar. Los plugins y los conectores salen de Claude Code.
+  await until('plugins con barra oficial', async () => page.eval(`[...document.querySelectorAll('.plug-tab')].map((b) => b.innerText.trim()).join(',') === 'Todo,Conectores,Skills' && Boolean(document.querySelector('.plug-add')) && Boolean(document.querySelector('.plug-search input'))`));
+  await until('conectores de la cuenta y plugins instalados', async () => page.eval(`['Agenda', 'Requiere iniciar sesión', 'Revisor', 'Plugins populares', 'Conectores populares', 'Notion', 'Herramientas integradas'].every((t) => document.querySelector('#view-page').innerText.includes(t))`));
   await foto(page, '04-conectores');
-  // Página de Plugins con la estructura oficial: buscador, pestañas y Agregar.
-  await until('plugins con barra oficial', async () => page.eval(`Boolean(document.querySelector('.plug-tabs')) && [...document.querySelectorAll('.plug-tab')].map((b) => b.innerText.trim()).join(',') === 'Todo,Conectores,Skills' && Boolean(document.querySelector('.plug-add')) && Boolean(document.querySelector('.plug-search input'))`));
+  await page.clickTexto('.connector .plug-nombre', 'falso');
+  await until('detalle del conector con sus herramientas', async () => page.eval(`document.querySelector('.plug-dialog[open]')?.innerText.includes('saludar')`));
+  await page.eval(`document.querySelector('.plug-dialog').close()`);
   await page.clickTexto('.plug-tab', 'Skills');
-  await until('pestaña Skills muestra herramientas integradas', async () => page.eval(`document.querySelector('.plug-tab[aria-selected="true"]')?.innerText.trim() === 'Skills' && document.querySelector('#view-page').innerText.includes('Herramientas integradas') && !document.querySelector('#view-page').innerText.includes('Conectores MCP')`));
+  await until('pestaña Skills', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Tus Skills') && !document.querySelector('#view-page').innerText.includes('Conectores populares')`));
   await page.clickTexto('.plug-tab', 'Conectores');
-  await until('pestaña Conectores muestra MCP', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Conectores MCP') && !document.querySelector('#view-page').innerText.includes('Herramientas integradas')`));
+  await until('pestaña Conectores', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Tus conectores') && !document.querySelector('#view-page').innerText.includes('Plugins populares')`));
   await page.fill('.plug-search input', 'saludar');
-  await until('el buscador de plugins filtra conectores', async () => page.eval(`[...document.querySelectorAll('.connector[data-buscar]')].some((e) => !e.hidden && e.innerText.includes('falso'))`));
+  await until('el buscador encuentra un conector por su herramienta', async () => page.eval(`document.querySelector('.connector')?.innerText.includes('falso') && !document.querySelector('#view-page').innerText.includes('Agenda')`));
   await page.fill('.plug-search input', '');
   await page.clickTexto('.plug-tab', 'Todo');
-  await until('pestaña Todo muestra todo', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Conectores MCP') && document.querySelector('#view-page').innerText.includes('Herramientas integradas')`));
+  await page.fill('.plug-search input', 'figma');
+  await until('el buscador encuentra en el catálogo', async () => page.eval(`[...document.querySelectorAll('.del-catalogo')].some((e) => e.innerText.includes('Figma sync'))`));
+  await page.click('.del-catalogo .plug-sumar');
+  await page.clickTexto('dialog[open] button', 'Instalar');
+  await until('plugin instalado con Claude Code', async () => (await page.ipcResultado('plugins:ver')).instalados.some(({ id, activo }) => id === 'figma-sync@tienda' && activo));
+  assert.ok((await page.ipc('plugins:cambiar', { id: '--scope', accion: 'instalar' })).error, 'solo se aceptan ids de plugin');
+  await page.ipcResultado('plugins:cambiar', { id: 'figma-sync@tienda', accion: 'desactivar' });
+  assert.equal((await page.ipcResultado('plugins:ver')).instalados.find(({ id }) => id === 'figma-sync@tienda').activo, false);
+  await page.fill('.plug-search input', '');
+  await page.eval(`import('./store.js').then(({ navigate }) => navigate('plugins', 'directorio'))`);
+  await until('catálogo completo, de a tandas', async () => page.eval(`document.querySelectorAll('.del-catalogo').length === 24`));
+  await page.clickTexto('.lib-mostrar-mas', 'Mostrar más');
+  await until('segunda tanda del catálogo', async () => page.eval(`document.querySelectorAll('.del-catalogo').length === 31`));
 
   paso('Tareas programadas: crear, listar, ejecutar ahora y reprogramar');
   // En la barra oficial, Programadas vive en «Más» del modo Code.
@@ -326,16 +402,49 @@ try {
     return Boolean(t?.ultima) && !t.ultimoError && t.activa === false;
   });
 
-  paso('Claude Duet: dos modelos en paralelo');
+  paso('Claude Duet: presentación, tarea, recordatorio que llega solo y ajustes');
+  const enDuet = (texto) => page.eval(`document.querySelector('#app').textContent.includes(${JSON.stringify(texto)})`);
+  assert.equal(await page.eval('document.body.dataset.modo'), 'code', 'Programadas abierta desde Code se queda en Code');
+  await page.click('.mode[data-mode="chat"]');
   await page.click('#btn-more');
   await page.click('#flyout-items .side-item[data-id="duet"]');
-  await page.see('Iniciar dúo');
-  await page.fill('.duet-form textarea', 'Compara dos enfoques');
-  await page.clickTexto('.duet-form button', 'Iniciar dúo');
-  await until('dos respuestas del dúo', async () => page.eval(`document.querySelectorAll('.duet-card').length === 2 && [...document.querySelectorAll('.duet-card')].every((c) => c.innerText.includes('Respuesta de'))`), 15_000);
-  const modelosDuo = await page.eval(`[...document.querySelectorAll('.duet-card header')].map((h) => h.textContent)`);
-  assert.notEqual(modelosDuo[0], modelosDuo[1], 'El dúo debe usar dos modelos distintos');
+  await until('presentación', () => enDuet('sigue tus cosas en un solo hilo'));
+  await foto(page, '06-duet-inicio');
+  await page.clickTexto('.duet-presentacion .btn-light', 'Empezar');
+  await until('hilo vacío', () => enDuet('¿Por dónde empezamos?'));
   await foto(page, '06-duet');
+  await page.fill('#prompt-chat', '#tarea');
+  await page.click('#btn-send');
+  await until('tarea anotada', () => enDuet('Anotado: Tarea'));
+  await page.fill('#prompt-chat', '#recordar');
+  await page.click('#btn-send');
+  await until('recordatorio anotado', () => enDuet('Anotado: Recordatorio'));
+  await until('el recordatorio llegó solo', () => enDuet('Te recuerdo: tomar agua'), 15_000);
+  await foto(page, '06b-duet-hilo');
+  await page.clickTexto('.duet-bar .lib-tab', 'Tareas');
+  await until('tarea en espera', async () => (await enDuet('Te esperan')) && enDuet('Llamar al contador'));
+  await foto(page, '06c-duet-tareas');
+  await page.click('.duet-tarea .check');
+  await until('tarea hecha por la persona', async () => (await page.ipcResultado('datos:todo')).duet.tareas[0].estado === 'hecha');
+  await page.clickTexto('.duet-cabecera .lib-tab', 'Ajustes');
+  await page.click('.cfg-switch[aria-label="Pausar todo"]');
+  await until('todo en pausa', async () => (await page.ipcResultado('datos:todo')).duet.pausado === true);
+  await foto(page, '06d-duet-ajustes');
+  const conDuet = await page.ipcResultado('datos:todo');
+  assert.ok(!conDuet.chats.some(({ id }) => id === conDuet.duet.chat), 'El hilo de Duet no va en la lista de chats');
+  await page.clickTexto('.duet-pagina .btn-danger', 'Apagar y borrar');
+  await page.clickTexto('dialog[open] .btn-danger', 'Apagar y borrar');
+  await until('Duet apagado', async () => (await page.ipcResultado('datos:todo')).duet.activo === false);
+
+  paso('Comparar modelos: dos en paralelo');
+  await page.eval(`import('./store.js').then((s) => s.navigate('comparar'))`);
+  await page.see('Modelo A');
+  await page.fill('.comparar-form textarea', 'Compara dos enfoques');
+  await page.clickTexto('.comparar-form button', 'Comparar');
+  await until('dos respuestas para comparar', async () => page.eval(`document.querySelectorAll('.comparar-tarjeta').length === 2 && [...document.querySelectorAll('.comparar-tarjeta')].every((c) => c.innerText.includes('Respuesta de'))`), 15_000);
+  const modelosDuo = await page.eval(`[...document.querySelectorAll('.comparar-tarjeta header')].map((h) => h.textContent)`);
+  assert.notEqual(modelosDuo[0], modelosDuo[1], 'La comparación debe usar dos modelos distintos');
+  await foto(page, '07-comparar');
 
   paso('Modo Código: sesión real con CLI falsa, streaming, herramienta y resultado');
   await page.click('.mode[data-mode="code"]');
@@ -401,6 +510,110 @@ try {
   assert.equal(sesionGuardada.mensajes.at(-1).costo, 0.0123);
   await foto(page, '08-code-sesion');
 
+  paso('Code: el cuadro de una sesión, imágenes con Ctrl+V y pastilla de uso');
+  const cuadro = () => page.eval(`(() => {
+    const q = (s) => document.querySelector(s); const v = (s) => q(s).getClientRects().length > 0; const c = (s) => { const r = q(s).getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+    return { alto: Math.round(q('#code-dock .composer').getBoundingClientRect().height), texto: q('#prompt-code').placeholder, flecha: v('#code-send'), apagada: q('#code-send').disabled && q('#code-send').classList.contains('apagado'),
+      unaLinea: new Set(['#code-mas', '#prompt-code', '#code-dictate', '#code-send'].map(c)).size === 1, mascota: v('.code-box .mascot'), fichas: document.querySelectorAll('#code-chips .chip-imagen').length, uso: v('#code-uso') && q('#code-uso').title };
+  })()`);
+  await until('cuadro de sesión quieto', async () => (await cuadro()).flecha);
+  const vacio = await cuadro();
+  assert.deepEqual({ ...vacio, uso: Boolean(vacio.uso) }, { alto: 44, texto: vacio.texto, flecha: true, apagada: true, unaLinea: true, mascota: false, fichas: 0, uso: true }, JSON.stringify(vacio));
+  const pegar = (campo) => page.eval(`(async () => {
+    const lienzo = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); lienzo.getContext('2d').fillRect(0, 0, 20, 30);
+    const datos = new DataTransfer(); datos.items.add(new File([await new Promise((r) => lienzo.toBlob(r))], 'image.png', { type: 'image/png' }));
+    const evento = new ClipboardEvent('paste', { clipboardData: datos, bubbles: true, cancelable: true });
+    document.querySelector('${campo}').dispatchEvent(evento); return evento.defaultPrevented;
+  })()`);
+  const cargadas = (donde) => page.eval(`[...document.querySelectorAll('${donde} img')].filter((i) => i.naturalWidth === 40).length`);
+  assert.equal(await pegar('#prompt-code'), true);
+  await until('vista previa de la imagen pegada', async () => await cargadas('#code-chips') === 1);
+  assert.equal((await cuadro()).apagada, false, 'Una imagen sola ya se puede mandar');
+  await pegar('#prompt-code');
+  await until('dos imágenes', async () => await cargadas('#code-chips') === 2);
+  await page.click('#code-chips .chip-remove');
+  await until('una quitada', async () => (await cuadro()).fichas === 1);
+  await foto(page, '29-code-imagen');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'light' });
+  await dormirFoto(page, '29-code-imagen-claro');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'dark' });
+  await page.fill('#prompt-code', 'mirá esta imagen');
+  await page.click('#code-send');
+  await until('imagen en el mensaje enviado', async () => await cargadas('#code-messages .message.user') === 1 && (await cuadro()).fichas === 0);
+  const ultimoPedido = () => JSON.parse(readFileSync(join(fakeHome, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+  await until('Claude Code recibe la imagen', async () => ultimoPedido().prompt === 'mirá esta imagen');
+  assert.equal(ultimoPedido().imagenes.length, 1);
+  assert.equal(ultimoPedido().imagenes[0].tipo, 'image/png');
+  await until('termina la respuesta con imagen', async () => (await page.ipcResultado('codigo:abrir', idSesion)).mensajes.at(-1).fin === 'listo');
+  assert.deepEqual((await page.ipcResultado('codigo:abrir', idSesion)).ficha, { modelo: 'fake-model', contexto: 50_000, ventana: 200_000, limite: 200_000, estimado: false });
+
+  paso('Code: panel de contexto, compactar y menú del modelo');
+  assert.equal((await cuadro()).uso, 'Contexto: 25% usado');
+  const panelContexto = () => page.eval(`(document.querySelector('.ctx:popover-open')?.innerText ?? '').replace(/\\s+/g, ' ')`);
+  await page.click('#code-uso');
+  await until('desglose del contexto', async () => (await panelContexto()).includes('Espacio libre'));
+  let textoContexto = await panelContexto();
+  for (const parte of ['25% usado', '50 k / 200 k', 'Automático (200 k)', 'Mensajes 30 k 15.0%', 'Skills 9.3 k 4.7%', 'Búfer de compactación automática 33 k 16.5%', 'Espacio libre 117 k 58.5%', 'Herramientas MCP (diferidas) 28 k —', '117 k hasta la compactación automática', 'Compactado hace 13 minutos']) assert.ok(textoContexto.includes(parte), `${parte} en ${textoContexto}`);
+  assert.ok(!textoContexto.includes('Archivos de memoria'), 'Lo que no ocupa nada no se lista');
+  const consultaContexto = JSON.parse(readFileSync(join(fakeHome, 'contexto.jsonl'), 'utf8').trim().split('\n').at(-1));
+  for (const arg of ['--fork-session', '--no-session-persistence']) assert.ok(consultaContexto.args.includes(arg), 'Se mira una copia que no se guarda');
+  await page.eval(`document.querySelector('.ctx [data-lista="skills"] summary').click()`);
+  assert.match(await panelContexto(), /Skills 2 larga 9 k corta 300/);
+  await foto(page, '32-code-contexto');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'light' });
+  await dormirFoto(page, '32-code-contexto-claro');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'dark' });
+  await page.eval(`(() => { const s = document.querySelector('.ctx-select'); s.value = '400000'; s.dispatchEvent(new Event('change')); })()`);
+  await until('tamaño guardado', async () => (await page.ipcResultado('codigo:todo')).preferencias.compactar === 400_000);
+  await page.fill('#prompt-code', 'a medio escribir');
+  await page.eval(`document.querySelector('.ctx') || document.querySelector('#code-uso').click()`);
+  await until('botón de compactar', async () => page.eval(`Boolean(document.querySelector('.ctx-pie button:not([disabled])'))`));
+  await page.click('.ctx-pie button');
+  await until('sesión compactada', async () => (await page.ipcResultado('codigo:abrir', idSesion)).mensajes.at(-1).bloques?.some((b) => b.t === 'compactado'));
+  await page.see('Claude resumió la conversación para liberar contexto');
+  await until('pastilla después de compactar', async () => (await cuadro()).uso === 'Contexto: 16% usado');
+  assert.equal(await page.eval(`document.querySelector('#prompt-code').value`), 'a medio escribir');
+  const ajustesDe = (pedido) => { const { args } = pedido; const crudo = args.find((a) => a.startsWith('--settings='))?.slice(11) ?? args[args.indexOf('--settings') + 1]; return JSON.parse(crudo.startsWith('{') ? crudo : readFileSync(crudo, 'utf8')); };
+  assert.equal(ultimoPedido().prompt, '/compact');
+  assert.equal(ajustesDe(ultimoPedido()).autoCompactWindow, 400_000);
+  await page.fill('#prompt-code', '');
+  await page.ipcResultado('codigo:modelo', { compactar: 0 });
+
+  const menuDe = (cual) => page.eval(`(document.querySelector('${cual}:popover-open')?.innerText ?? '').replace(/\\s+/g, ' ').trim()`);
+  await page.click('#code-model-opt');
+  await until('modelos de Claude Code', async () => (await menuDe('.mm')).startsWith('Opus 5.6'));
+  assert.match(await menuDe('.mm'), /Sonnet 5.6 2 Fable 5.2 Requiere créditos de uso 3 Haiku 5.5 4 Esfuerzo .*Más modelos/);
+  await page.eval(`document.querySelector('.mm [data-lado="mas"]').click()`);
+  await until('más modelos', async () => (await menuDe('.mm-lado')).startsWith('Opus 5.5 Haiku 4.5 Opus 4.6'));
+  await foto(page, '34-code-mas-modelos');
+  await page.eval(`document.querySelector('.mm [data-lado="esfuerzo"]').click()`);
+  await until('esfuerzo al costado', async () => /Medio Recomendado Alto Extra Máx Uso de 5× o más Ultracode/.test(await menuDe('.mm-lado')));
+  assert.ok(await page.eval(`(() => { const a = document.querySelector('.mm').getBoundingClientRect(), b = document.querySelector('.mm-lado').getBoundingClientRect(); return b.right <= a.left || b.left >= a.right; })()`), 'El costado no tapa el menú');
+  await foto(page, '33-code-esfuerzo');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'light' });
+  await dormirFoto(page, '33-code-esfuerzo-claro');
+  await page.ipcResultado('ajustes:cambiar', { tema: 'dark' });
+  await page.eval(`document.querySelector('.mm-ultracode input').click()`);
+  await until('Ultracode en esta sesión', async () => (await page.ipcResultado('codigo:abrir', idSesion)).ultracode === true);
+  await page.eval(`[...document.querySelectorAll('.mm-lado .mm-fila')].find((b) => b.innerText.startsWith('Alto')).click()`);
+  await until('esfuerzo elegido', async () => (await page.ipcResultado('codigo:todo')).preferencias.esfuerzo === 'high' && await menuDe('.mm') === '');
+  await page.click('#code-model-opt');
+  await until('menú otra vez', async () => (await menuDe('.mm')).includes('Esfuerzo Alto'));
+  await page.eval(`document.querySelector('.mm button').dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true }))`);
+  await until('modelo con el número', async () => page.eval(`document.querySelector('#code-model-opt').innerText.replace(/\\s+/g, ' ').trim() === 'Sonnet 5.6 Alto'`));
+  await page.fill('#prompt-code', 'con otro modelo');
+  await page.click('#code-send');
+  await until('pedido con lo elegido', async () => ultimoPedido().prompt === 'con otro modelo');
+  assert.equal(ajustesDe(ultimoPedido()).ultracode, true);
+  const valorDe = (nombre) => { const { args } = ultimoPedido(); return args.find((a) => a.startsWith(`${nombre}=`))?.slice(nombre.length + 1) ?? args[args.indexOf(nombre) + 1]; };
+  assert.deepEqual([valorDe('--model'), valorDe('--effort')], ['claude-sonnet-5-6', 'high']);
+  await until('termina', async () => (await page.ipcResultado('codigo:abrir', idSesion)).mensajes.at(-1).fin === 'listo');
+  await page.ipcResultado('codigo:modelo', { id: idSesion, modelo: '', esfuerzo: '', ultracode: false });
+  await page.click('#code-mas');
+  await page.clickTexto('.menu .side-item', 'Skills y comandos');
+  await until('menú de comandos desde +', async () => page.eval(`document.querySelector('.comandos').hidden === false && document.querySelector('#prompt-code').value === '/'`));
+  await page.fill('#prompt-code', '');
+
   paso('Panel de Código: Archivos, Terminal, Cambios y Navegador');
   await page.click('#btn-panel');
   await until('panel abierto en Archivos', async () => page.eval(`!document.querySelector('#code-panel').hidden && document.querySelector('#code-panel').innerText.includes('Archivos')`));
@@ -463,21 +676,47 @@ try {
   const anotar = (type, content) => appendFileSync(transcripcion, `${JSON.stringify({ type, sessionId: idViva, cwd: espacio, message: { role: type, content } })}\n`);
   const enPantalla = (texto) => page.eval(`document.querySelector('#code-messages').innerText.includes(${JSON.stringify(texto)})`);
   const tira = () => page.eval(`document.querySelector('.code-viva:not([hidden])')?.innerText ?? ''`);
+  const enVivo = () => page.eval(`document.querySelector('#code-viva-opt').hidden ? '' : document.querySelector('#code-viva-opt').innerText.trim()`);
   // Con algo a medio escribir no se cambia de pantalla.
   await page.fill('#prompt-code', 'borrador sin enviar');
   registrar();
   await until('aviso sin cambiar de pantalla', async () => page.eval(`document.body.innerText.includes('Se abrió Claude Code en una terminal')`), 10_000);
-  assert.equal(await tira(), '');
+  assert.equal(await enVivo(), '');
   await page.fill('#prompt-code', '');
   rmSync(registro);
   await until('terminal sin mensajes fuera de la lista', async () => (await page.ipcResultado('codigo:todo')).sesiones.every((x) => !x.viva && x.titulo !== 'proyecto-7f'), 10_000);
   registrar();
-  await until('la sesión se abre sola', async () => (await tira()).includes('En vivo en tu terminal'), 10_000);
+  await until('la sesión se abre sola', async () => (await enVivo()) === 'Remote Control', 10_000);
+  assert.equal(await tira(), '');
   anotar('user', 'hola desde la terminal');
   registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('mensaje de la terminal en vivo', async () => (await enPantalla('hola desde la terminal')) && (await enPantalla('Trabajando…')), 10_000);
   await until('nombre actualizado', async () => page.eval(`document.querySelector('#code-list').innerText.includes('Saludo inicial')`), 10_000);
   anotar('assistant', [{ type: 'text', text: 'respuesta en vivo' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]);
+  appendFileSync(transcripcion, `${JSON.stringify({ type: 'assistant', effort: 'high', sessionId: idViva, message: { role: 'assistant', model: 'claude-opus-5-6', content: [], usage: { input_tokens: 5, cache_read_input_tokens: 1200 } } })}\n`);
+  await until('modelo y esfuerzo reales de la terminal', async () => page.eval(`document.querySelector('#code-model-opt').innerText.replace(/\\s+/g, ' ').trim() === 'Opus 5.6 Alto'`), 10_000);
+  const enVivoId = (await page.ipcResultado('codigo:todo')).sesiones.find((x) => x.viva).id;
+  const fichaViva = async () => (await page.ipcResultado('codigo:abrir', enVivoId)).ficha;
+  assert.equal((await fichaViva()).limite, null, 'Sin datos no se inventa un límite');
+  assert.equal((await cuadro()).uso, 'Contexto: 1.2 k');
+  const suelto = (objeto) => appendFileSync(transcripcion, `${JSON.stringify({ sessionId: idViva, ...objeto })}\n`);
+  suelto({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'auto', preTokens: 366_100, postTokens: 40_000 } });
+  suelto({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'RESUMEN INTERNO' } });
+  await until('compactada y trabajando: todavía sin número', async () => (await cuadro()).uso === 'Contexto: recién compactado', 10_000);
+  registrar({ status: 'idle', name: 'Saludo inicial' });
+  await until('límite deducido de la terminal', async () => (await cuadro()).uso === 'Contexto: 8% usado', 10_000);
+  await page.click('#code-uso');
+  await until('panel de la terminal', async () => (await panelContexto()).includes('Automático (400 k)') && (await panelContexto()).includes('compactó sola la última vez'));
+  await page.click('#code-uso');
+  assert.equal(await enPantalla('RESUMEN INTERNO'), false);
+  suelto({ type: 'user', message: { role: 'user', content: '<command-name>/effort</command-name>\n<command-message>effort</command-message>\n<command-args>medium</command-args>' } });
+  suelto({ type: 'user', message: { role: 'user', content: '<local-command-stdout>Set effort level to medium (saved as your default for new sessions): x</local-command-stdout>' } });
+  await until('esfuerzo cambiado en la terminal', async () => await enPantalla('/effort medium') && page.eval(`document.querySelector('#code-model-opt').innerText.includes('Medio')`), 10_000);
+  await page.click('#code-model-opt');
+  await until('aviso de la terminal en el menú', async () => (await menuDe('.mm')).includes('queda también para las sesiones nuevas de Claude Code'));
+  await page.click('#code-model-opt');
+  // La terminal sigue trabajando y vuelve a pedir la herramienta.
+  anotar('assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]);
   registrar({ status: 'waiting', waitingFor: 'permission prompt', name: 'Saludo inicial' });
   await until('permiso visible con lo que se aprueba', async () => { const t = await tira(); return t.includes('Bash') && t.includes('npm test') && t.includes('Permitir') && t.includes('Rechazar'); }, 10_000);
   await foto(page, '13-terminal-en-vivo');
@@ -492,7 +731,7 @@ try {
   await until('menú abierto avisado', async () => (await tira()).includes('un menú con opciones'), 10_000);
   assert.match((await page.ipc('codigo:enviar', { id: vivaId, texto: 'hola' })).error ?? '', /espera una respuesta/);
   rmSync(registro);
-  await until('sesión terminada, historial conservado', async () => (await tira()) === '' && (await enPantalla('respuesta en vivo')), 10_000);
+  await until('sesión terminada, historial conservado', async () => (await enVivo()) === '' && (await tira()) === '' && (await enPantalla('respuesta en vivo')), 10_000);
 
   paso('Control remoto de Claude Code: confianza, servidor, sesión activa y enlace');
   const rechazado = await page.ipc('remoto:iniciar', { carpeta: sinConfiar });
@@ -586,7 +825,7 @@ try {
   await page.ipcResultado('ventana:rapida');
   const rapidaTarget = await targetDe('rapida.html');
   const rapida = await Remote.open(rapidaTarget.webSocketDebuggerUrl);
-  await until('campo de la ventana rápida', async () => rapida.eval(`Boolean(document.querySelector('#quick-text'))`));
+  await until('campo de la ventana rápida', async () => rapida.eval(`document.readyState === 'complete' && Boolean(document.querySelector('#quick-text'))`));
   await rapida.fill('#quick-text', 'Pregunta rápida de prueba');
   await rapida.click('#quick-send');
   await until('chat abierto en la ventana principal', async () => page.eval(`document.body.innerText.includes('Pregunta rápida de prueba') && document.body.innerText.includes('Hola, soy una respuesta de prueba.') && document.body.dataset.modo === 'chat'`), 20_000);
@@ -607,10 +846,11 @@ try {
   await foto(acerca, '30-acerca-de');
   await acerca.evalBasico(`document.querySelector('#buscar').click()`);
   const estadoBuscando = await acerca.evalBasico(`document.querySelector('#estado').innerText`);
-  assert.ok(estadoBuscando.includes('Buscando la última versión'), estadoBuscando);
+  assert.ok(estadoBuscando.includes('Buscando…'), estadoBuscando);
   await until('estado de actualización honesto', async () => (await acerca.evalBasico('document.body.innerText')).includes('código fuente'));
   assert.deepEqual(acerca.problemas, [], acerca.problemas.join(' | '));
-  await acerca.evalBasico('window.acerca.cerrar()');
+  // La ventana se cierra después de contestar: si no, la respuesta puede perderse con ella.
+  await acerca.evalBasico('void setTimeout(() => window.acerca.cerrar(), 50)');
   await until('ventana Acerca de cerrada', async () => !(await targets()).some((t) => /acerca\.html/.test(t.url)));
 
   paso('Menú del perfil: diseño oficial, Ayuda, comentarios y cierre de sesión');
@@ -764,7 +1004,7 @@ try {
   await page.clickTexto('#menu button', 'Obtén apps y extensiones');
   await until('diálogo de Apps y extensiones', async () => page.eval(`Boolean(document.querySelector('.devices-dialog[open]'))`));
   const textoDispositivos = await page.eval(`document.querySelector('.devices-dialog').innerText`);
-  assert.ok(textoDispositivos.includes('Claude Duet') && textoDispositivos.includes('Control remoto') && textoDispositivos.includes('Claude en Chrome') && textoDispositivos.includes('App móvil') && textoDispositivos.includes('Ventana rápida'));
+  assert.ok(textoDispositivos.includes('Claude Duet') && textoDispositivos.includes('Comparar modelos') && textoDispositivos.includes('Control remoto') && textoDispositivos.includes('Claude en Chrome') && textoDispositivos.includes('App móvil') && textoDispositivos.includes('Ventana rápida'));
   await page.click('.devices-dialog button[title="Cerrar"]');
   await until('diálogo de Dispositivos cerrado', async () => page.eval(`!document.querySelector('.devices-dialog[open]')`));
 
@@ -816,12 +1056,14 @@ try {
   paso('Tu biblioteca: pestañas, buscador, plantillas y vista');
   await page.click('.side-nav .side-item[data-id="biblioteca"]');
   await page.see('Tu biblioteca');
+  await until('Recientes por día', async () => page.eval(`document.querySelector('.lib-tab[aria-selected="true"]').innerText === 'Recientes' && document.querySelector('.lib-grupo h2').innerText === 'Hoy' && new Set([...document.querySelectorAll('.lib-fila')].map((e) => e.dataset.clase)).size >= 2`));
+  await page.clickTexto('.lib-tab', 'Artefactos');
   await until('biblioteca con estructura oficial', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Crea algo nuevo') && [...document.querySelectorAll('.lib-tab')].map((b) => b.innerText).join(',') === 'Recientes,Artefactos,Chats,Programadas'`));
   await until('tarjetas de plantillas de la biblioteca', async () => page.eval(`document.querySelectorAll('.lib-tile').length >= 8 && [...document.querySelectorAll('.lib-tile-label')].some((e) => e.innerText === 'Documentos')`));
   await until('artefacto Demo en la biblioteca', async () => page.eval(`[...document.querySelectorAll('.library-info')].some((e) => e.innerText.includes('Demo'))`));
   await foto(page, '26-biblioteca');
   await page.fill('.library-search input', 'Demo');
-  await until('el buscador de la biblioteca filtra', async () => page.eval(`[...document.querySelectorAll('.library-item')].some((e) => !e.hidden && e.innerText.includes('Demo')) && [...document.querySelectorAll('.library-item')].filter((e) => !e.hidden).every((e) => (e.dataset.buscar || '').toLowerCase().includes('demo'))`));
+  await until('el buscador de la biblioteca filtra', async () => page.eval(`(() => { const t = [...document.querySelectorAll('.library-item')].map((e) => e.innerText.toLowerCase()); return t.length > 0 && t.every((x) => x.includes('demo')); })()`));
   await page.fill('.library-search input', '');
   await page.clickTexto('.lib-tab', 'Chats');
   await until('pestaña Chats de la biblioteca', async () => page.eval(`document.querySelector('.lib-tab[aria-selected="true"]')?.innerText === 'Chats' && document.querySelector('#view-page').innerText.includes('Título de prueba')`));
@@ -833,20 +1075,54 @@ try {
   await until('plantilla de biblioteca precarga el pedido', async () => page.eval(`!document.querySelector('#view-home').hidden && document.querySelector('#prompt-chat').value.includes('documento en un artefacto')`));
   await page.eval(`(() => { const c = document.querySelector('#prompt-chat'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
-  paso('Explorar: carrusel destacado, secciones y Mostrar todo');
+  paso('Tu biblioteca en Code: se queda en Code, con sus sesiones y filtros reales');
+  await page.click('.mode[data-mode="code"]');
+  await page.click('.side-nav .side-item[data-id="biblioteca"]');
+  await until('biblioteca de Code', async () => page.eval(`document.body.dataset.modo === 'code' && !document.querySelector('#view-page').hidden && document.querySelector('#code-view').offsetParent === null && [...document.querySelectorAll('.lib-tab')].map((b) => b.innerText).join(',') === 'Recientes,Artefactos,Code,Programadas' && document.querySelector('.side-nav .side-item[data-id="biblioteca"]').getAttribute('aria-current') === 'page'`));
+  await page.clickTexto('.lib-tab', 'Code');
+  const sesionesLib = (await page.ipcResultado('datos:todo')).codigo.sesiones.filter((s) => !s.archivada);
+  assert.ok(sesionesLib.length > 0);
+  await until('sesiones en la biblioteca', async () => (await page.eval(`document.querySelectorAll('.lib-fila[data-clase="code"]').length`)) === sesionesLib.length);
+  await foto(page, '28-biblioteca-code');
+  await page.ipcResultado('codigo:cambiar', { id: sesionesLib[0].id, archivada: true });
+  await until('una sesión archivada sale de Activos', async () => (await page.eval(`document.querySelectorAll('.lib-fila[data-clase="code"]').length`)) === sesionesLib.length - 1);
+  await page.clickTexto('.lib-filtros .option', 'Activos');
+  await page.clickTexto('#menu button', 'Archivados');
+  await until('filtro Archivados', async () => page.eval(`[...document.querySelectorAll('.lib-fila')].some((e) => e.innerText.includes(${JSON.stringify(sesionesLib[0].titulo)}))`));
+  await page.ipcResultado('codigo:cambiar', { id: sesionesLib[0].id, archivada: false });
+  await page.clickTexto('.lib-filtros .option', 'Archivados');
+  await page.clickTexto('#menu button', 'Activos');
+  await until('sesión de vuelta en Activos', async () => (await page.eval(`document.querySelectorAll('.lib-fila[data-clase="code"]').length`)) === sesionesLib.length);
+  await page.click('.lib-fila[data-clase="code"] .lib-fila-abrir');
+  await until('la sesión se abre desde la biblioteca', async () => page.eval(`document.querySelector('#view-page').hidden && !document.querySelector('#code-scroll').hidden && Boolean(document.body.dataset.sesion)`));
+  await page.click('.side-nav .side-item[data-id="biblioteca"]');
+  await page.click('.lib-crear');
+  await until('Crear abre una sesión nueva', async () => page.eval(`document.querySelector('#view-page').hidden && !document.querySelector('#code-home').hidden`));
+  await page.click('.mode[data-mode="chat"]');
+
+  paso('Explorar: carrusel, ejemplos que funcionan y copias propias');
   await page.click('.side-nav .side-item[data-id="explorar"]');
-  await until('Explorar con estructura oficial', async () => page.eval(`document.querySelector('#view-page h1')?.innerText === 'Explorar' && Boolean(document.querySelector('.explore-hero')) && [...document.querySelectorAll('#view-page .page-actions button')].map((b) => b.innerText.trim()).includes('Crear perfil')`));
-  await until('hero con Abrir y Crear tu propia copia', async () => page.eval(`document.querySelector('.explore-hero').innerText.includes('Abrir') && document.querySelector('.explore-hero').innerText.includes('Crear tu propia copia') && Boolean(document.querySelector('.explore-card-art svg'))`));
-  const heroAntes = await page.eval(`document.querySelector('.explore-hero-copy h2').innerText`);
-  await page.click('.hero-arrow.next');
-  await until('carrusel de Explorar cambia de destacada', async () => page.eval(`document.querySelector('.explore-hero-copy h2').innerText !== ${JSON.stringify(heroAntes)}`));
-  await until('sección con Mostrar todo', async () => page.eval(`[...document.querySelectorAll('.explore-section-head .btn-link')].some((b) => b.innerText.trim() === 'Mostrar todo')`));
-  const tarjetasAntes = await page.eval(`document.querySelectorAll('.explore-section .explore-card').length`);
-  await page.clickTexto('.explore-section .btn-link', 'Mostrar todo');
-  await until('Mostrar todo despliega más ideas', async () => page.eval(`document.querySelectorAll('.explore-section .explore-card').length > ${tarjetasAntes}`));
+  await until('Explorar con estructura oficial', async () => page.eval(`document.querySelector('#view-page h1')?.innerText === 'Explorar' && [...document.querySelectorAll('#view-page .page-actions button')].map((b) => b.innerText.trim()).includes('Crear perfil') && document.querySelectorAll('.explore-card').length === 10`));
+  const heroActual = () => page.eval(`document.querySelector('.hero-slide[aria-hidden="false"] h2').innerText`);
+  const heroAntes = await heroActual();
   await foto(page, '27-explorar');
-  await page.clickTexto('.explore-hero-actions button', 'Abrir');
-  await until('Abrir plantilla de Explorar precarga el pedido', async () => page.eval(`!document.querySelector('#view-home').hidden && document.querySelector('#prompt-chat').value.length > 20`));
+  await page.click('.hero-arrow.next');
+  assert.notEqual(await heroActual(), heroAntes);
+  await page.click('.hero-arrow.prev');
+  assert.equal(await heroActual(), heroAntes);
+  for (const ejemplo of await page.eval(`[...document.querySelectorAll('.explore-card')].map((e) => e.dataset.ejemplo)`)) {
+    const { titulo, contenido } = await page.ipcResultado('galeria:abrir', ejemplo);
+    assert.ok(contenido.includes('lang="es"') && titulo);
+    await page.click(`.explore-card[data-ejemplo="${ejemplo}"] .explore-card-abrir`);
+    await until(`ejemplo ${ejemplo} abierto`, async () => page.eval(`document.querySelector('#artifact-panel h2')?.innerText === ${JSON.stringify(titulo)} && Boolean(document.querySelector('.artifact-frame'))`));
+    await sleep(350);
+    assert.equal(await page.eval(`document.querySelector('.artifact-error')?.innerText ?? ''`), '', `${ejemplo} no tiene que fallar`);
+  }
+  await page.clickTexto('.hero-slide[aria-hidden="false"] button', 'Crear tu propia copia');
+  await until('la copia queda en un chat y en la biblioteca', async () => (await page.ipcResultado('datos:todo')).artefactos.some(({ titulo }) => titulo === heroAntes) && page.eval(`!document.querySelector('#view-chat').hidden && document.querySelector('#view-chat').textContent.includes('Esta es tu copia')`));
+  await page.click('.side-nav .side-item[data-id="explorar"]');
+  await page.click('.explore-idea');
+  await until('una idea escribe el pedido', async () => page.eval(`!document.querySelector('#view-home').hidden && document.querySelector('#prompt-chat').value.length > 20`));
   await page.eval(`(() => { const c = document.querySelector('#prompt-chat'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
   paso('Importar datos de Claude: migración local e importación del export ZIP');
@@ -1041,6 +1317,33 @@ try {
   assert.ok(existsSync(join(dataDir, 'datos', 'claude-export', 'sesion-prueba', 'conversations-000.zip')));
   assert.ok(existsSync(join(dataDir, 'datos', 'claude-export', 'sesion-prueba', 'light_metadata-000.zip')));
   assert.ok(existsSync(join(dataDir, 'datos', 'claude-export', 'sesion-prueba', 'manifest-prueba.json')));
+
+  paso('Memoria de Claude: se usa en los chats, se consulta de a uno y se puede apagar');
+  const conMemoria = async (texto) => {
+    await page.click('.side-nav .side-item[data-id="crear"]');
+    await page.fill('#prompt-chat', texto);
+    await page.click('#btn-send');
+    return until(`pedido «${texto}»`, async () => pedidosChat.find((p) => p.stream && JSON.stringify(p.messages[0]).includes(texto)));
+  };
+  const pedidoMemoria = await conMemoria('#memoria uno');
+  const sistema = JSON.stringify(pedidoMemoria.system);
+  assert.ok(sistema.includes('Memoria de conversaciones de prueba') && sistema.includes('- areas/prueba') && !sistema.includes('Archivo de memoria de prueba'), sistema);
+  await page.see('Archivo de memoria de prueba');
+  await page.see('No hay un recuerdo con ese nombre.');
+  await page.see('Consultó tu memoria');
+  await page.ipcResultado('chat:enviar', { texto: 'incognito tres', adjuntos: [], temporal: true });
+  const deIncognito = await until('pedido de incógnito', async () => pedidosChat.find((p) => p.stream && JSON.stringify(p.messages[0]).includes('incognito tres')));
+  assert.ok(!JSON.stringify([deIncognito.system, deIncognito.tools]).includes('memoria'));
+  await page.ipcResultado('ajustes:cambiar', { usarMemoria: false });
+  const sinMemoria = await conMemoria('sin memoria dos');
+  assert.ok(!JSON.stringify([sinMemoria.system, sinMemoria.tools]).includes('memoria'), JSON.stringify(sinMemoria.system));
+  await page.ipcResultado('ajustes:cambiar', { usarMemoria: true });
+  await page.eval(`window.dispatchEvent(new CustomEvent('rusty-config', { detail: { seccion: 'tuclaude' } }))`);
+  await page.see('3 recuerdos');
+  await foto(page, '30-memoria');
+  await page.clickTexto('.cfg-btn', 'Ver recuerdos');
+  await page.see('areas__prueba.md');
+
   const chatsTrasManifiesto = (await page.ipcResultado('datos:todo')).chats.length;
   const reimportZip = await page.ipcResultado('claude:importar', { ruta: join(descargasFalsas, 'conversations-000.zip') });
   assert.equal(reimportZip.yaImportado, true);

@@ -19,7 +19,7 @@ export async function newProject() {
         'span',
         { class: 'proj-file' },
         icon('archivo'),
-        h('span', { class: 'clip', title: adjunto.nombre }, adjunto.nombre),
+        h('span', { class: 'clip', title: adjunto.nombre, 'data-propio': '' }, adjunto.nombre),
         h('button', {
           class: 'proj-file-remove',
           type: 'button',

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { height: 100vh; overflow: hidden; background: #fffdf6; font: 14px/1.4 'Segoe UI', system-ui, sans-serif } canvas { position: fixed; inset: 0; cursor: crosshair; touch-action: none }
+  nav { position: fixed; left: 50%; bottom: 18px; translate: -50%; display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 99px; background: #24211d; color: #fff; box-shadow: 0 8px 24px #0003 }
+  button { border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer } .color { width: 26px; height: 26px; border-radius: 50%; background: var(--c); border: 2px solid #0000 } .color[aria-pressed=true] { border-color: #fff } input { width: 74px; accent-color: #fff }
+</style>
+<canvas></canvas><nav></nav>
+<script>
+const T = (es, en) => (document.documentElement.lang === 'en' ? en : es), lienzo = document.querySelector('canvas'), g = lienzo.getContext('2d'), nav = document.querySelector('nav');
+const COLORES = ['#24211d', '#e4572e', '#f2b134', '#2e933c', '#2f6fde', '#8f4fd1'];
+const onda = (y, k) => Array.from({ length: 60 }, (_, i) => [.12 + i / 78, y + Math.sin(i / 60 * 6.283 * k) * .07]);
+// El dibujo se guarda en proporción a la ventana: así no se deforma ni se corta al cambiar de tamaño.
+let color = COLORES[4], trazos = [{ color: COLORES[4], grosor: 9, puntos: onda(.32, 2) }, { color: COLORES[1], grosor: 9, puntos: onda(.45, 2) }, { color: COLORES[2], grosor: 9, puntos: onda(.58, 2) }], actual = null;
+function pintar() {
+  const p = devicePixelRatio; lienzo.width = innerWidth * p; lienzo.height = innerHeight * p; lienzo.style.width = `${innerWidth}px`; lienzo.style.height = `${innerHeight}px`; g.scale(p, p);
+  g.fillStyle = '#fffdf6'; g.fillRect(0, 0, innerWidth, innerHeight); g.fillStyle = '#e8e2d2'; for (let x = 24; x < innerWidth; x += 24) for (let y = 24; y < innerHeight; y += 24) g.fillRect(x, y, 1.5, 1.5);
+  g.lineCap = g.lineJoin = 'round'; for (const t of trazos) { g.strokeStyle = t.color; g.lineWidth = t.grosor; g.beginPath(); t.puntos.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * innerWidth, y * innerHeight)); if (t.puntos.length === 1) g.lineTo(t.puntos[0][0] * innerWidth + .1, t.puntos[0][1] * innerHeight); g.stroke(); }
+}
+const boton = (texto, accion, clase = '') => { const b = document.createElement('button'); b.textContent = texto; b.className = clase; b.onclick = accion; return b; };
+const grosor = Object.assign(document.createElement('input'), { type: 'range', min: 2, max: 28, ariaLabel: T('Grosor', 'Thickness') }); grosor.value = 7;
+const colores = COLORES.map((c, i) => { const b = boton('', () => { color = c; colores.forEach((o) => { o.ariaPressed = o === b; }); }, 'color'); b.style.setProperty('--c', c); b.ariaLabel = `Color ${i + 1}`; b.ariaPressed = c === color; return b; });
+nav.append(...colores, grosor, boton(T('Deshacer', 'Undo'), () => { trazos.pop(); pintar(); }), boton(T('Limpiar', 'Clear'), () => { trazos = []; pintar(); }), boton(T('Guardar', 'Save'), () => { const a = document.createElement('a'); a.href = lienzo.toDataURL('image/png'); a.download = T('dibujo.png', 'drawing.png'); a.click(); }));
+const punto = (e) => [e.clientX / innerWidth, e.clientY / innerHeight];
+lienzo.onpointerdown = (e) => { lienzo.setPointerCapture(e.pointerId); actual = { color, grosor: Number(grosor.value), puntos: [punto(e)] }; trazos.push(actual); pintar(); };
+lienzo.onpointermove = (e) => { if (actual) { actual.puntos.push(...(e.getCoalescedEvents?.() ?? [e]).map(punto)); pintar(); } }; lienzo.onpointerup = lienzo.onpointercancel = () => { actual = null; };
+addEventListener('resize', pintar); pintar();
+</script>
+</html>

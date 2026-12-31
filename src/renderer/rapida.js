@@ -1,4 +1,6 @@
 // Ventana rápida: escribe una pregunta, se crea un chat nuevo y se abre en la ventana principal.
+import { fijarIdioma } from './idioma.js';
+
 const campo = document.querySelector('#quick-text');
 const estado = document.querySelector('#quick-status');
 const enviar = document.querySelector('#quick-send');
@@ -52,3 +54,7 @@ campo.addEventListener('keydown', (event) => {
 abrir.addEventListener('click', () => window.rusty?.pedir('ventana:principal', { configuracion: true }));
 window.addEventListener('focus', () => campo.focus());
 campo.focus();
+
+// Al final: los botones ya responden mientras se carga el idioma.
+const opciones = new URLSearchParams(location.search);
+fijarIdioma(opciones.get('idioma') ?? 'es', { marcaPropia: opciones.get('marca') === 'propia' });

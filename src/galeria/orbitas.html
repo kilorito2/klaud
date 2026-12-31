@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { height: 100vh; overflow: hidden; background: #070b18; color: #e9ecf7; font: 14px/1.5 'Segoe UI', system-ui, sans-serif }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; cursor: pointer }
+  .ficha { position: fixed; left: 24px; top: 22px; max-width: 250px; pointer-events: none }
+  h1 { font: 600 30px/1.1 Georgia, serif; letter-spacing: -.02em }
+  .ficha p { margin-top: 8px; color: #aab3d0 }
+  .barra { position: fixed; left: 24px; right: 24px; bottom: 20px; display: flex; gap: 14px; align-items: center; color: #aab3d0 }
+  input { flex: 1; max-width: 260px; accent-color: #ffc861 }
+</style>
+<canvas></canvas>
+<div class="ficha"><h1></h1><p></p></div>
+<label class="barra"><span></span><input type="range" min="0" max="100" value="35"></label>
+<script>
+const T = (es, en) => (document.documentElement.lang === 'en' ? en : es);
+// nombre, radio, distancia, días que tarda, color, dato
+const PLANETAS = [
+  [T('Mercurio', 'Mercury'), 3, .13, 88, '#b9a899', T('Un año dura 88 días terrestres.', 'A year lasts 88 Earth days.')],
+  [T('Venus', 'Venus'), 5, .2, 225, '#e8c07a', T('Es el planeta más caliente, más que Mercurio.', 'The hottest planet, hotter than Mercury.')],
+  [T('Tierra', 'Earth'), 5.5, .28, 365, '#5fa8ff', T('El único lugar con vida que conocemos.', 'The only place with life we know of.')],
+  [T('Marte', 'Mars'), 4, .36, 687, '#e0714a', T('Tiene el volcán más alto: 22 km.', 'Home to the tallest volcano: 22 km.')],
+  [T('Júpiter', 'Jupiter'), 13, .52, 4333, '#d9a97c', T('Pesa más del doble que todos los demás juntos.', 'More than twice as massive as all the others combined.')],
+  [T('Saturno', 'Saturn'), 11, .68, 10759, '#ead6a0', T('Sus anillos son sobre todo hielo.', 'Its rings are mostly ice.')],
+  [T('Urano', 'Uranus'), 8, .83, 30687, '#9fe3e6', T('Gira acostado sobre su órbita.', 'It spins lying on its side.')],
+  [T('Neptuno', 'Neptune'), 8, .96, 60190, '#5b7cff', T('Tarda 165 años en dar una vuelta.', 'It takes 165 years to go around once.')],
+];
+const lienzo = document.querySelector('canvas'), g = lienzo.getContext('2d'), [titulo, texto] = document.querySelector('.ficha').children;
+document.querySelector('.barra span').textContent = T('Velocidad', 'Speed');
+const ver = (i) => { elegido = i; titulo.textContent = i < 0 ? T('Órbitas', 'Orbits') : PLANETAS[i][0]; texto.textContent = i < 0 ? T('Tocá un planeta para saber algo de él.', 'Click a planet to learn something about it.') : PLANETAS[i][5]; };
+let elegido = -1, dias = 5200, antes = performance.now(), w, h;
+ver(-1);
+const estrellas = Array.from({ length: 180 }, (_, i) => [(i * 73.13) % 1000 / 1000, (i * 41.77) % 1000 / 1000, (i % 5) / 4 + .3]);
+const medir = () => { const p = devicePixelRatio; w = innerWidth; h = innerHeight; lienzo.width = w * p; lienzo.height = h * p; g.setTransform(p, 0, 0, p, 0, 0); };
+addEventListener('resize', medir); medir();
+const lugar = ([, , distancia, periodo]) => { const r = distancia * Math.min(w * .5, h * .8), a = dias / periodo * 6.283; return [w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r * .55, r]; };
+(function cuadro(ahora) {
+  dias += Math.min(50, ahora - antes) * (document.querySelector('input').value / 100) ** 2 * .6; antes = ahora;
+  g.fillStyle = '#070b18'; g.fillRect(0, 0, w, h);
+  for (const [x, y, r] of estrellas) { g.globalAlpha = r / 2; g.fillStyle = '#fff'; g.fillRect(x * w, y * h, r, r); } g.globalAlpha = 1;
+  const sol = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, 70); sol.addColorStop(0, '#fff3c4'); sol.addColorStop(.25, '#ffc861'); sol.addColorStop(1, '#ffc86100');
+  g.fillStyle = sol; g.beginPath(); g.arc(w / 2, h / 2, 70, 0, 7); g.fill();
+  PLANETAS.forEach((p, i) => {
+    const [x, y, r] = lugar(p);
+    g.strokeStyle = i === elegido ? '#ffc861aa' : '#ffffff1c'; g.beginPath(); g.ellipse(w / 2, h / 2, r, r * .55, 0, 0, 7); g.stroke();
+    if (i === 5) { g.strokeStyle = '#ead6a099'; g.lineWidth = 3; g.beginPath(); g.ellipse(x, y, 19, 6, -.3, 0, 7); g.stroke(); g.lineWidth = 1; }
+    const luz = g.createRadialGradient(x - p[1] / 3, y - p[1] / 3, 0, x, y, p[1]); luz.addColorStop(0, '#fff'); luz.addColorStop(.35, p[4]); luz.addColorStop(1, p[4] + '99');
+    g.fillStyle = luz; g.beginPath(); g.arc(x, y, p[1], 0, 7); g.fill();
+  });
+  requestAnimationFrame(cuadro);
+})(antes);
+lienzo.onclick = ({ offsetX, offsetY }) => ver(PLANETAS.findIndex((p) => { const [x, y] = lugar(p); return Math.hypot(x - offsetX, y - offsetY) < p[1] + 12; }));
+</script>
+</html>

@@ -3,6 +3,7 @@
 const { app, Notification, nativeImage } = require('electron');
 const fs = require('node:fs');
 const datos = require('./datos');
+const idioma = require('./idioma');
 
 // Cada clase de aviso y el ajuste que la gobierna (Configuración → Notificaciones).
 const AJUSTE = { permiso: 'avisoPermiso', pregunta: 'avisoPregunta', completada: 'avisoCompletada', programada: 'avisoProgramada' };
@@ -53,6 +54,9 @@ function enSilencio(ajustes, ahora = new Date()) {
 
 // `destino`: { chatId } o { sesionId }. Devuelve cómo se avisó (o null si no hacía falta).
 function notificar({ clase, titulo, cuerpo, destino = {}, siempre = false }) {
+  titulo = idioma.t(titulo);
+  // Lo que dijo Claude no se toca; los avisos de Rusty sí se traducen.
+  cuerpo = clase === 'completada' ? idioma.exacto(cuerpo) : idioma.t(cuerpo);
   const ajustes = datos.verAjustes();
   const nivel = ajustes[AJUSTE[clase]] ?? 'banner';
   const win = ventana();

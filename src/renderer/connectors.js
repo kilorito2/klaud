@@ -17,6 +17,35 @@ async function conectar(nombre) {
   await refresh();
 }
 
+// Conectores remotos conocidos que aceptan iniciar sesión desde una aplicación como Rusty.
+export const CONECTORES_CONOCIDOS = [
+  { nombre: 'Notion', url: 'https://mcp.notion.com/mcp', descripcion: 'Buscá, leé y actualizá las páginas de tu espacio de Notion.' },
+  { nombre: 'Canva', url: 'https://mcp.canva.com/mcp', descripcion: 'Creá, buscá y exportá diseños de Canva.' },
+  { nombre: 'Linear', url: 'https://mcp.linear.app/mcp', descripcion: 'Tareas, proyectos y ciclos de tu equipo en Linear.' },
+  { nombre: 'Atlassian', url: 'https://mcp.atlassian.com/v1/mcp', descripcion: 'Trabajá con Jira y Confluence.' },
+  { nombre: 'Supabase', url: 'https://mcp.supabase.com/mcp', descripcion: 'Bases de datos, funciones y proyectos de Supabase.' },
+  { nombre: 'Stripe', url: 'https://mcp.stripe.com', descripcion: 'Consultá y administrá pagos, clientes y productos.' },
+  { nombre: 'Context7', url: 'https://mcp.context7.com/mcp', descripcion: 'Documentación al día de librerías y frameworks.' },
+  { nombre: 'DeepWiki', url: 'https://mcp.deepwiki.com/mcp', descripcion: 'Preguntá sobre cualquier repositorio público de GitHub.', sinSesion: true },
+  { nombre: 'Hugging Face', url: 'https://huggingface.co/mcp', descripcion: 'Buscá modelos, datos, papers y Spaces.' },
+  { nombre: 'Sentry', url: 'https://mcp.sentry.dev/mcp', descripcion: 'Errores y rendimiento de tus aplicaciones.' },
+  { nombre: 'Webflow', url: 'https://mcp.webflow.com/mcp', descripcion: 'Editá sitios, páginas y contenido de Webflow.' },
+  { nombre: 'Wix', url: 'https://mcp.wix.com/mcp', descripcion: 'Creá y administrá sitios de Wix.' },
+  { nombre: 'monday.com', url: 'https://mcp.monday.com/mcp', descripcion: 'Tableros, tareas y equipos de monday.com.' },
+  { nombre: 'Intercom', url: 'https://mcp.intercom.com/mcp', descripcion: 'Conversaciones y clientes de Intercom.' },
+  { nombre: 'Cloudinary', url: 'https://asset-management.mcp.cloudinary.com/mcp', descripcion: 'Subí, buscá y transformá imágenes y videos.' },
+  { nombre: 'PayPal', url: 'https://mcp.paypal.com/mcp', descripcion: 'Facturas, pagos y reportes de PayPal.' },
+];
+
+// Agrega un conector remoto y, si pide sesión, abre el navegador para iniciarla.
+export async function sumarConector(valores) {
+  const estados = await request('conectores:agregar', valores);
+  await refresh();
+  const nuevo = estados.find(({ nombre }) => nombre === valores.nombre.trim());
+  if (nuevo?.estado === 'sesion') conectar(nuevo.nombre);
+  else toast(nuevo?.estado === 'lista' ? 'Conector agregado.' : `Agregué el conector, pero no pude conectarme: ${nuevo?.error ?? ''}`);
+}
+
 // Botones según el estado del conector.
 export function accionesConector({ nombre, estado, url, conSesion }) {
   const quitar = async () => {
@@ -47,12 +76,8 @@ export function agregarConector() {
         error.textContent = '';
         agregar.disabled = true;
         try {
-          const estados = await request('conectores:agregar', valores);
-          await refresh();
+          await sumarConector(valores);
           dialog.close();
-          const nuevo = estados.find(({ nombre }) => nombre === valores.nombre.trim());
-          if (nuevo?.estado === 'sesion') conectar(nuevo.nombre);
-          else toast(nuevo?.estado === 'lista' ? 'Conector agregado.' : `Agregué el conector, pero no pude conectarme: ${nuevo?.error ?? ''}`);
         } catch (fallo) {
           error.textContent = fallo.message;
           agregar.disabled = false;
@@ -71,4 +96,38 @@ export function agregarConector() {
   const dialog = createDialog('Agregar conector personalizado', form);
   showDialog(dialog);
   form.querySelector('input').focus();
+}
+
+export function editarMcp() {
+  request('conectores:leer').then(({ ruta, texto }) => {
+    const area = h('textarea', { class: 'field config-json', rows: 16, value: texto, spellcheck: false, 'aria-label': 'Configuración de conectores MCP' });
+    const mensaje = h('p', { class: 'form-error', role: 'alert' });
+    const guardar = h('button', { class: 'btn-light', type: 'submit' }, 'Guardar y recargar');
+    const form = h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: async (event) => {
+          event.preventDefault();
+          mensaje.textContent = '';
+          guardar.disabled = true;
+          try {
+            await request('conectores:guardar', area.value);
+            dialog.close();
+            toast('Conectores guardados. Los servidores se están iniciando.');
+          } catch (error) {
+            mensaje.textContent = error.message;
+            guardar.disabled = false;
+          }
+        },
+      },
+      h('p', { class: 'hint' }, 'Formato de claude_desktop_config.json: ', h('code', {}, '{ "mcpServers": { "nombre": { "command": "…", "args": [], "env": {} } } }'), '. Archivo: ', ruta),
+      area,
+      mensaje,
+      h('footer', { class: 'dialog-foot' }, h('button', { class: 'btn-quiet', type: 'button', onclick: () => request('sistema:abrir', { que: 'mcp' }).catch((error) => toast(error.message)) }, 'Abrir archivo'), h('button', { class: 'btn-quiet', type: 'button', onclick: () => dialog.close() }, 'Cancelar'), guardar),
+    );
+    const dialog = createDialog('Conectores MCP', form, { className: 'mcp-dialog' });
+    showDialog(dialog);
+    area.focus();
+  }).catch((error) => toast(error.message));
 }

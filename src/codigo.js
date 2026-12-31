@@ -1,12 +1,22 @@
 // Modo Código: sesiones locales que ejecutan Claude Code CLI en una carpeta de
 // trabajo, más las herramientas del panel lateral (archivos, terminal, cambios).
 const { app, dialog } = require('electron');
-const { spawn, execFile } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const uso = require('./uso');
+const adjuntosCode = require('./adjuntos-code');
+const arboles = require('./arboles');
+const datosRusty = require('./datos');
+const computadora = require('./computadora');
+const contexto = require('./contexto');
+const entregas = require('./entregas');
+const motor = require('./motor');
+const navegador = require('./navegador');
+const suscripcion = require('./suscripcion');
+const idioma = require('./idioma');
 const variante = require('./variante');
 
 const RITMO = 50;
@@ -14,6 +24,7 @@ const SALIDA_MAXIMA = 100_000;
 const PREFERENCIAS = {
   modelo: '', esfuerzo: '', permisos: 'auto',
   memoria: true, // memoria automática del proyecto
+  compactar: 0, // tamaño con el que compacta, en tokens; 0: el de Claude Code
   sugerencias: true, // propone el próximo mensaje
   flujos: true, // flujos de trabajo dinámicos
   cambiarModelo: true, // seguir con otro modelo si se marca un mensaje
@@ -25,8 +36,25 @@ const PREFERENCIAS = {
   abrirArchivos: true, // mostrar en el panel lo que escribe Claude
   enlacesDentro: true, // abrir los enlaces en el navegador del panel
   cookies: 'salir',
+  arbol: false, // cada sesión nueva en su propio worktree
+  arbolUbicacion: '', // vacío: <proyecto>/.claude/worktrees
+  ramaPrefijo: variante.distribuible ? 'rusty/' : 'claude/',
+  prAuto: false, // abrir el pull request al terminar
+  prCorregir: false, // corregir las comprobaciones que fallen
+  prUnir: false, // pedirle a GitHub que lo una cuando esté listo
+  prArchivar: false, // archivar la sesión cuando se una o se cierre
+  navegadorClaude: true, // Claude puede usar el navegador del panel
+  sitiosPermitidos: [],
+  chrome: false, // Claude en Chrome (`claude --chrome`)
+  computadora: false, // Claude puede controlar aplicaciones de Windows
+  appsDenegadas: [],
+  sandbox: false,
+  sandboxEstricto: false,
+  soloCarpeta: false, // no leer ni escribir fuera de la carpeta
 };
-const ELEGIBLES = { vista: ['normal', 'enfoque', 'pensamiento', 'detallada'], archivarDias: [0, 7, 14, 30, 90], cookies: ['salir', 'compartidas', 'sesion'] };
+const TAMANIOS = [0, 200_000, 400_000, 600_000, 1_000_000];
+const ESFUERZOS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const ELEGIBLES = { compactar: TAMANIOS, vista: ['normal', 'enfoque', 'pensamiento', 'detallada'], archivarDias: [0, 7, 14, 30, 90], cookies: ['salir', 'compartidas', 'sesion'] };
 const RESUMEN = 'Cuando termines una tarea que cambió archivos o ejecutó acciones, cerrá con un resumen de una o dos frases y, si corresponde, hasta tres próximos pasos concretos.';
 const DIA = 24 * 60 * 60_000;
 const MODOS = new Set(['auto', 'acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions']);
@@ -37,7 +65,9 @@ let raiz; // userData/datos
 let avisar = () => {};
 let avisarCambio = () => {};
 let alTerminar = () => {};
+let alPedirPermiso = () => {};
 let claveApi = async () => null;
+let conectoresRusty = async () => ({});
 let preferencias = { ...PREFERENCIAS };
 const carpetas = [];
 const sesiones = new Map();
@@ -45,6 +75,12 @@ const sesiones = new Map();
 const enCurso = new Map();
 // Sesiones abiertas ahora en una terminal: id → { estado, esperando, url }. Las maneja vivas.js.
 const vivas = new Map();
+// Permisos que pide Claude en sesiones de Rusty: id → [{ id, nombre, entrada, clase, recordable, resolver }]
+const permisos = new Map();
+// Lo que se permitió «en esta sesión»: id → { reglas: Set, carpetas: Set, modo }. No se guarda en disco.
+const recordados = new Map();
+// Chats laterales: id → { mensajes, cortar }. Tampoco se guardan.
+const laterales = new Map();
 // Diálogos en los que «sí» no es una simple aprobación, o que pertenecen a un subagente: se
 // contestan en la terminal, donde se ven las opciones.
 const SOLO_EN_TERMINAL = new Set(['ExitPlanMode', 'AskUserQuestion', 'Agent', 'Task', 'Workflow']);
@@ -110,10 +146,12 @@ function bloquesVisibles(turno) {
   return visibles;
 }
 
-const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada }) => ({
+const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr }) => ({
   id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
   enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id),
-  cliId: cliId ?? null,
+  cliId: cliId ?? null, esperando: permisos.has(id),
+  arbol: arbol ? { rama: arbol.rama, raiz: arbol.raiz, base: arbol.base, quitado: Boolean(arbol.quitado) } : null,
+  pr: pr?.numero ? { numero: pr.numero, estado: pr.estado, comprobaciones: pr.comprobaciones } : null,
 });
 
 function verViva(sesion) {
@@ -127,12 +165,39 @@ function verViva(sesion) {
   return { ...viva, permiso: unica ? { id: unica.id, nombre: unica.nombre, entrada: unica.entrada } : null };
 }
 
+function verPermiso(id) {
+  const cola = permisos.get(id);
+  if (!cola?.length) return null;
+  const { resolver, ...visible } = cola[0];
+  return { ...visible, cuantos: cola.length };
+}
+
+// Modelo, esfuerzo y contexto de la última respuesta, con el límite que corresponde a dónde corre.
+// Al compactar, Claude Code informa solo lo que quedó de los mensajes (`aprox`): el total se mide aparte.
+function verFicha(sesion) {
+  if (!sesion.ficha) return null;
+  const { aprox, compactoCon, ultracode, ...ficha } = sesion.ficha;
+  const medido = medidos.get(sesion.id);
+  if (medido && medido.de === ficha.contexto) ficha.contexto = medido.total;
+  else if (aprox) ficha.aprox = true;
+  if (vivas.has(sesion.id)) {
+    const otras = [...sesiones.values()].sort((a, b) => b.modificado - a.modificado).map((otra) => otra.ficha);
+    return { ...ficha, ...contexto.limiteTerminal(sesion.ficha, leerAjustesCli(), otras) };
+  }
+  const limite = Math.min(preferencias.compactar || Infinity, ficha.ventana ?? Infinity);
+  return { ...ficha, limite: Number.isFinite(limite) ? limite : null, estimado: false };
+}
+
 function verSesion(sesion) {
   return {
     ...resumen(sesion),
     viva: verViva(sesion),
+    permiso: verPermiso(sesion.id),
+    pr: sesion.pr ?? null,
     creado: sesion.creado,
     sugerencia: sesion.sugerencia ?? null,
+    ficha: verFicha(sesion),
+    ultracode: vivas.has(sesion.id) ? sesion.ficha?.ultracode === true : sesion.ultracode === true,
     cliId: sesion.cliId ?? null,
     mensajes: sesion.mensajes.map((mensaje) =>
       mensaje.rol === 'assistant'
@@ -162,13 +227,16 @@ function verTodo() {
     estilos: estilosSalida(),
     remotoInicio: leerAjustesCli().remoteControlAtStartup === true,
     disponible: !comandoCli().falta,
+    computadora: computadora.DISPONIBLE,
   };
 }
 
 /* ---------- Inicio y ajustes ---------- */
 
-function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, claveApi: clave }) {
+function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, alPedirPermiso: pedir, pedirPagina, claveApi: clave, conectoresRusty: puente }) {
+  conectoresRusty = puente ?? conectoresRusty;
   alTerminar = fin ?? alTerminar;
+  alPedirPermiso = pedir ?? alPedirPermiso;
   claveApi = clave ?? claveApi;
   avisar = mostrar;
   avisarCambio = cambio;
@@ -200,8 +268,26 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, clave
   }
   // Completa el historial de las sesiones que se importaron con versiones anteriores.
   vincularImportadas();
+  navegador.iniciar({
+    preferencias: () => preferencias,
+    pedirPagina,
+    permitirSiempre: (sitio) => { cambiarPreferencias({ sitiosPermitidos: [...preferencias.sitiosPermitidos, sitio] }); avisarCambio(); },
+  });
+  computadora.iniciar({ preferencias: () => preferencias });
+  entregas.iniciar({
+    sesiones: () => [...sesiones.values()], preferencias: () => preferencias, enviar,
+    ocupada: (id) => enCurso.has(id) || vivas.has(id),
+    guardar: (sesion) => { guardarSesion(sesion); mostrarAvance(sesion); avisarCambio(); },
+    archivar: (sesion) => cambiar({ id: sesion.id, archivada: true }),
+  });
   archivarInactivas();
   guardarIndice();
+}
+
+function mostrarAvance(sesion) {
+  if (!sesiones.has(sesion.id)) return;
+  const vista = verSesion(sesion);
+  avisar('codigo:avance', sesion.id, vista, vista.enCurso);
 }
 
 function cambiarPreferencias(cambios) {
@@ -214,6 +300,14 @@ function cambiarPreferencias(cambios) {
     if (ELEGIBLES[clave]?.includes(valor)) preferencias[clave] = valor;
   }
   if (typeof cambios?.estilo === 'string' && (!cambios.estilo || estilosSalida().includes(cambios.estilo))) preferencias.estilo = cambios.estilo;
+  if (typeof cambios?.arbolUbicacion === 'string') {
+    const ubicacion = cambios.arbolUbicacion.trim().slice(0, 400);
+    if (ubicacion && !path.isAbsolute(ubicacion) && !/^~([\\/]|$)/.test(ubicacion)) throw new Error('Escribí la ruta completa de la carpeta, o empezala con ~.');
+    preferencias.arbolUbicacion = ubicacion;
+  }
+  if (typeof cambios?.ramaPrefijo === 'string') preferencias.ramaPrefijo = arboles.limpiarPrefijo(cambios.ramaPrefijo);
+  if (Array.isArray(cambios?.sitiosPermitidos)) preferencias.sitiosPermitidos = navegador.normalizarSitios(cambios.sitiosPermitidos);
+  if (Array.isArray(cambios?.appsDenegadas)) preferencias.appsDenegadas = [...new Set(cambios.appsDenegadas.map(computadora.nombrePrograma).filter(Boolean))].slice(0, 200);
   // Apagar la opción también saca del modo a quien lo tenía elegido.
   if (!preferencias.permitirOmision && preferencias.permisos === 'bypassPermissions') preferencias.permisos = 'auto';
   if (cambios?.archivarDias) archivarInactivas();
@@ -229,6 +323,7 @@ function archivarInactivas() {
     if (sesion.archivada || sesion.fijado || sesion.modificado > limite || enCurso.has(sesion.id) || vivas.has(sesion.id)) continue;
     sesion.archivada = true;
     guardarSesion(sesion);
+    quitarArbol(sesion).catch((error) => console.error('[Worktree]', error));
   }
 }
 
@@ -274,12 +369,21 @@ function configurarCli({ remotoInicio }) {
 /* ---------- Ejecución de Claude Code CLI ---------- */
 
 // Lo elegido en Configuración → Code, con los nombres de Claude Code. Solo va lo que cambia algo.
-function ajustesSesion() {
+function ajustesSesion(sesion = null) {
+  const { compactar } = preferencias;
+  const { modeloEfectivo } = compactar ? preferenciasEfectivas() : {};
   return {
+    ...(compactar && { autoCompactWindow: compactar }),
+    // El de un modelo le gana al general: si la persona tiene uno guardado, taparía al elegido acá.
+    ...(modeloEfectivo && { modelSettings: { [modeloEfectivo]: { autoCompactWindow: compactar } } }),
+    ...(sesion?.ultracode && { ultracode: true }),
     ...(!preferencias.memoria && { autoMemoryEnabled: false }),
     ...(!preferencias.flujos && { disableWorkflows: true }),
     ...(!preferencias.cambiarModelo && { switchModelsOnFlag: false }),
     ...(preferencias.estilo && { outputStyle: preferencias.estilo }),
+    // Si se pidió aislar y no se puede, la sesión avisa en vez de seguir sin aislamiento.
+    ...(preferencias.sandbox && { sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: !preferencias.sandboxEstricto } }),
+    ...(preferencias.soloCarpeta && { permissions: { blockWritesOutsideWorkingDirectories: true, blockReadsOutsideWorkingDirectories: true } }),
   };
 }
 
@@ -299,37 +403,100 @@ function comandoCli() {
   return { exe: encontrado ?? nombre, prefijo: [], env: {}, falta: !encontrado };
 }
 
-function argumentosCli(sesion, texto) {
-  const efectivas = preferenciasEfectivas();
-  const args = [
-    '--print',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--include-partial-messages',
-    '--permission-mode', preferencias.permisos,
-  ];
-  if (preferencias.permisos !== 'bypassPermissions') args.push('--permission-prompts', 'none');
-  if (efectivas.modeloCli) args.push('--model', efectivas.modeloCli);
-  if (efectivas.esfuerzoEfectivo) args.push('--effort', efectivas.esfuerzoEfectivo);
-  const ajustes = ajustesSesion();
-  if (Object.keys(ajustes).length > 0) args.push('--settings', JSON.stringify(ajustes));
-  if (preferencias.sugerencias) args.push('--prompt-suggestions', 'true');
-  if (preferencias.resumen) args.push('--append-system-prompt', RESUMEN);
-  if (sesion.cliId) args.push('--resume', sesion.cliId);
-  else args.push('--session-id', sesion.cliNuevo ?? (sesion.cliNuevo = randomUUID()));
-  args.push(texto);
-  return args;
+// Opciones del SDK para un mensaje de la sesión, según Configuración → Code.
+function opcionesSesion(sesion, sdk, cortar, deRusty = {}) {
+  const { modeloCli, esfuerzoEfectivo } = preferenciasEfectivas();
+  const recordado = recordados.get(sesion.id);
+  const elegido = preferencias.permisos;
+  const modo = elegido === 'manual' ? recordado?.modo ?? 'default' : elegido;
+  const ajustes = ajustesSesion(sesion);
+  const preguntar = async (pedido) => {
+    if (elegido === 'dontAsk') return 'no';
+    // «Sin permisos» también vale para los sitios; controlar aplicaciones se pregunta siempre.
+    if (elegido === 'bypassPermissions' && pedido.clase === 'sitio') return 'una';
+    return pedirPermiso(sesion, pedido);
+  };
+  const servidores = {};
+  if (preferencias.navegadorClaude) servidores[navegador.SERVIDOR] = navegador.servidor({ sdk, z: sdk.z, sesion: sesion.id, preguntar });
+  if (preferencias.computadora && computadora.DISPONIBLE && elegido !== 'plan') {
+    servidores[computadora.SERVIDOR] = computadora.servidor({ sdk, z: sdk.z, duenio: sesion.id, preguntar, detener: () => cortar.abort() });
+  }
+  return {
+    permissionMode: modo,
+    ...(modo === 'bypassPermissions' && { allowDangerouslySkipPermissions: true }),
+    ...(modeloCli && { model: modeloCli }),
+    ...(esfuerzoEfectivo && { effort: esfuerzoEfectivo }),
+    ...(Object.keys(ajustes).length > 0 && { settings: ajustes }),
+    ...(preferencias.sugerencias && { promptSuggestions: true }),
+    systemPrompt: { type: 'preset', preset: 'claude_code', ...(preferencias.resumen && { append: RESUMEN }) },
+    disallowedTools: ['AskUserQuestion'],
+    // Las herramientas propias ya piden permiso por sitio o por aplicación.
+    allowedTools: [...Object.keys(servidores).map((nombre) => `mcp__${nombre}`), ...(recordado?.reglas ?? [])],
+    ...(recordado?.carpetas.size && { additionalDirectories: [...recordado.carpetas] }),
+    ...(Object.keys({ ...deRusty, ...servidores }).length > 0 && { mcpServers: { ...deRusty, ...servidores } }),
+    ...(preferencias.chrome && !variante.distribuible && { extraArgs: { chrome: null } }),
+    ...(sesion.cliId ? { resume: sesion.cliId } : { sessionId: sesion.cliNuevo ??= randomUUID() }),
+    canUseTool: async (nombre, entrada, { suggestions = [], suppressAlwaysAllowRule, mcpServer, signal } = {}) => {
+      if (mcpServer?.source === 'sdk' && Object.hasOwn(servidores, mcpServer.name)) return { behavior: 'allow', updatedInput: entrada };
+      const reglas = suppressAlwaysAllowRule || nombre === 'ExitPlanMode' ? [] : suggestions.map((regla) => ({ ...regla, destination: 'session' }));
+      const decision = await pedirPermiso(sesion, { clase: 'herramienta', nombre, entrada, recordable: reglas.length > 0 }, signal);
+      if (decision !== 'una' && decision !== 'siempre') return { behavior: 'deny', message: 'La persona no autorizó esta acción.' };
+      if (decision === 'una' || !reglas.length) return { behavior: 'allow', updatedInput: entrada };
+      recordar(sesion.id, reglas);
+      return { behavior: 'allow', updatedInput: entrada, updatedPermissions: reglas };
+    },
+  };
 }
+
+// Cada mensaje abre Claude Code de nuevo, así que lo permitido «en esta sesión» se vuelve a pasar.
+function recordar(id, reglas) {
+  if (!recordados.has(id)) recordados.set(id, { reglas: new Set(), carpetas: new Set(), modo: null });
+  const guardado = recordados.get(id);
+  for (const regla of reglas) {
+    if (regla.type === 'addRules' && regla.behavior === 'allow') {
+      for (const { toolName, ruleContent } of regla.rules) guardado.reglas.add(ruleContent ? `${toolName}(${ruleContent})` : toolName);
+    } else if (regla.type === 'addDirectories') for (const carpeta of regla.directories ?? []) guardado.carpetas.add(carpeta);
+    else if (regla.type === 'setMode' && regla.mode === 'acceptEdits') guardado.modo = 'acceptEdits';
+  }
+}
+
+function pedirPermiso(sesion, { clase, nombre, entrada, recordable = clase === 'sitio' }, senal) {
+  if (!enCurso.has(sesion.id) || enCurso.get(sesion.id).cortar.signal.aborted) return Promise.resolve('no');
+  return new Promise((resolve) => {
+    const pedido = { id: randomUUID(), clase, nombre, entrada, recordable };
+    pedido.resolver = (decision) => {
+      const cola = (permisos.get(sesion.id) ?? []).filter((otro) => otro !== pedido);
+      if (cola.length) permisos.set(sesion.id, cola);
+      else permisos.delete(sesion.id);
+      resolve(decision);
+      mostrarAvance(sesion);
+      avisarCambio();
+    };
+    senal?.addEventListener('abort', () => pedido.resolver('no'), { once: true });
+    permisos.set(sesion.id, [...(permisos.get(sesion.id) ?? []), pedido]);
+    mostrarAvance(sesion);
+    avisarCambio();
+    alPedirPermiso(sesion, pedido);
+  });
+}
+
+function responder({ id, herramienta, permitir, recordar: siempre }) {
+  const pedido = permisos.get(id)?.find((p) => p.id === herramienta);
+  if (!pedido) throw new Error('Ese pedido de permiso ya no está pendiente.');
+  pedido.resolver(!permitir ? 'no' : siempre && pedido.recordable ? 'siempre' : 'una');
+}
+
+const negarPendientes = (id) => { for (const pedido of permisos.get(id) ?? []) pedido.resolver('no'); };
 
 // Modelo y esfuerzo efectivos: lo elegido en Rusty o, si está vacío, lo que use Claude Code
 // en ~/.claude/settings.json (`model` puede ser un alias como «opus»; el esfuerzo sale de
 // `modelSettings[<modelo>].effortLevel`). Así la portada muestra «Opus 5.6 Extra» como la oficial.
+const FAMILIAS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
 function preferenciasEfectivas() {
   const ajustes = leerAjustesCli();
-  const familias = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
   const solicitado = preferencias.modelo || (typeof ajustes.model === 'string' ? ajustes.model : '');
   const clave = String(solicitado || '').toLowerCase();
-  const modeloVisible = familias[clave] || clave;
+  const modeloVisible = FAMILIAS[clave] || clave;
   const ajustesModelo = ajustes.modelSettings && typeof ajustes.modelSettings === 'object'
     ? (ajustes.modelSettings[modeloVisible] || ajustes.modelSettings[clave] || {})
     : {};
@@ -360,6 +527,12 @@ function procesarEvento(sesion, turno, evento, estado) {
   }
   if (evento.type === 'prompt_suggestion') {
     if (typeof evento.suggestion === 'string') sesion.sugerencia = evento.suggestion.trim().slice(0, 500) || null;
+    return;
+  }
+  if (evento.type === 'system' && evento.subtype === 'compact_boundary') {
+    turno.bloques.push({ t: 'compactado' });
+    const { post_tokens: quedo } = evento.compact_metadata ?? {};
+    if (quedo > 0) Object.assign(estado.ficha, { contexto: quedo, aprox: true });
     return;
   }
   if (evento.type === 'system' && evento.subtype === 'init') {
@@ -408,6 +581,7 @@ function procesarEvento(sesion, turno, evento, estado) {
   if (evento.type === 'assistant') {
     // Mensaje completo y autoritativo: reemplaza la vista parcial.
     turno._parcial = [];
+    if (!evento.parent_tool_use_id) anotarFicha(estado.ficha, evento);
     for (const bloque of evento.message?.content ?? []) {
       if (bloque.type === 'text' && bloque.text?.trim()) turno.bloques.push({ t: 'texto', texto: bloque.text });
       else if (bloque.type === 'thinking' && bloque.thinking) turno.bloques.push({ t: 'pensando', texto: bloque.thinking });
@@ -446,119 +620,161 @@ function procesarEvento(sesion, turno, evento, estado) {
     if (typeof evento.total_cost_usd === 'number') turno.costo = evento.total_cost_usd;
     if (typeof evento.duration_ms === 'number') turno.duracionMs = evento.duration_ms;
     if (typeof evento.num_turns === 'number') turno.turnos = evento.num_turns;
+    const { contextWindow } = evento.modelUsage?.[estado.modelo] ?? evento.modelUsage?.[estado.ficha.modelo] ?? {};
+    if (contextWindow > 0) estado.ficha.ventana = contextWindow;
+    if (estado.ficha.contexto) sesion.ficha = { ...sesion.ficha, ...estado.ficha };
     delete turno._parcial;
   }
 }
 
-async function ejecutar(sesion, turno, texto, cortar) {
-  const cli = comandoCli();
-  const args = [...cli.prefijo, ...argumentosCli(sesion, texto)];
-  const estado = { cambio: false, herramientas: [], modelo: null };
-  // La edición para distribuir ejecuta Claude Code con la clave de quien la usa.
-  const clave = variante.distribuible ? await claveApi() : null;
-  let proceso;
+async function ejecutar(sesion, turno, contenido, cortar) {
+  const estado = { cambio: false, herramientas: [], modelo: null, ficha: {} };
+  let temporizador = null;
+  let vioEvento = false;
+  const avance = () => { temporizador = null; mostrarAvance(sesion); };
+  cortar.signal.addEventListener('abort', () => negarPendientes(sesion.id), { once: true });
+  let motivo = null;
   try {
-    proceso = spawn(cli.exe, args, {
-      cwd: sesion.carpeta,
-      env: { ...process.env, ...cli.env, ...(clave && { ANTHROPIC_API_KEY: clave }) },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-  } catch (error) {
-    turno.fin = 'error';
-    turno.error = `No se pudo iniciar Claude Code: ${error.message}`;
-    enCurso.delete(sesion.id);
-    guardarSesion(sesion);
-    avisar('codigo:avance', sesion.id, verSesion(sesion), false);
-    avisarCambio();
-    return undefined;
-  }
-
-  return new Promise((resolve) => {
-    let stderr = '';
-    let restos = '';
-    let temporizador = null;
-    let terminado = false;
-    let vioResultado = false;
-    let vioEvento = false;
-    const avance = () => {
-      temporizador = null;
-      avisar('codigo:avance', sesion.id, verSesion(sesion), enCurso.has(sesion.id));
-    };
-    const programar = () => {
-      if (temporizador === null) temporizador = setTimeout(avance, RITMO);
-    };
-    const cerrar = () => {
-      if (terminado) return;
-      terminado = true;
-      clearTimeout(temporizador);
-      turno._parcial = undefined;
-      if (!sesion.cliId && sesion.cliNuevo && vioEvento) sesion.cliId = sesion.cliNuevo;
-      if (!turno.fin) {
-        turno.fin = cortar.signal.aborted ? 'detenido' : 'error';
-        if (turno.fin === 'error') {
-          turno.error = stderr.trim().slice(-2000)
-            || 'Claude Code se cerró sin devolver un resultado. Comprueba que esté instalado e iniciado sesión (`claude`).';
-        }
-      }
-      enCurso.delete(sesion.id);
-      sesion.modificado = Date.now();
-      guardarSesion(sesion);
-      avance();
-      avisarCambio();
-      if (sesiones.has(sesion.id)) alTerminar(sesion, turno);
-      resolve();
-    };
-
-    cortar.signal.addEventListener('abort', () => {
-      if (proceso.exitCode === null) {
-        if (process.platform === 'win32') {
-          const matar = spawn('taskkill', ['/pid', String(proceso.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-          matar.on('error', () => { try { proceso.kill(); } catch { /* nada */ } });
-        } else {
-          try { proceso.kill('SIGTERM'); } catch { /* nada */ }
-        }
-      }
-    }, { once: true });
-
-    proceso.stdout.on('data', (trozo) => {
-      restos += trozo.toString('utf8');
-      for (;;) {
-        const corte = restos.indexOf('\n');
-        if (corte < 0) break;
-        const linea = restos.slice(0, corte).trim();
-        restos = restos.slice(corte + 1);
-        if (!linea) continue;
-        let evento;
-        try {
-          evento = JSON.parse(linea);
-        } catch {
-          continue; // Líneas que no son JSON (avisos de inicio, etc.).
-        }
+    const sdk = await suscripcion.cargarSdk();
+    // Si los conectores fallan, la sesión sigue sin ellos.
+    const deRusty = await conectoresRusty(sesion.carpeta).catch((error) => { console.error('[Code] Conectores:', error.message); return {}; });
+    ({ motivo } = await motor.correr({
+      cli: comandoCli(), carpeta: sesion.carpeta, texto: contenido, senal: cortar.signal,
+      // La edición para distribuir ejecuta Claude Code con la clave de quien la usa.
+      clave: variante.distribuible ? await claveApi() : null,
+      opciones: opcionesSesion(sesion, sdk, cortar, deRusty),
+      alEvento: (evento) => {
         vioEvento = true;
-        if (evento.type === 'result') vioResultado = true;
         procesarEvento(sesion, turno, evento, estado);
-        programar();
-      }
+        temporizador ??= setTimeout(avance, RITMO);
+      },
+    }));
+  } catch (error) {
+    motivo = `Algo falló en la app: ${error.message}`;
+  }
+  clearTimeout(temporizador);
+  negarPendientes(sesion.id);
+  computadora.soltar(sesion.id);
+  turno._parcial = undefined;
+  if (!sesion.cliId && sesion.cliNuevo && vioEvento) sesion.cliId = sesion.cliNuevo;
+  if (!turno.fin) {
+    turno.fin = cortar.signal.aborted ? 'detenido' : 'error';
+    if (turno.fin === 'error') turno.error = motivo ?? 'Claude Code se cerró sin devolver un resultado. Comprueba que esté instalado e iniciado sesión (`claude`).';
+  }
+  enCurso.delete(sesion.id);
+  sesion.modificado = Date.now();
+  guardarSesion(sesion);
+  mostrarAvance(sesion);
+  avisarCambio();
+  if (!sesiones.has(sesion.id)) return;
+  alTerminar(sesion, turno);
+  await entregas.alTerminar(sesion, turno);
+}
+
+/* ---------- Contexto y modelo ---------- */
+
+const entornoConClave = async () => (variante.distribuible ? { ...process.env, ...comandoCli().env, ANTHROPIC_API_KEY: await claveApi() } : null);
+const contextosVistos = new Map(); // id → { firma, promesa }
+const medidos = new Map(); // id → { de, total }: el contexto medido para un dato de la sesión
+
+function verContexto(id) {
+  const sesion = obtener(id);
+  if (!sesion.cliId || !sesion.ficha) throw new Error('Todavía no hay contexto para mostrar: aparece con la primera respuesta.');
+  if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
+  const ficha = verFicha(sesion);
+  const { contexto: de } = sesion.ficha;
+  const firma = JSON.stringify([sesion.ficha, ficha.limite, sesion.mensajes.length]);
+  const visto = contextosVistos.get(id);
+  if (visto?.firma === firma) return visto.promesa;
+  const viva = vivas.has(id);
+  const promesa = (async () => {
+    const env = await entornoConClave();
+    const { modeloCli } = preferenciasEfectivas();
+    const modelo = viva ? ficha.modelo : modeloCli;
+    const respuesta = await contexto.consultar({ cliId: sesion.cliId, opciones: {
+      cwd: sesion.carpeta, ...(modelo && { model: modelo }), ...(env && { env }), disallowedTools: ['AskUserQuestion'],
+      settings: { ...(viva ? {} : ajustesSesion(sesion)), disableAllHooks: true },
+    } });
+    medidos.set(id, { de, total: respuesta.totalTokens });
+    if (sesiones.has(id)) mostrarAvance(sesion);
+    return contexto.resumir(respuesta, viva ? ficha.limite : null);
+  })();
+  contextosVistos.set(id, { firma, promesa });
+  promesa.catch(() => { if (contextosVistos.get(id)?.promesa === promesa) contextosVistos.delete(id); });
+  return promesa;
+}
+
+const modelos = async () => (comandoCli().falta ? [] : contexto.modelos({ entorno: await entornoConClave() }));
+
+// Lo que se elige en el menú del modelo. El modelo y el esfuerzo valen para todas las sesiones de Rusty; Ultracode, para una.
+function ajustar({ id, modelo, esfuerzo, ultracode, compactar }) {
+  if (typeof esfuerzo === 'string' && esfuerzo && !ESFUERZOS.has(esfuerzo)) throw new Error('Ese esfuerzo no existe.');
+  cambiarPreferencias({ modelo, esfuerzo, compactar });
+  if (id && typeof ultracode === 'boolean') {
+    const sesion = obtener(id);
+    sesion.ultracode = ultracode;
+    guardarSesion(sesion);
+  }
+  if (id) mostrarAvance(obtener(id));
+  return true;
+}
+
+/* ---------- Chat lateral ---------- */
+
+// Preguntas sobre la sesión que no quedan en ella: Claude Code la bifurca sin guardar la copia, y
+// solo puede leer archivos.
+const verLateral = (id) => ({ mensajes: laterales.get(id)?.mensajes ?? [], enCurso: Boolean(laterales.get(id)?.cortar) });
+
+async function lateral({ id, accion = 'ver', texto }) {
+  const sesion = obtener(id);
+  if (accion === 'detener') laterales.get(id)?.cortar?.abort();
+  if (accion === 'limpiar') { laterales.get(id)?.cortar?.abort(); laterales.delete(id); }
+  if (accion !== 'enviar') return verLateral(id);
+  texto = String(texto ?? '').trim();
+  if (!texto) throw new Error('El mensaje está vacío.');
+  if (!sesion.cliId) throw new Error('Esperá a que Claude empiece a responder en la sesión.');
+  if (!laterales.has(id)) laterales.set(id, { mensajes: [], cortar: null });
+  const hilo = laterales.get(id);
+  if (hilo.cortar) throw new Error('Espera a que termine la respuesta, o detenla.');
+  const previas = hilo.mensajes.filter((m) => m.texto).map(({ rol, texto: t }) => `${rol === 'user' ? 'Pregunta' : 'Respuesta'}: ${t}`).join('\n\n');
+  const respuesta = { rol: 'assistant', texto: '', error: null };
+  hilo.mensajes.push({ rol: 'user', texto }, respuesta);
+  hilo.cortar = new AbortController();
+  const { signal } = hilo.cortar;
+  let temporizador = null;
+  const avance = () => { temporizador = null; if (laterales.get(id) === hilo) avisar('codigo:lateral', id, verLateral(id)); };
+  avance();
+  (async () => {
+    const { modeloCli } = preferenciasEfectivas();
+    let parcial = '';
+    const { motivo } = await motor.correr({
+      cli: comandoCli(), carpeta: sesion.carpeta, senal: signal, clave: variante.distribuible ? await claveApi() : null,
+      texto: `Esta es una consulta aparte sobre la conversación: respondela en forma breve, sin seguir con la tarea ni cambiar nada.${previas ? `\n\nConsultas anteriores:\n${previas}` : ''}\n\nPregunta: ${texto}`,
+      opciones: {
+        resume: sesion.cliId, forkSession: true, persistSession: false, strictMcpConfig: true,
+        tools: ['Read', 'Glob', 'Grep'], permissionMode: 'dontAsk', systemPrompt: { type: 'preset', preset: 'claude_code' },
+        ...(preferencias.soloCarpeta && { settings: { permissions: { blockWritesOutsideWorkingDirectories: true, blockReadsOutsideWorkingDirectories: true } } }),
+        ...(modeloCli && { model: modeloCli }),
+      },
+      alEvento: (evento) => {
+        if (evento.type === 'rate_limit_event') uso.registrar(evento);
+        const delta = evento.type === 'stream_event' && !evento.parent_tool_use_id ? evento.event : null;
+        if (delta?.type === 'message_start') parcial = '';
+        if (delta?.type === 'content_block_delta' && delta.delta?.type === 'text_delta') respuesta.texto = (parcial += delta.delta.text);
+        if (evento.type === 'result') {
+          if (evento.is_error || evento.subtype !== 'success') respuesta.error = evento.result || nombreModo[evento.subtype] || 'Claude Code no pudo completar la tarea.';
+          else if (evento.result) respuesta.texto = evento.result;
+        }
+        temporizador ??= setTimeout(avance, RITMO);
+      },
     });
-    proceso.stderr.on('data', (trozo) => {
-      stderr = `${stderr}${trozo.toString('utf8')}`.slice(-4000);
-    });
-    proceso.on('error', (error) => {
-      turno.fin = 'error';
-      turno.error = error.code === 'ENOENT'
-        ? 'No encontré Claude Code. Instálalo y comprueba que el comando `claude` funcione en una terminal.'
-        : `No se pudo iniciar Claude Code: ${error.message}`;
-      cerrar();
-    });
-    proceso.on('close', (codigo) => {
-      if (!vioResultado && codigo !== 0 && !turno.fin) {
-        turno.fin = cortar.signal.aborted ? 'detenido' : 'error';
-        if (turno.fin === 'error') turno.error = stderr.trim().slice(-2000) || `Claude Code terminó con código ${codigo}.`;
-      }
-      cerrar();
-    });
+    if (!respuesta.texto && !respuesta.error) respuesta.error = signal.aborted ? 'Detuviste la respuesta.' : motivo ?? 'Claude Code se cerró sin devolver un resultado.';
+  })().catch((error) => { respuesta.error = error.message; }).finally(() => {
+    clearTimeout(temporizador);
+    hilo.cortar = null;
+    avance();
   });
+  return verLateral(id);
 }
 
 /* ---------- Sesiones ---------- */
@@ -580,13 +796,16 @@ function tituloProvisorio(texto) {
   return linea.length > 48 ? `${linea.slice(0, 47).trimEnd()}…` : linea;
 }
 
-async function enviar({ id, texto, carpeta }) {
+async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode }) {
   texto = String(texto ?? '').trim();
-  if (!texto) throw new Error('El mensaje está vacío.');
+  adjuntos = adjuntosCode.validos(adjuntos);
+  if (!texto && adjuntos.length === 0) throw new Error('El mensaje está vacío.');
+  const provisorio = tituloProvisorio(texto || adjuntos[0].nombre);
   let sesion;
   if (id) {
     sesion = obtener(id);
     if (enCurso.has(sesion.id)) throw new Error('Espera a que termine la respuesta, o detenla.');
+    if (sesion.arbol && !fs.existsSync(sesion.carpeta)) await arboles.restaurar(sesion.arbol).then(() => { sesion.arbol.quitado = false; });
     if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
     // Lo que sigue lo escribe Rusty: el historial local pasa a ser la fuente de verdad.
     if (sesion.importada) sesion.importada = false;
@@ -595,17 +814,24 @@ async function enviar({ id, texto, carpeta }) {
     if (!elegida) throw new Error('Elige una carpeta de trabajo para la sesión.');
     elegida = path.resolve(elegida);
     if (!fs.existsSync(elegida) || !fs.statSync(elegida).isDirectory()) throw new Error('La carpeta de trabajo no existe.');
+    // El worktree se crea antes que la sesión: si falla, no queda una sesión vacía.
+    const copia = arbol ? await arboles.crear({
+      carpeta: elegida, nombre: provisorio, base: typeof arbol.base === 'string' ? arbol.base : '',
+      prefijo: preferencias.ramaPrefijo, ubicacion: preferencias.arbolUbicacion,
+    }) : null;
     const ahora = Date.now();
     sesion = {
       id: randomUUID(),
-      titulo: tituloProvisorio(texto),
-      carpeta: elegida,
+      titulo: provisorio,
+      carpeta: copia?.carpeta ?? elegida,
+      ...(copia && { arbol: copia.arbol }),
       cliId: null,
       cliNuevo: null,
       creado: ahora,
       modificado: ahora,
       fijado: false,
       importada: false,
+      ...(ultracode === true && { ultracode: true }),
       mensajes: [],
     };
     sesiones.set(sesion.id, sesion);
@@ -619,24 +845,16 @@ async function enviar({ id, texto, carpeta }) {
   const turno = { rol: 'assistant', bloques: [], fin: null };
   sesion.sugerencia = null;
   sesion.archivada = false;
-  sesion.mensajes.push({ rol: 'user', texto }, turno);
+  sesion.mensajes.push({ rol: 'user', texto, ...(adjuntos.length > 0 && { adjuntos }) }, turno);
   sesion.modificado = Date.now();
   guardarSesion(sesion);
 
   const cortar = new AbortController();
-  enCurso.set(sesion.id, { cortar, turno });
+  const curso = { cortar, turno, fin: null };
+  enCurso.set(sesion.id, curso);
   avisarCambio();
-  // El proceso corre en segundo plano; el renderer recibe avances por 'codigo:avance'.
-  setImmediate(() => {
-    ejecutar(sesion, turno, texto, cortar).catch((error) => {
-      turno.fin = 'error';
-      turno.error = `Algo falló en la app: ${error.message}`;
-      enCurso.delete(sesion.id);
-      guardarSesion(sesion);
-      avisar('codigo:avance', sesion.id, verSesion(sesion), false);
-      avisarCambio();
-    });
-  });
+  // Corre en segundo plano; la interfaz recibe los avances por 'codigo:avance'.
+  curso.fin = ejecutar(sesion, turno, adjuntosCode.contenido(texto, adjuntos), cortar).catch((error) => console.error('[Código]', error));
   return { sesion: verSesion(sesion) };
 }
 
@@ -644,24 +862,44 @@ function detener(id) {
   enCurso.get(id)?.cortar.abort();
 }
 
-function eliminar(id) {
-  enCurso.get(id)?.cortar.abort();
-  sesiones.delete(id);
-  fs.rmSync(ruta('codigo', `${id}.json`), { force: true });
+// Devuelve por qué se conservó la copia de trabajo, o null si no quedó nada.
+async function quitarArbol(sesion) {
+  if (!sesion.arbol || sesion.arbol.quitado) return null;
+  const { quitado, motivo } = await arboles.quitar(sesion.arbol);
+  if (quitado) { sesion.arbol.quitado = true; guardarSesion(sesion); }
+  return motivo ?? null;
 }
 
-function cambiar({ id, titulo, fijado, archivada }) {
+async function eliminar(id) {
+  const curso = enCurso.get(id);
+  const sesion = sesiones.get(id);
+  curso?.cortar.abort();
+  laterales.get(id)?.cortar?.abort();
+  sesiones.delete(id);
+  for (const mapa of [laterales, recordados, contextosVistos, medidos]) mapa.delete(id);
+  navegador.olvidar(id);
+  computadora.olvidar(id);
+  fs.rmSync(ruta('codigo', `${id}.json`), { force: true });
+  for (const mensaje of sesion?.mensajes ?? []) (mensaje.adjuntos ?? []).forEach(datosRusty.eliminarAdjunto);
+  if (!sesion?.arbol) return { aviso: null };
+  await curso?.fin; // Windows no deja borrar una carpeta en uso.
+  return { aviso: await quitarArbol(sesion).catch((error) => error.message) };
+}
+
+async function cambiar({ id, titulo, fijado, archivada }) {
   const sesion = obtener(id);
+  if (archivada === true && enCurso.has(id)) throw new Error('Espera a que termine la respuesta, o detenla.');
   if (typeof titulo === 'string' && titulo.trim()) sesion.titulo = titulo.trim().slice(0, 120);
   if (typeof fijado === 'boolean') sesion.fijado = fijado;
   if (typeof archivada === 'boolean') sesion.archivada = archivada;
   sesion.modificado = Date.now();
   guardarSesion(sesion);
-  return verSesion(sesion);
+  const aviso = archivada === true ? await quitarArbol(sesion).catch((error) => error.message) : null;
+  return { ...verSesion(sesion), aviso };
 }
 
 async function elegirCarpeta(win) {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Elegir carpeta de trabajo', properties: ['openDirectory'] });
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: idioma.t('Elegir carpeta de trabajo'), properties: ['openDirectory'] });
   if (canceled) return null;
   const elegida = path.resolve(filePaths[0]);
   if (!carpetas.includes(elegida)) carpetas.unshift(elegida);
@@ -810,9 +1048,30 @@ function datosDeArchivoCli(rutaArchivo) {
   return { cliId, cwd, titulo };
 }
 
+// Con qué modelo y esfuerzo respondió Claude Code, y cuánto contexto leyó para hacerlo.
+function anotarFicha(ficha, { message, effort }) {
+  if (!message?.model || message.model === '<synthetic>') return;
+  const { input_tokens: nuevos = 0, cache_read_input_tokens: leidos = 0, cache_creation_input_tokens: guardados = 0 } = message.usage ?? {};
+  ficha.modelo = message.model;
+  if (typeof effort === 'string') ficha.esfuerzo = effort;
+  if (nuevos + leidos + guardados > 0) Object.assign(ficha, { contexto: nuevos + leidos + guardados, aprox: false });
+}
+
+// Cambios hechos con `/model` y `/effort`: valen desde ya, sin esperar a la próxima respuesta.
+function anotarComando(ficha, comando, salida) {
+  if (comando?.nombre === '/model' && /^Set model to/.test(salida)) {
+    const id = FAMILIAS[comando.argumentos] ?? comando.argumentos;
+    if (/^claude-[\w.-]+$/.test(id)) { ficha.modelo = id; delete ficha.esfuerzo; }
+  }
+  if (comando?.nombre !== '/effort') return;
+  const nivel = /^Set effort level to (\w+)/.exec(salida)?.[1];
+  if (nivel) ficha.esfuerzo = nivel;
+  if (/^Ultracode (on|off)/.test(salida)) ficha.ultracode = /^Ultracode on/.test(salida);
+}
+
 // Convierte el JSONL de una sesión de Claude Code en los mismos mensajes/bloques que usa
 // Rusty: texto, razonamiento, herramientas con su entrada y el resultado de cada una.
-function leerTranscripcion(rutaArchivo) {
+function leerTranscripcion(rutaArchivo, ficha = {}) {
   let texto;
   try {
     texto = leerColaArchivo(rutaArchivo);
@@ -821,6 +1080,7 @@ function leerTranscripcion(rutaArchivo) {
   }
   const mensajes = [];
   let assistant = null;
+  let comando = null; // el último comando «/» escrito en la terminal
   const cerrar = () => {
     if (assistant) {
       assistant.fin = 'listo';
@@ -845,10 +1105,20 @@ function leerTranscripcion(rutaArchivo) {
     } catch {
       continue;
     }
+    if (objeto?.type === 'system' && objeto.subtype === 'compact_boundary') {
+      const { trigger, preTokens, postTokens } = objeto.compactMetadata ?? {};
+      if (trigger === 'auto' && preTokens > 0) ficha.compactoCon = preTokens;
+      if (postTokens > 0) Object.assign(ficha, { contexto: postTokens, aprox: true });
+      cerrar();
+      mensajes.push({ rol: 'nota', clase: 'compactado' });
+      continue;
+    }
     if (!objeto || (objeto.type !== 'user' && objeto.type !== 'assistant')) continue;
-    if (objeto.isMeta) continue;
+    // El resumen de una compactación lo escribe Claude Code para sí mismo.
+    if (objeto.isMeta || objeto.isCompactSummary) continue;
     const contenido = objeto.message?.content;
     if (objeto.type === 'assistant') {
+      if (!objeto.isSidechain) anotarFicha(ficha, objeto);
       const bloques = [];
       for (const bloque of Array.isArray(contenido) ? contenido : []) {
         if (!bloque || typeof bloque !== 'object') continue;
@@ -871,8 +1141,19 @@ function leerTranscripcion(rutaArchivo) {
     if (typeof contenido === 'string') {
       const limpio = contenido.trim();
       if (!limpio) continue;
+      const escrito = /^<command-name>(\/[^<]+)<\/command-name>[\s\S]*?<command-args>([\s\S]*?)<\/command-args>/.exec(limpio);
+      const salida = /^<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std(?:out|err)>/.exec(limpio);
+      if (escrito) comando = { nombre: escrito[1], argumentos: escrito[2].trim() };
+      if (salida) {
+        anotarComando(ficha, comando, salida[1]);
+        // eslint-disable-next-line no-control-regex
+        const texto = salida[1].replace(/\u001b\[[0-9;]*m/g, '').trim();
+        if (texto && comando?.nombre !== '/compact') { cerrar(); mensajes.push({ rol: 'nota', texto: texto.slice(0, 4000) }); }
+        continue;
+      }
       cerrar();
-      mensajes.push({ rol: 'user', texto: limpio });
+      if (escrito) { mensajes.push({ rol: 'user', texto: `${comando.nombre} ${comando.argumentos}`.trim() }); continue; }
+      mensajes.push({ rol: 'user', ...adjuntosCode.deTerminal(limpio) });
       continue;
     }
     if (!Array.isArray(contenido)) continue;
@@ -896,7 +1177,7 @@ function leerTranscripcion(rutaArchivo) {
     const limpio = partesTexto.map((bloque) => bloque.text).join('\n').trim();
     if (!limpio) continue;
     cerrar();
-    mensajes.push({ rol: 'user', texto: limpio });
+    mensajes.push({ rol: 'user', ...adjuntosCode.deTerminal(limpio) });
   }
   cerrar();
   return mensajes.slice(-MAX_MENSAJES_IMPORTADOS);
@@ -962,9 +1243,11 @@ function sincronizarTranscripcion(sesion, { forzar = false } = {}) {
     const stat = fs.statSync(sesion.archivoCli);
     const mtime = Math.round(stat.mtimeMs);
     if (!forzar && mtime === sesion.cliMtime) return false;
-    const mensajes = leerTranscripcion(sesion.archivoCli);
+    const ficha = {};
+    const mensajes = leerTranscripcion(sesion.archivoCli, ficha);
     if (mensajes.length === 0 && sesion.mensajes.length > 0) return false;
     sesion.mensajes = mensajes;
+    if (ficha.modelo) sesion.ficha = ficha;
     sesion.cliMtime = mtime;
     sesion.modificado = Math.max(sesion.modificado ?? 0, mtime);
     guardarSesion(sesion);
@@ -1035,33 +1318,48 @@ function vincularImportadas() {
   }
 }
 
-// `limite` es cuántas sesiones nuevas se crean en esta pasada; `saltar` permite excluir
-// ids que ya se importaron alguna vez (para que una sesión borrada no vuelva a aparecer).
-function importarSesionesCli({ limite = 30, archivos: maxArchivos = 120, saltar = null, titulos = null } = {}) {
-  const archivos = listarArchivosCli(maxArchivos);
-  const yaImportadas = new Set([...sesiones.values()].map((sesion) => sesion.cliId).filter(Boolean));
-  if (saltar) for (const cliId of saltar) yaImportadas.add(cliId);
-  let importadas = 0;
-  let encontradas = 0;
-  const cliIds = [];
-  for (const { ruta: rutaArchivo, mtime } of archivos) {
-    let cliId = path.basename(rutaArchivo, '.jsonl');
+// Crea una por una las sesiones de Claude Code que faltan. `saltar` excluye ids que ya se
+// importaron alguna vez, para que una sesión borrada no vuelva a aparecer.
+function* sesionesPorImportar({ archivos: maxArchivos, saltar, titulos }) {
+  const yaImportadas = new Set([...(saltar ?? []), ...[...sesiones.values()].map((sesion) => sesion.cliId).filter(Boolean)]);
+  for (const { ruta: rutaArchivo, mtime } of listarArchivosCli(maxArchivos)) {
+    const cliId = path.basename(rutaArchivo, '.jsonl');
     if (yaImportadas.has(cliId)) continue;
-    encontradas += 1;
     const datos = datosDeArchivoCli(rutaArchivo);
-    if (!datos || yaImportadas.has(datos.cliId)) continue;
-    if (limite !== null && importadas >= limite) break;
-    const tituloOficial = titulos instanceof Map ? (titulos.get(datos.cliId) ?? titulos.get(cliId)) : null;
-    crearSesionImportada(tituloOficial ? { ...datos, titulo: tituloOficial } : datos, rutaArchivo, mtime);
+    // Mientras tanto la pudo haber abierto una terminal.
+    if (!datos || yaImportadas.has(datos.cliId) || [...sesiones.values()].some((sesion) => sesion.cliId === datos.cliId)) continue;
     yaImportadas.add(datos.cliId);
-    cliIds.push(datos.cliId);
-    importadas += 1;
+    const titulo = titulos?.get(datos.cliId) ?? titulos?.get(cliId);
+    crearSesionImportada(titulo ? { ...datos, titulo } : datos, rutaArchivo, mtime);
+    yield datos.cliId;
   }
-  if (importadas > 0) {
-    carpetas.length = Math.min(carpetas.length, 10);
-    guardarIndice();
+}
+
+// `limite` es cuántas sesiones nuevas se crean como mucho.
+function importarSesionesCli({ limite = 30, archivos = 120, saltar = null, titulos = null } = {}) {
+  const cliIds = [];
+  if (limite > 0) {
+    for (const cliId of sesionesPorImportar({ archivos, saltar, titulos })) if (cliIds.push(cliId) >= limite) break;
   }
-  return { importadas, encontradas, cliIds };
+  if (cliIds.length > 0) guardarImportadas();
+  return { importadas: cliIds.length, encontradas: cliIds.length, cliIds };
+}
+
+function guardarImportadas() {
+  carpetas.length = Math.min(carpetas.length, 10);
+  guardarIndice();
+}
+
+// Todas las que falten, con un respiro entre una y otra: leer un historial grande lleva un rato
+// y, si se leyeran seguidos, la ventana quedaría congelada en el primer arranque.
+async function importarTodasCli({ saltar = null, titulos = null } = {}) {
+  const cliIds = [];
+  for (const cliId of sesionesPorImportar({ archivos: 2000, saltar, titulos })) {
+    cliIds.push(cliId);
+    await new Promise((listo) => setTimeout(listo, 15));
+  }
+  if (cliIds.length > 0) guardarImportadas();
+  return cliIds;
 }
 
 // Aplica los títulos que la app oficial de Claude Desktop guarda para sus sesiones de Code.
@@ -1146,16 +1444,40 @@ function importarSesionCli(cliId, pistas = {}) {
   return sesion.id;
 }
 
-function cerrar() {
-  for (const { cortar } of enCurso.values()) cortar.abort();
+const pr = (valor) => entregas.atender(obtener(valor?.id), valor);
+const infoGit = (carpeta) => arboles.informacion(path.resolve(String(carpeta)));
+
+// Qué dice Claude Code sobre su sandbox en esta computadora.
+let sandboxCache = null;
+async function estadoSandbox() {
+  if (sandboxCache) return sandboxCache;
+  const cli = comandoCli();
+  if (cli.falta) return { disponible: false, motivos: ['No encontré Claude Code.'] };
+  const { salida } = await arboles.correr(cli.exe, [...cli.prefijo, 'sandbox', 'status'], { timeout: 20_000, env: cli.env });
+  try {
+    const estado = JSON.parse(salida.slice(salida.indexOf('{'), salida.lastIndexOf('}') + 1));
+    sandboxCache = { disponible: Boolean(estado.available), motivos: estado.reasons ?? [] };
+    return sandboxCache;
+  } catch { return { disponible: false, motivos: ['Esta versión de Claude Code no informa el estado del sandbox.'] }; }
+}
+
+async function cerrar() {
+  entregas.cerrar();
+  computadora.cerrar();
+  for (const { cortar } of laterales.values()) cortar?.abort();
+  const pendientes = [...enCurso.values()];
+  for (const { cortar } of pendientes) cortar.abort();
+  await Promise.race([Promise.all(pendientes.map(({ fin }) => fin)), new Promise((listo) => setTimeout(listo, 4000))]);
 }
 
 const trabajando = () => enCurso.size > 0 || [...vivas.values()].some(({ estado }) => estado === 'busy');
 
 module.exports = {
+  ajustar, verContexto, modelos, ESFUERZOS, TAMANIOS,
+  responder, lateral, pr, infoGit, estadoSandbox,
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
   iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, ejecutarComando, cambiosGit,
-  importarSesionesCli, importarSesionCli, comandoCli,
+  importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
   aplicarTitulosOficiales,
 };

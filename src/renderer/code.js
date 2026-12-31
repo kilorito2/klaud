@@ -1,5 +1,13 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
+import { readFiles, recibirArchivos, verAdjunto, verPendientes } from './adjuntos.js';
+import { conectarComandos } from './comandos.js';
+import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
+import { t } from './idioma.js';
 import { renderMarkdown } from './markdown.js';
+import { abrirDividida } from './dividida.js';
+import { abrirMenuModelo, nombreModelo } from './modelo.js';
+import { enPanel } from './panel.js';
+import { tarjetaPr } from './pr.js';
 import { openRemote } from './remote.js';
 import { attempt, data, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
@@ -18,9 +26,9 @@ const foldersList = $('#code-folders');
 
 const PERMISOS = [
   ['auto', 'Automático', 'Claude decide las acciones seguras y pide permiso para lo delicado'],
-  ['acceptEdits', 'Aceptar ediciones', 'Aplica cambios de archivos; los comandos que pidan permiso se deniegan'],
+  ['acceptEdits', 'Aceptar ediciones', 'Aplica cambios de archivos y pregunta antes de ejecutar comandos'],
   ['plan', 'Solo planificar', 'No modifica archivos: propone un plan'],
-  ['manual', 'Preguntar', 'Solo ejecuta lo que ya esté permitido en Claude Code'],
+  ['manual', 'Preguntar', 'Pregunta antes de cambiar archivos o ejecutar comandos'],
   ['dontAsk', 'No preguntar', 'Deniega automáticamente lo que necesite permiso'],
   ['bypassPermissions', 'Sin permisos', 'Ejecuta todo sin confirmar; úsalo solo en carpetas de confianza'],
 ];
@@ -36,6 +44,8 @@ let actualId = null;
 let enCurso = false;
 let enviando = false;
 let carpetaNueva = '';
+let ultracodeNueva = false; // para la próxima sesión
+let ramaBase = ''; // rama de partida del próximo worktree; vacía: la actual
 let panelTipo = null;
 let panelAbierto = false;
 const terminales = new Map(); // id de sesión → [{ comando, salida, codigo }]
@@ -44,7 +54,8 @@ const abiertosUi = { recientes: true, carpetas: true };
 const base = (ruta) => String(ruta ?? '').split(/[\\/]/).filter(Boolean).at(-1) || ruta || '';
 const permisos = () => data.codigo?.preferencias?.permisos ?? 'auto';
 const prefs = () => data.codigo?.preferencias ?? { modelo: '', esfuerzo: '', permisos: 'auto' };
-const modeloNombre = (id) => (id ? data.modelos.find((m) => m.id === id)?.nombre ?? id : 'Predeterminado');
+// En el modo Code también se abren páginas (biblioteca, plugins…): ahí no hay una sesión a la vista.
+const enCode = () => route().mode === 'code' && route().view === 'home';
 const esfuerzoNombre = (id) => (id ? data.esfuerzos.find((e) => e.id === id)?.nombre ?? id : '');
 
 /* ---------- Composer ---------- */
@@ -65,6 +76,7 @@ const box = h(
     h(
       'div',
       { class: 'composer' },
+      h('div', { class: 'chips', id: 'code-chips' }),
       h('textarea', {
         id: 'prompt-code', rows: 1, placeholder: 'Describe una tarea o haz una pregunta',
         'aria-label': 'Describe una tarea o haz una pregunta',
@@ -72,7 +84,7 @@ const box = h(
       h(
         'div',
         { class: 'composer-tools' },
-        h('button', { class: 'tool', id: 'code-folder-btn', type: 'button', title: 'Elegir carpeta de trabajo', 'aria-label': 'Elegir carpeta de trabajo' }, icon('carpeta')),
+        h('button', { class: 'tool', id: 'code-mas', type: 'button', title: 'Agregar archivos y más', 'aria-label': 'Agregar archivos y más', 'aria-haspopup': 'menu' }, icon('mas')),
         h('button', { class: 'tool', id: 'code-dictate', type: 'button', title: 'Dictar', 'aria-label': 'Dictar', onclick: () => { prompt.focus(); attempt('sistema:dictar'); } }, icon('microfono')),
         h('button', { class: 'tool send', id: 'code-send', type: 'button', title: 'Enviar', 'aria-label': 'Enviar', hidden: true }, icon('enviar')),
         h('button', { class: 'tool send', id: 'code-stop', type: 'button', title: 'Detener', 'aria-label': 'Detener', hidden: true }, icon('parar')),
@@ -85,9 +97,13 @@ const box = h(
     h('button', { class: 'option with-icon', id: 'code-folder-opt', type: 'button', title: 'Carpeta de trabajo' }, icon('carpeta'), h('span', { class: 'clip' }, 'Empezar desde cero'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
     h('button', { class: 'option with-icon', id: 'code-local-opt', type: 'button', title: 'Dónde se ejecuta' }, icon('local'), h('span', { class: 'clip' }, 'Local'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
     h('button', { class: 'option with-icon', id: 'code-perm-opt', type: 'button', title: 'Permisos de Claude Code' }, icon('ajustes'), h('span', { class: 'clip' }, 'Automático'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
+    h('button', { class: 'option with-icon', id: 'code-viva-opt', type: 'button', hidden: true }, icon('pantalla'), h('span', { class: 'clip' })),
     h('button', { class: 'option push', id: 'code-model-opt', type: 'button', title: 'Modelo y esfuerzo' }, h('span', { class: 'clip' }, 'Predeterminado'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
+    h('button', { class: 'uso-pildora', id: 'code-uso', type: 'button', 'aria-haspopup': 'dialog' }, h('span', { class: 'uso-riel' }, h('span', { class: 'uso-relleno' }))),
   ),
 );
+const fileInput = h('input', { type: 'file', multiple: true, hidden: true, id: 'code-file-input' });
+box.append(fileInput);
 homeSlot.append(box);
 
 const prompt = $('#prompt-code');
@@ -95,41 +111,89 @@ const sendBtn = $('#code-send');
 const stopBtn = $('#code-stop');
 
 const PEDIDO = prompt.placeholder;
+const PEDIDO_SESION = 'Escribe / para comandos';
+
+let adjuntos = []; // archivos del próximo mensaje
+let subiendo = 0;
+
+function pintarPendientes() {
+  $('#code-chips').replaceChildren(...verPendientes(adjuntos, subiendo > 0, (file) => {
+    adjuntos = adjuntos.filter((otro) => otro !== file);
+    pintarPendientes();
+  }));
+  updateComposer();
+}
+
+async function agregarArchivos(files) {
+  if (files.length === 0) return;
+  subiendo += 1;
+  pintarPendientes();
+  const nuevos = await readFiles(files);
+  subiendo -= 1;
+  adjuntos.push(...nuevos);
+  pintarPendientes();
+  prompt.focus();
+}
 const sugerencia = () => (enCurso || actual?.viva ? null : actual?.sugerencia ?? null);
 
 function carpetaElegida() {
   return carpetaNueva || '';
 }
 
+function estadoModelo() {
+  const p = prefs();
+  const viva = Boolean(actual?.viva);
+  return {
+    id: actual?.id ?? null, enTerminal: viva, propio: p.modelo,
+    modelo: viva ? actual.ficha?.modelo ?? '' : p.modelo || p.modeloEfectivo || '',
+    esfuerzo: viva ? actual.ficha?.esfuerzo ?? '' : p.esfuerzo || p.esfuerzoEfectivo || '',
+    ultracode: actual ? actual.ultracode === true : ultracodeNueva, flujos: viva || p.flujos !== false,
+  };
+}
+
 function updateComposer() {
   if (!prompt) return;
-  const hayTexto = prompt.value.trim() !== '';
-  prompt.placeholder = sugerencia() ? `${sugerencia()}  (Tab para usarlo)` : PEDIDO;
+  const hayMensaje = prompt.value.trim() !== '' || adjuntos.length > 0;
+  prompt.placeholder = sugerencia() ? `${sugerencia()}  (Tab para usarlo)` : actual ? PEDIDO_SESION : PEDIDO;
   const viva = actual?.viva ?? null;
   // En una terminal se puede escribir mientras trabaja: Claude lo lee al terminar.
-  stopBtn.hidden = !enCurso || Boolean(viva && hayTexto);
-  sendBtn.hidden = !hayTexto || (enCurso && !viva);
-  // Los permisos y el modelo de una terminal abierta son los que ya tiene.
-  for (const id of ['perm', 'model', 'local']) box.querySelector(`#code-${id}-opt`).hidden = Boolean(viva);
-  renderViva(viva);
-  sendBtn.disabled = enviando;
-  const carpeta = actual?.carpeta ?? carpetaElegida();
-  box.querySelector('#code-folder-opt').lastElementChild.previousElementSibling.textContent = carpeta ? base(carpeta) : 'Empezar desde cero';
+  stopBtn.hidden = !enCurso || Boolean(viva && hayMensaje);
+  // En una sesión la flecha está siempre, apagada hasta que haya algo para mandar.
+  sendBtn.hidden = !stopBtn.hidden || (!hayMensaje && !actual);
+  sendBtn.classList.toggle('apagado', !hayMensaje);
+  // La carpeta y los permisos de una terminal abierta son los que ya tiene.
+  for (const id of ['perm', 'folder', 'local']) box.querySelector(`#code-${id}-opt`).hidden = Boolean(viva);
+  const enVivo = box.querySelector('#code-viva-opt');
+  enVivo.hidden = !viva;
+  if (viva) {
+    enVivo.lastElementChild.textContent = viva.url ? 'Remote Control' : 'Terminal';
+    enVivo.title = `${t('En vivo en tu terminal. Lo que escribas acá llega a esa sesión.')}\n${actual.carpeta}`;
+  }
+  renderViva(viva?.estado === 'waiting' ? viva : (actual?.permiso ? { estado: 'waiting', permiso: actual.permiso } : null));
+  sendBtn.disabled = enviando || subiendo > 0 || !hayMensaje;
+  const carpeta = actual?.arbol?.raiz ?? actual?.carpeta ?? carpetaElegida();
+  const conArbol = actual ? actual.arbol : prefs().arbol;
+  box.querySelector('#code-local-opt span').textContent = conArbol ? `Worktree${actual ? `: ${actual.arbol.rama}` : ''}` : t('Local');
+  box.querySelector('#code-local-opt').title = actual?.arbol?.rama ?? t('Dónde se ejecuta');
+  box.querySelector('#code-folder-opt').lastElementChild.previousElementSibling.textContent = carpeta ? base(carpeta) : t('Empezar desde cero');
   box.querySelector('#code-folder-opt').title = carpeta || 'Elegir carpeta de trabajo';
   const modo = PERMISOS.find(([id]) => id === permisos()) ?? PERMISOS[0];
   box.querySelector('#code-perm-opt span').textContent = modo[1];
   const p = prefs();
-  const modeloVisible = p.modelo || p.modeloEfectivo || '';
-  const esfuerzoVisible = p.esfuerzo || p.esfuerzoEfectivo || '';
+  // En una terminal manda lo que usó en su última respuesta, no lo elegido en Rusty.
+  const { modelo: modeloVisible, esfuerzo: esfuerzoVisible } = estadoModelo();
   const modelo = box.querySelector('#code-model-opt');
+  modelo.style.visibility = viva && !modeloVisible ? 'hidden' : '';
+  pintarPastilla($('#code-uso'), actual?.ficha);
+  if (actual) medirSiHaceFalta({ ...actual, enCurso });
   modelo.replaceChildren(
-    h('span', { class: 'clip' }, modeloNombre(modeloVisible)),
+    h('span', { class: 'clip' }, nombreModelo(modeloVisible)),
     ...(esfuerzoVisible ? [h('span', { class: 'muted' }, esfuerzoNombre(esfuerzoVisible))] : []),
     h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' })),
   );
   // La oficial muestra siempre el título en el modo Code: «Nueva sesión» en la portada.
-  titleBtn.hidden = route().mode !== 'code';
-  titleBtn.firstElementChild.textContent = actual ? actual.titulo : 'Nueva sesión';
+  titleBtn.hidden = !enCode();
+  titleBtn.firstElementChild.textContent = actual ? actual.titulo : t('Nueva sesión');
 }
 
 const vivaEl = h('div', { class: 'code-viva', role: 'status', hidden: true });
@@ -141,6 +205,14 @@ const detalleEntrada = (entrada) => Object.entries(entrada ?? {})
   .map(([clave, valor]) => `${['command', 'file_path'].includes(clave) ? '' : `${clave}: `}${typeof valor === 'string' ? valor : JSON.stringify(valor)}`)
   .join('\n');
 
+const tituloPermiso = ({ clase, nombre, entrada }) => {
+  if (clase === 'sitio') return `Claude quiere usar ${entrada.sitio} en el navegador`;
+  if (clase === 'apps') return 'Claude quiere controlar estas aplicaciones de tu computadora';
+  if (nombre === 'ExitPlanMode') return 'Claude terminó el plan y quiere empezar';
+  if (nombre.startsWith('mcp__claude-in-chrome__')) return `Claude quiere usar Chrome: ${nombre.split('__').at(-1)}`;
+  return `Claude pide permiso para usar ${nombre}`;
+};
+
 function renderViva(viva) {
   if (vivaEl.nextElementSibling !== box) box.before(vivaEl);
   vivaEl.hidden = !viva;
@@ -150,21 +222,18 @@ function renderViva(viva) {
   if (!viva) return vivaEl.replaceChildren();
   const { permiso } = viva;
   const id = actualId;
-  const responder = (permitir) => async () => {
+  const responder = (permitir, recordar = false) => async () => {
     for (const boton of vivaEl.querySelectorAll('button')) boton.disabled = true;
-    await attempt('codigo:responder', { id, herramienta: permiso.id, permitir });
+    await attempt('codigo:responder', { id, herramienta: permiso.id, permitir, recordar });
   };
   vivaEl.classList.toggle('espera', viva.estado === 'waiting');
   vivaEl.replaceChildren(...(permiso ? [
-    h('div', {}, h('b', {}, `Claude pide permiso para usar ${permiso.nombre}`), h('code', {}, detalleEntrada(permiso.entrada))),
+    h('div', {}, h('b', {}, tituloPermiso(permiso)), h('code', {}, detalleEntrada(permiso.entrada)), permiso.cuantos > 1 && h('span', {}, `Hay ${permiso.cuantos} pedidos en espera`)),
     h('button', { class: 'btn-quiet', type: 'button', onclick: responder(false) }, 'Rechazar'),
+    permiso.recordable && h('button', { class: 'btn-quiet', type: 'button', onclick: responder(true, true) }, permiso.clase === 'sitio' ? 'Permitir siempre' : 'Permitir en esta sesión'),
     h('button', { class: 'btn-light', type: 'button', onclick: responder(true) }, 'Permitir'),
-  ] : viva.estado === 'waiting' ? [
-    h('div', {}, h('b', {}, 'La terminal espera una respuesta'), h('span', {}, 'Hay una pregunta o un menú con opciones: contestá en la terminal.')),
   ] : [
-    h('span', { class: 'viva-punto' }),
-    h('span', {}, 'En vivo en tu terminal. Lo que escribas acá llega a esa sesión.'),
-    viva.url && h('button', { class: 'btn-quiet', type: 'button', onclick: () => request('sistema:abrir', { que: 'url', url: viva.url }).catch((error) => toast(error.message)) }, 'Ver en claude.ai'),
+    h('div', {}, h('b', {}, 'La terminal espera una respuesta'), h('span', {}, 'Hay una pregunta o un menú con opciones: contestá en la terminal.')),
   ]).filter(Boolean));
 }
 
@@ -189,7 +258,8 @@ let vistaPintada = null;
 
 function bloqueHerramienta(bloque) {
   const nombre = String(bloque.nombre ?? 'herramienta');
-  const etiqueta = TOOL_LABELS[nombre.toLowerCase()] ?? `Usó ${nombre}`;
+  const propia = /^mcp__(rusty_navegador|rusty_computadora|claude-in-chrome)__/.exec(nombre)?.[1];
+  const etiqueta = propia ? { rusty_navegador: 'Usó el navegador', rusty_computadora: 'Usó la computadora', 'claude-in-chrome': 'Usó Chrome' }[propia] : TOOL_LABELS[nombre.toLowerCase()] ?? `Usó ${nombre}`;
   const detalle = bloque.resultado?.error ? 'Falló' : bloque.parcial || !bloque.resultado ? 'En curso…' : '';
   const entrada = bloque.entrada && Object.keys(bloque.entrada).length ? JSON.stringify(bloque.entrada, null, 2) : '';
   return h(
@@ -207,6 +277,8 @@ function bloqueHerramienta(bloque) {
   );
 }
 
+const lineaCompactado = () => h('p', { class: 'code-compactado' }, h('span', {}, 'Claude resumió la conversación para liberar contexto'));
+
 function renderAssistant(mensaje, index, esUltimo) {
   const cuerpo = h('div', { class: 'message-body' });
   const ultimoTexto = mensaje.bloques.findLast((bloque) => bloque.t === 'texto');
@@ -216,6 +288,7 @@ function renderAssistant(mensaje, index, esUltimo) {
     else if (bloque.t === 'pensando') {
       cuerpo.append(h('details', { class: 'step', open: ['pensamiento', 'detallada'].includes(vista()) }, h('summary', {}, icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')), renderMarkdown(bloque.texto)));
     } else if (bloque.t === 'herramienta') cuerpo.append(bloqueHerramienta(bloque));
+    else if (bloque.t === 'compactado') cuerpo.append(lineaCompactado());
   }
   const pie = h('div', { class: 'message-foot' });
   const vivo = esUltimo && enCurso;
@@ -243,7 +316,7 @@ function renderAssistant(mensaje, index, esUltimo) {
     }
     if (esUltimo && mensaje.fin === 'error' && actual) {
       const ultimoUsuario = [...actual.mensajes].reverse().find((m) => m.rol === 'user');
-      if (ultimoUsuario) partes.push(h('button', { class: 'btn-quiet', onclick: () => enviarTexto(ultimoUsuario.texto) }, 'Reintentar'));
+      if (ultimoUsuario) partes.push(h('button', { class: 'btn-quiet', onclick: () => enviarTexto(ultimoUsuario.texto, ultimoUsuario.adjuntos ?? []) }, 'Reintentar'));
     }
     if (partes.length) pie.append(h('div', { class: 'actions' }, partes));
   }
@@ -265,7 +338,12 @@ function renderMensajes() {
   actual.mensajes.forEach((mensaje, index) => {
     if (mensaje.rol === 'user') {
       const copiar = iconButton('copiar', 'Copiar', () => copyText(mensaje.texto, copiar));
-      nodos.push(h('article', { class: 'message user' }, h('div', { class: 'bubble' }, mensaje.texto), h('div', { class: 'actions' }, copiar)));
+      nodos.push(h('article', { class: 'message user' },
+        mensaje.adjuntos?.length > 0 && h('div', { class: 'attached' }, mensaje.adjuntos.map(verAdjunto)),
+        mensaje.texto && h('div', { class: 'bubble' }, mensaje.texto),
+        mensaje.texto && h('div', { class: 'actions' }, copiar)));
+    } else if (mensaje.rol === 'nota') {
+      nodos.push(mensaje.clase === 'compactado' ? lineaCompactado() : h('pre', { class: 'code-nota', 'data-propio': '' }, mensaje.texto));
     } else {
       nodos.push(renderAssistant(mensaje, index, index === actual.mensajes.length - 1));
     }
@@ -282,6 +360,7 @@ function showSesion(sesion, { scroll = false } = {}) {
   const sesionPrevia = actualId;
   actual = sesion;
   actualId = sesion.id;
+  document.body.dataset.sesion = sesion.id;
   enCurso = Boolean(sesion.enCurso);
   if (box.parentElement !== dockEl) dockEl.append(box);
   homeEl.hidden = true;
@@ -296,6 +375,7 @@ function showSesion(sesion, { scroll = false } = {}) {
 function showHome() {
   actual = null;
   actualId = null;
+  delete document.body.dataset.sesion;
   enCurso = false;
   if (box.parentElement !== homeSlot) homeSlot.append(box);
   scrollEl.hidden = true;
@@ -307,7 +387,7 @@ function showHome() {
 }
 
 async function abrirSesion(id) {
-  if (route().mode !== 'code') {
+  if (!enCode()) {
     pendingOpen = id;
     openMode('code');
     return;
@@ -335,7 +415,8 @@ function menuSesion(sesion) {
       },
     },
     { label: sesion.fijado ? 'Dejar de fijar' : 'Fijar', icon: 'fijar', action: () => attempt('codigo:cambiar', { id: sesion.id, fijado: !sesion.fijado }) },
-    { label: sesion.archivada ? 'Desarchivar' : 'Archivar', icon: 'archivo', action: () => attempt('codigo:cambiar', { id: sesion.id, archivada: !sesion.archivada }) },
+    { label: sesion.archivada ? 'Desarchivar' : 'Archivar', icon: 'archivo', action: async () => { const { aviso } = (await attempt('codigo:cambiar', { id: sesion.id, archivada: !sesion.archivada })) ?? {}; if (aviso) toast(aviso); } },
+    ...(enPanel ? [] : [{ label: 'Abrir en vista dividida', icon: 'duet', action: () => abrirDividida('code', sesion.id) }]),
     { label: 'Abrir en una ventana nueva', icon: 'nuevo', action: () => request('ventana:nueva', { modo: 'code', id: sesion.id }) },
     'hr',
     ...(sesion.id === actualId ? [{ heading: 'Vista de la transcripción' }, ...VISTAS.map(([id, label]) => ({
@@ -346,10 +427,15 @@ function menuSesion(sesion) {
       icon: 'papelera',
       danger: true,
       action: async () => {
-        const aceptado = await confirmDialog('Eliminar sesión', `Se va a quitar «${sesion.titulo}» de la app. Los archivos de la carpeta no se tocan.`, 'Eliminar');
+        const aceptado = await confirmDialog('Eliminar sesión', sesion.arbol && !sesion.arbol.quitado
+          ? `Se va a quitar «${sesion.titulo}» de la app. Su worktree también se quita, salvo que tenga cambios sin confirmar.`
+          : `Se va a quitar «${sesion.titulo}» de la app. Los archivos de la carpeta no se tocan.`, 'Eliminar');
         if (!aceptado) return;
         const hecho = await attempt('codigo:eliminar', sesion.id);
-        if (hecho !== undefined && actualId === sesion.id) showHome();
+        if (hecho === undefined) return;
+        olvidarNavegador(sesion.id);
+        if (hecho?.aviso) toast(hecho.aviso);
+        if (actualId === sesion.id) showHome();
       },
     },
   ];
@@ -366,7 +452,7 @@ function renderSesiones() {
     ...(sesiones.length === 0
       ? [h('li', { class: 'list-empty' }, 'Todavía no hay sesiones')]
       : sesiones.map((sesion) => {
-          const actualEsta = route().mode === 'code' && sesion.id === actualId;
+          const actualEsta = enCode() && sesion.id === actualId;
           const mas = iconButton('puntos', `Opciones de ${sesion.titulo}`, () => openMenu(mas, menuSesion(sesion)), 'row-more');
           const remota = sesion.cliId ? (data.remoto?.sesiones ?? []).find((r) => r.sessionId === sesion.cliId) : null;
           return h(
@@ -374,9 +460,9 @@ function renderSesiones() {
             { class: 'chat-row', oncontextmenu: (event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menuSesion(sesion)); } },
             h(
               'button',
-              { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${sesion.carpeta}`, onclick: () => abrirSesion(sesion.id) },
-              h('span', { class: 'clip' }, sesion.titulo),
-              sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
+              { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${sesion.carpeta}`, onclick: (event) => (event.altKey ? abrirDividida('code', sesion.id) : abrirSesion(sesion.id)) },
+              h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo),
+              sesion.esperando ? h('span', { class: 'viva-punto espera', title: 'Espera tu permiso' }) : sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
               sesion.viva ? h('span', { class: 'remote-mark', title: 'En vivo en una terminal' }, icon('remoto', 'tiny')) : remota && h('span', { class: 'remote-mark', title: `Control remoto activo${remota.estado === 'busy' ? ' · trabajando' : ''}` }, icon('remoto', 'tiny')),
             ),
             mas,
@@ -400,7 +486,7 @@ function renderSesiones() {
               'button',
               { class: 'side-item', title: carpeta, onclick: () => nuevaSesionEn(carpeta) },
               icon('carpeta', 'tiny'),
-              h('span', { class: 'clip' }, base(carpeta)),
+              h('span', { class: 'clip', 'data-propio': '' }, base(carpeta)),
             ),
           ),
         )),
@@ -421,20 +507,38 @@ function nuevaSesionEn(carpeta) {
 
 /* ---------- Enviar ---------- */
 
-async function enviarTexto(texto) {
+async function enviarTexto(texto, archivos = adjuntos) {
   texto = String(texto ?? '').trim();
-  if (!texto || enviando) return;
-  const payload = actual ? { id: actual.id, texto } : { texto, carpeta: carpetaElegida() };
+  if ((!texto && archivos.length === 0) || enviando || subiendo > 0) return;
+  const aparte = /^\/btw\s+([\s\S]+)/i.exec(texto)?.[1];
+  if (aparte && actual) {
+    prompt.value = '';
+    updateComposer();
+    abrirLateral();
+    await attempt('codigo:lateral', { id: actual.id, accion: 'enviar', texto: aparte });
+    return;
+  }
+  const payload = { texto, ...(archivos.length > 0 && { adjuntos: archivos }), ...(actual ? { id: actual.id } : { carpeta: carpetaElegida(), ultracode: ultracodeNueva }) };
   if (!actual && !payload.carpeta) {
     toast('Elige una carpeta de trabajo para la sesión.');
     return pickFolder();
   }
   enviando = true;
   updateComposer();
+  if (!actual && prefs().arbol) {
+    const git = await attempt('codigo:git', payload.carpeta);
+    if (git?.repo) payload.arbol = { base: ramaBase };
+    else toast(`${t(git?.motivo ?? 'Esta carpeta no es un repositorio de Git.')} ${t('La sesión trabaja directamente en ella.')}`);
+  }
   const resultado = await attempt('codigo:enviar', payload);
   enviando = false;
   if (resultado?.sesion) {
-    prompt.value = '';
+    ramaBase = '';
+    ultracodeNueva = false;
+    // `/compact` no sale del cuadro: lo que se estaba escribiendo queda.
+    if (prompt.value.trim() === texto) prompt.value = '';
+    adjuntos = adjuntos.filter((file) => !archivos.includes(file));
+    pintarPendientes();
     showSesion(resultado.sesion, { scroll: true });
     if (resultado.enCola) toast('Quedó en cola: Claude lo lee cuando termine lo que está haciendo.');
     await refresh();
@@ -454,7 +558,7 @@ async function pickFolder() {
 }
 
 function menuCarpetas() {
-  const actualCarpeta = actual?.carpeta ?? '';
+  const actualCarpeta = actual?.arbol?.raiz ?? actual?.carpeta ?? '';
   const recientes = (data.codigo?.carpetas ?? []).map((carpeta) => ({
     label: base(carpeta),
     detail: carpeta,
@@ -481,25 +585,6 @@ function menuPermisos() {
   }));
 }
 
-function menuModelo() {
-  const p = prefs();
-  return [
-    { heading: 'Modelo' },
-    { label: 'Predeterminado de Claude Code', checked: !p.modelo, action: () => attempt('codigo:preferencias', { modelo: '' }) },
-    ...data.modelos.map(({ id, nombre, detalle }) => ({
-      label: nombre, detail: detalle, checked: p.modelo === id,
-      action: () => attempt('codigo:preferencias', { modelo: id }),
-    })),
-    'hr',
-    { heading: 'Esfuerzo' },
-    { label: 'Predeterminado', checked: !p.esfuerzo, action: () => attempt('codigo:preferencias', { esfuerzo: '' }) },
-    ...data.esfuerzos.map(({ id, nombre }) => ({
-      label: nombre, checked: p.esfuerzo === id,
-      action: () => attempt('codigo:preferencias', { esfuerzo: id }),
-    })),
-  ];
-}
-
 /* ---------- Panel lateral ---------- */
 
 function dibujarPanel(forzar = false) {
@@ -515,7 +600,8 @@ function dibujarPanel(forzar = false) {
     ['archivos', 'archivo', 'Archivos'],
     ['cambios', 'cambios', 'Cambios'],
     ['terminal', 'terminal', 'Terminal'],
-    ['navegador', 'web', 'Navegador'],
+    ...(enPanel ? [] : [['navegador', 'web', 'Navegador']]),
+    ['lateral', 'comentarios', 'Chat lateral'],
   ];
   const cuerpo = h('div', { class: 'code-panel-body' });
   panelEl.replaceChildren(
@@ -538,6 +624,8 @@ function dibujarPanel(forzar = false) {
   if (panelTipo === 'cambios') pintarCambios(cuerpo);
   if (panelTipo === 'terminal') pintarTerminal(cuerpo);
   if (panelTipo === 'navegador') pintarNavegador(cuerpo);
+  else ubicarNavegadores(null);
+  if (panelTipo === 'lateral') pintarLateral(cuerpo);
 }
 
 function cerrarPanel() {
@@ -545,6 +633,7 @@ function cerrarPanel() {
   panelTipo = null;
   panelEl.hidden = true;
   panelEl.replaceChildren();
+  ubicarNavegadores(null);
   document.body.classList.remove('con-panel-code');
 }
 
@@ -564,8 +653,8 @@ function arbol(nodos, nivel = 0) {
     { class: 'file-tree' },
     nodos.map((nodo) =>
       nodo.tipo === 'carpeta'
-        ? h('li', {}, h('details', { open: nivel < 1 }, h('summary', {}, icon('carpeta'), h('span', { class: 'clip' }, nodo.nombre)), arbol(nodo.hijos ?? [], nivel + 1)))
-        : h('li', {}, h('button', { class: 'file-row', onclick: () => mostrarArchivo(nodo.ruta) }, icon('archivo'), h('span', { class: 'clip' }, nodo.nombre))),
+        ? h('li', {}, h('details', { open: nivel < 1 }, h('summary', {}, icon('carpeta'), h('span', { class: 'clip', 'data-propio': '' }, nodo.nombre)), arbol(nodo.hijos ?? [], nivel + 1)))
+        : h('li', {}, h('button', { class: 'file-row', onclick: () => mostrarArchivo(nodo.ruta) }, icon('archivo'), h('span', { class: 'clip', 'data-propio': '' }, nodo.nombre))),
     ),
   );
 }
@@ -609,8 +698,10 @@ async function pintarCambios(cuerpo) {
     cuerpo.replaceChildren(barra, h('p', { class: 'empty' }, resultado?.error || 'Esta carpeta no es un repositorio de Git.'));
     return;
   }
+  const pendientes = resultado.estado.split('\n').some((linea) => linea && !linea.startsWith('##'));
   cuerpo.replaceChildren(
     barra,
+    tarjetaPr(actual, { pendientes, pintar: async () => { const nueva = await attempt('codigo:abrir', actualId); if (nueva) actual = nueva; if (panelTipo === 'cambios' && panelAbierto) pintarCambios(cuerpo); } }),
     h('pre', { class: 'terminal-out' }, resultado.estado || '(sin cambios)'),
     resultado.diff && h('pre', { class: 'terminal-out diff' }, resultado.diff),
   );
@@ -661,7 +752,13 @@ function pintarTerminal(cuerpo) {
 }
 
 // Navegador integrado: una vista aislada, sin acceso a Rusty. main.js decide qué cookies conserva.
-let paginaNavegador = '';
+// Cada sesión tiene la suya, y sigue viva fuera de la pantalla: Claude puede usarla aunque se esté
+// viendo otra cosa. Moverla en la página la recargaría, así que se ubica encima del panel.
+const navegadores = new Map(); // id de sesión → { marco, url, error }
+const MAX_NAVEGADORES = 6;
+const navegadoresEl = $('#code-navegadores');
+let alMoverNavegador = () => {};
+const midePanel = new ResizeObserver(() => alMoverNavegador());
 
 const completarUrl = (texto) => {
   const url = String(texto ?? '').trim();
@@ -669,27 +766,67 @@ const completarUrl = (texto) => {
 };
 const esWeb = (url) => /^https?:\/\//i.test(url);
 
+function ubicarNavegadores(id, zona) {
+  midePanel.disconnect();
+  alMoverNavegador = () => {};
+  navegadoresEl.classList.toggle('visible', Boolean(zona));
+  navegadoresEl.removeAttribute('style');
+  for (const [duenio, { marco }] of navegadores) marco.classList.toggle('actual', duenio === id);
+  if (!zona) return;
+  alMoverNavegador = () => {
+    const caja = zona.getBoundingClientRect();
+    const base_ = navegadoresEl.offsetParent.getBoundingClientRect();
+    Object.assign(navegadoresEl.style, { left: `${caja.left - base_.left}px`, top: `${caja.top - base_.top}px`, width: `${caja.width}px`, height: `${caja.height}px` });
+  };
+  midePanel.observe(zona);
+  midePanel.observe(navegadoresEl.offsetParent);
+  alMoverNavegador();
+}
+
+function olvidarNavegador(id) {
+  navegadores.get(id)?.marco.remove();
+  navegadores.delete(id);
+}
+
+function abrirPagina(id, url) {
+  const abierto = navegadores.get(id);
+  if (abierto) { abierto.url = url; abierto.marco.loadURL(url).catch(() => {}); return; }
+  if (navegadores.size >= MAX_NAVEGADORES) olvidarNavegador([...navegadores.keys()].find((otro) => otro !== actualId));
+  const marco = h('webview', { src: url, partition: `navegador-${id}` });
+  const estado = { marco, url, error: '' };
+  const avisar = () => { if (panelTipo === 'navegador' && actualId === id) pintarEstadoNavegador?.(); };
+  const seguir = ({ url: nueva }) => { if (esWeb(nueva)) { estado.url = nueva; avisar(); } };
+  marco.addEventListener('did-navigate', seguir);
+  marco.addEventListener('did-navigate-in-page', (evento) => { if (evento.isMainFrame) seguir(evento); });
+  marco.addEventListener('did-start-loading', () => { estado.error = ''; avisar(); });
+  marco.addEventListener('did-fail-load', ({ isMainFrame, errorCode, errorDescription }) => {
+    if (isMainFrame && errorCode !== -3) { estado.error = `No se pudo abrir la página (${errorDescription}).`; avisar(); }
+  });
+  navegadores.set(id, estado);
+  navegadoresEl.append(marco);
+}
+
+let pintarEstadoNavegador = null;
+
 function pintarNavegador(cuerpo) {
-  const campo = h('input', { class: 'field', type: 'text', value: paginaNavegador, placeholder: 'http://localhost:3000', spellcheck: false, 'aria-label': 'Dirección' });
+  const { id } = actual;
+  const abierto = () => navegadores.get(id);
+  const campo = h('input', { class: 'field', type: 'text', value: abierto()?.url ?? '', placeholder: 'http://localhost:3000', spellcheck: false, 'aria-label': 'Dirección' });
   const zona = h('div', { class: 'code-browser' }, h('p', { class: 'empty' }, 'Escribí una dirección para verla acá.'));
-  let marco = null;
+  const fallo = h('div', { class: 'browser-note', role: 'status' });
+  pintarEstadoNavegador = () => {
+    if (document.activeElement !== campo) campo.value = abierto()?.url ?? '';
+    fallo.replaceChildren(abierto()?.error ?? '');
+    ubicarNavegadores(id, abierto() ? zona : null);
+  };
   const abrir = () => {
     const url = completarUrl(campo.value);
     if (!url) return;
     if (!esWeb(url)) { toast('Solo se pueden abrir direcciones http o https.'); return; }
-    paginaNavegador = url;
-    if (marco) { marco.loadURL(url).catch(() => {}); return; }
-    marco = h('webview', { src: url, partition: `navegador-${actual.id}` });
-    const seguir = ({ url: nueva }) => { if (esWeb(nueva)) { paginaNavegador = nueva; campo.value = nueva; } };
-    marco.addEventListener('did-navigate', seguir);
-    marco.addEventListener('did-navigate-in-page', (evento) => { if (evento.isMainFrame) seguir(evento); });
-    marco.addEventListener('did-start-loading', () => fallo.replaceChildren());
-    marco.addEventListener('did-fail-load', ({ isMainFrame, errorCode, errorDescription }) => {
-      if (isMainFrame && errorCode !== -3) fallo.replaceChildren(`No se pudo abrir la página (${errorDescription}).`);
-    });
-    zona.replaceChildren(marco);
+    abrirPagina(id, url);
+    campo.blur();
+    pintarEstadoNavegador();
   };
-  const fallo = h('div', { class: 'browser-note', role: 'status' });
   campo.addEventListener('keydown', (event) => { if (event.key === 'Enter') abrir(); });
   const abrirFuera = () => {
     const url = completarUrl(campo.value);
@@ -698,25 +835,81 @@ function pintarNavegador(cuerpo) {
   };
   cuerpo.replaceChildren(
     h('div', { class: 'panel-toolbar browser-bar' },
-      iconButton('flecha-izq', 'Atrás', () => { if (marco?.canGoBack()) marco.goBack(); }), campo,
-      iconButton('refrescar', 'Ir', () => { if (marco && completarUrl(campo.value) === paginaNavegador) marco.reload(); else abrir(); }),
+      iconButton('flecha-izq', 'Atrás', () => { if (abierto()?.marco.canGoBack()) abierto().marco.goBack(); }), campo,
+      iconButton('refrescar', 'Ir', () => { if (abierto() && completarUrl(campo.value) === abierto().url) abierto().marco.reload(); else abrir(); }),
       iconButton('web', 'Abrir en el navegador', abrirFuera)),
     fallo, zona,
   );
-  if (campo.value) abrir();
-  else campo.focus();
+  pintarEstadoNavegador();
+  if (!abierto()) campo.focus();
 }
 
 function verEnNavegador(url) {
-  paginaNavegador = url;
+  abrirPagina(actualId, url);
   panelTipo = 'navegador';
   dibujarPanel(true);
 }
 
+// Claude abre una página: si se está viendo su sesión, se muestra; si no, trabaja sin interrumpir.
+window.rusty.alNavegar((id, url) => {
+  if (!esWeb(url)) return;
+  if (enCode() && actualId === id && !document.querySelector('dialog[open]')) verEnNavegador(url);
+  else abrirPagina(id, url);
+});
+
+/* ---------- Chat lateral ---------- */
+
+let lateral = { mensajes: [], enCurso: false };
+let pintarHilo = null;
+
+function abrirLateral() {
+  panelTipo = 'lateral';
+  dibujarPanel(true);
+}
+
+async function pintarLateral(cuerpo) {
+  const { id } = actual;
+  const hilo = h('div', { class: 'lateral-hilo' });
+  const campo = h('textarea', { class: 'field', rows: 2, placeholder: 'Preguntá algo sobre esta sesión', 'aria-label': 'Preguntá algo sobre esta sesión' });
+  const parar = iconButton('parar', 'Detener', () => attempt('codigo:lateral', { id, accion: 'detener' }));
+  pintarHilo = () => {
+    const abajo = hilo.scrollHeight - hilo.scrollTop - hilo.clientHeight < 80;
+    parar.hidden = !lateral.enCurso;
+    hilo.replaceChildren(...(lateral.mensajes.length === 0
+      ? [h('p', { class: 'empty' }, 'Claude lee la conversación para contestarte, pero nada de lo que hables acá se agrega a ella ni cambia archivos.')]
+      : lateral.mensajes.map((m, i) => (m.rol === 'user' ? h('div', { class: 'message user' }, h('div', { class: 'bubble' }, m.texto))
+        : h('div', { class: 'message assistant' }, m.texto && renderMarkdown(m.texto), m.error && h('p', { class: 'form-error' }, m.error),
+          lateral.enCurso && i === lateral.mensajes.length - 1 && !m.texto && h('p', { class: 'working' }, icon('logo'), 'Pensando…'))))));
+    if (abajo) hilo.scrollTop = hilo.scrollHeight;
+  };
+  campo.addEventListener('keydown', async (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    const texto = campo.value.trim();
+    if (!texto || lateral.enCurso) return;
+    if (await attempt('codigo:lateral', { id, accion: 'enviar', texto })) campo.value = '';
+  });
+  cuerpo.replaceChildren(
+    h('div', { class: 'panel-toolbar' }, h('span', { class: 'clip' }, 'No se guarda ni se suma a la sesión'), parar,
+      iconButton('papelera', 'Vaciar el chat lateral', async () => { lateral = (await attempt('codigo:lateral', { id, accion: 'limpiar' })) && { mensajes: [], enCurso: false }; pintarHilo(); })),
+    hilo, h('div', { class: 'lateral-pie' }, campo),
+  );
+  lateral = (await attempt('codigo:lateral', { id })) ?? { mensajes: [], enCurso: false };
+  if (actualId !== id || panelTipo !== 'lateral') return;
+  pintarHilo();
+  campo.focus();
+}
+
+window.rusty.alAvanceLateral((id, estado) => {
+  if (id !== actualId || !panelAbierto || panelTipo !== 'lateral') return;
+  lateral = estado;
+  pintarHilo?.();
+});
+
 // Los enlaces de las respuestas se abren en el panel. Con Ctrl van al navegador del sistema.
 messagesEl.addEventListener('click', (event) => {
   const enlace = event.target.closest('a[href]');
-  if (!enlace || !esWeb(enlace.href) || event.ctrlKey || prefs().enlacesDentro === false) return;
+  if (!enlace || !esWeb(enlace.href) || event.ctrlKey || enPanel || prefs().enlacesDentro === false) return;
   event.preventDefault();
   verEnNavegador(enlace.href);
 });
@@ -740,6 +933,10 @@ async function mostrarEscrito(sesion) {
 
 /* ---------- Eventos ---------- */
 
+conectarComandos(prompt, {
+  carpeta: () => actual?.carpeta ?? carpetaElegida(),
+  propios: () => (actual ? [{ nombre: 'btw', argumentos: '<pregunta>', descripcion: 'Pregunta aparte, sin sumarla a la sesión', deRusty: true }] : []),
+});
 prompt.addEventListener('input', updateComposer);
 prompt.addEventListener('keydown', (event) => {
   if (event.key === 'Tab' && !event.shiftKey && !prompt.value && sugerencia()) {
@@ -755,15 +952,55 @@ prompt.addEventListener('keydown', (event) => {
 sendBtn.addEventListener('click', () => enviarTexto(prompt.value));
 stopBtn.addEventListener('click', () => actual && attempt('codigo:detener', actual.id));
 
-box.querySelector('#code-folder-btn').addEventListener('click', pickFolder);
+recibirArchivos(prompt, enCode, agregarArchivos);
+fileInput.addEventListener('change', () => {
+  const files = [...fileInput.files];
+  fileInput.value = '';
+  agregarArchivos(files);
+});
+box.querySelector('#code-mas').addEventListener('click', (event) => openMenu(event.currentTarget, [
+  { label: 'Agregar archivos o fotos', icon: 'archivo', action: () => fileInput.click() },
+  { label: 'Skills y comandos', icon: 'codigo', action: () => {
+    prompt.focus();
+    if (!prompt.value) prompt.value = '/';
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+  } },
+  { label: 'Carpeta de trabajo', icon: 'carpeta', submenu: menuCarpetas() },
+]));
+box.querySelector('#code-viva-opt').addEventListener('click', (event) => {
+  const url = actual?.viva?.url;
+  openMenu(event.currentTarget, [
+    { heading: 'En vivo en tu terminal' },
+    { nota: 'Lo que escribas acá llega a esa sesión.' },
+    ...(url ? [{ label: 'Ver en claude.ai', icon: 'web', action: () => request('sistema:abrir', { que: 'url', url }).catch((error) => toast(error.message)) }] : []),
+    { label: 'Control remoto…', icon: 'remoto', action: () => openRemote({ carpeta: actual?.carpeta }) },
+  ]);
+});
+box.querySelector('#code-uso').addEventListener('click', (event) => alternarContexto(event.currentTarget, {
+  sesion: () => actual ?? {}, compactar: () => prefs().compactar ?? 0, alCompactar: () => enviarTexto('/compact', []),
+}));
 box.querySelector('#code-folder-opt').addEventListener('click', (event) => openMenu(event.currentTarget, menuCarpetas()));
-box.querySelector('#code-local-opt').addEventListener('click', (event) => openMenu(event.currentTarget, [
+box.querySelector('#code-local-opt').addEventListener('click', async (event) => {
+  const boton = event.currentTarget;
+  const carpeta = carpetaElegida();
+  const git = !actual && carpeta ? await attempt('codigo:git', carpeta) : null;
+  openMenu(boton, menuLocal(git));
+});
+const menuLocal = (git) => [
   { heading: 'Dónde se ejecuta' },
   { label: 'Local', detail: 'En este equipo', checked: true, action: () => {} },
   ...(data.variante === 'distribuible' ? [] : [{ label: 'Nube', detail: 'Se abre en claude.ai/code, en tu navegador', action: () => attempt('sistema:abrir', { que: 'url', url: 'https://claude.ai/code' }) }]),
-]));
+  'hr',
+  ...(actual ? [{ label: actual.arbol ? `Worktree: ${actual.arbol.rama}` : 'Sin worktree', detail: actual.arbol ? actual.carpeta : 'Se elige al empezar una sesión nueva', checked: Boolean(actual.arbol), action: () => {} }] : [
+    { label: 'Worktree', detail: git && !git.repo ? git.motivo : 'Trabaja en una copia aparte del repositorio, con su propia rama', checked: Boolean(prefs().arbol), action: () => attempt('codigo:preferencias', { arbol: !prefs().arbol }) },
+    ...(prefs().arbol && git?.repo ? [{ label: 'Rama de partida', detail: ramaBase || git.rama || 'HEAD', icon: 'cambios', submenu: [
+      { label: 'La rama actual', detail: git.rama, checked: !ramaBase, action: () => { ramaBase = ''; } },
+      ...git.ramas.slice(0, 15).map((rama) => ({ label: rama, checked: ramaBase === rama, action: () => { ramaBase = rama; } })),
+    ] }] : []),
+  ]),
+];
 box.querySelector('#code-perm-opt').addEventListener('click', (event) => openMenu(event.currentTarget, menuPermisos()));
-box.querySelector('#code-model-opt').addEventListener('click', (event) => openMenu(event.currentTarget, menuModelo()));
+box.querySelector('#code-model-opt').addEventListener('click', (event) => abrirMenuModelo(event.currentTarget, estadoModelo, (valor) => { ultracodeNueva = valor; }));
 
 $('#btn-code-new').addEventListener('click', () => nuevaSesionEn());
 $('#btn-remote').addEventListener('click', () => openRemote({ carpeta: actual?.carpeta ?? carpetaElegida() }));
@@ -777,7 +1014,7 @@ titleBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('code-new', () => {
-  if (route().mode !== 'code') {
+  if (!enCode()) {
     pendingNew = true;
     pendingOpen = null;
     openMode('code');
@@ -789,9 +1026,13 @@ window.addEventListener('code-new', () => {
 window.addEventListener('code-viva', async ({ detail: id }) => {
   await refresh();
   document.querySelector('.remote-dialog[open]')?.close();
-  const ocupado = prompt.value.trim() || $('#prompt-chat').value.trim() || document.querySelector('dialog[open]');
+  const ocupado = prompt.value.trim() || adjuntos.length > 0 || $('#prompt-chat').value.trim() || document.querySelector('dialog[open]');
   if (ocupado) toast('Se abrió Claude Code en una terminal. Está en vivo en Código, en Recientes.');
   else abrirSesion(id);
+});
+window.addEventListener('code-menu', ({ detail: { id, boton } }) => {
+  const sesion = data.codigo.sesiones.find((otra) => otra.id === id);
+  if (sesion) openMenu(boton, menuSesion(sesion));
 });
 window.addEventListener('code-open', (event) => { if (event.detail) abrirSesion(event.detail); });
 
@@ -805,7 +1046,8 @@ window.addEventListener('code-orden', async ({ detail }) => {
   if (orden === 'panel-archivos') alternarPanel('archivos');
   if (orden === 'panel-cambios') alternarPanel('cambios');
   if (orden === 'panel-terminal') alternarPanel('terminal');
-  if (orden === 'panel-navegador') alternarPanel('navegador');
+  if (orden === 'panel-navegador' && !enPanel) alternarPanel('navegador');
+  if (orden === 'chat-lateral') alternarPanel('lateral');
   if (orden === 'abrir-carpeta') pickFolder();
   if (orden === 'abrir-archivo') alternarPanel('archivos');
   if (orden === 'control-remoto') openRemote({ carpeta: actual?.carpeta ?? carpetaElegida() });
@@ -823,8 +1065,9 @@ window.addEventListener('code-orden', async ({ detail }) => {
   }
 });
 
+let prPintado = null;
 window.rusty.alAvanceCodigo((id, sesion, live) => {
-  if (route().mode !== 'code') return;
+  if (!enCode()) return;
   if (actualId === id) {
     const cerca = nearBottom();
     const termino = enCurso && !live && !sesion.viva;
@@ -832,6 +1075,8 @@ window.rusty.alAvanceCodigo((id, sesion, live) => {
     enCurso = live;
     renderMensajes();
     if (termino) mostrarEscrito(sesion);
+    if (panelAbierto && panelTipo === 'cambios' && (termino || JSON.stringify(sesion.pr) !== prPintado)) dibujarPanel();
+    prPintado = JSON.stringify(sesion.pr);
     updateComposer();
     if (cerca) requestAnimationFrame(toBottom);
   }
@@ -844,8 +1089,8 @@ window.rusty.alAvanceRemoto((estado) => {
   if (actual) updateComposer();
 });
 
-onRoute(({ mode }) => {
-  if (mode === 'code') {
+onRoute(() => {
+  if (enCode()) {
     if (pendingNew) {
       pendingNew = false;
       pendingOpen = null;
@@ -860,6 +1105,7 @@ onRoute(({ mode }) => {
     updateComposer();
   } else {
     titleBtn.hidden = true;
+    renderSesiones();
   }
 });
 

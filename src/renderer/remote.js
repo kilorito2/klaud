@@ -1,4 +1,5 @@
 // Control remoto de Claude Code: sesiones activas, servidor y confianza de carpeta.
+import { t } from './idioma.js';
 import { attempt, data, openMode, refresh, request } from './store.js';
 import { copyText, createDialog, h, icon, iconButton, showDialog, toast } from './ui.js';
 
@@ -177,10 +178,10 @@ export async function openRemote({ carpeta = '' } = {}) {
         'article',
         { class: 'remote-session' },
         h('div', { class: 'remote-server-head' },
-          h('b', { class: 'clip' }, s.nombre || 'Sesión de Claude Code'),
+          h('b', { class: 'clip', 'data-propio': '' }, s.nombre || t('Sesión de Claude Code')),
           h('span', { class: `estado-chip ${s.estado ?? 'connected'}` }, etiqueta(s.estado)),
         ),
-        s.carpeta && h('small', { class: 'clip', title: s.carpeta }, s.carpeta),
+        s.carpeta && h('small', { class: 'clip', title: s.carpeta, 'data-propio': '' }, s.carpeta),
         acciones.filter(Boolean).length > 0 && h('div', { class: 'remote-actions' }, ...acciones.filter(Boolean)),
       );
     }));
@@ -204,10 +205,10 @@ export async function openRemote({ carpeta = '' } = {}) {
       'article',
       { class: 'remote-server' },
       h('div', { class: 'remote-server-head' },
-        h('b', { class: 'clip', title: s.carpeta }, s.nombre || base(s.carpeta)),
+        h('b', { class: 'clip', title: s.carpeta, 'data-propio': '' }, s.nombre || base(s.carpeta)),
         h('span', { class: `estado-chip ${s.estado}` }, etiqueta(s.estado)),
       ),
-      h('small', { class: 'clip', title: s.carpeta }, s.carpeta),
+      h('small', { class: 'clip', title: s.carpeta, 'data-propio': '' }, s.carpeta),
       s.error && h('p', { class: 'form-error', role: 'alert' }, s.error),
       (s.enlaceSesion || s.enlaceAmbiente) && h('div', { class: 'remote-actions' },
         h('button', {

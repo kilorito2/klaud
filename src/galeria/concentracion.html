@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { height: 100vh; display: grid; place-content: center; justify-items: center; gap: 22px; background: #16232e; color: #eaf3f5; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; transition: background .6s }
+  body.pausa { background: #1d3a34 }
+  nav { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: #ffffff14 }
+  button { padding: 8px 18px; border: 0; border-radius: 99px; background: none; color: inherit; font: inherit; cursor: pointer } nav button[aria-pressed=true] { background: #eaf3f5; color: #16232e }
+  .reloj { position: relative; width: min(62vh, 78vw, 320px); aspect-ratio: 1; display: grid; place-content: center; text-align: center } svg { position: absolute; inset: 0; transform: rotate(-90deg) }
+  circle { fill: none; stroke: #ffffff1c; stroke-width: 5 } #arco { stroke: #7fd6c9; stroke-linecap: round; transition: stroke-dashoffset .5s linear }
+  time { font: 300 64px/1 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums } .empezar { padding: 12px 34px; background: #7fd6c9; color: #10262a; font-weight: 600 }
+</style>
+<nav></nav><div class="reloj"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" /><circle id="arco" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="100" /></svg><time></time><span></span></div><button class="empezar"></button>
+<script>
+const T = (es, en) => (document.documentElement.lang === 'en' ? en : es), $ = (s) => document.querySelector(s);
+const MODOS = [[T('Concentración', 'Focus'), 25], [T('Pausa corta', 'Short break'), 5], [T('Pausa larga', 'Long break'), 15]];
+let modo = 0, queda = 1500, fin = null, vueltas = 0, audio;
+$('nav').append(...MODOS.map(([n], i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => elegir(i); return b; }));
+function elegir(i) { modo = i; queda = MODOS[i][1] * 60; fin = null; document.body.classList.toggle('pausa', i > 0); pintar(); }
+function pintar() {
+  if (fin) queda = Math.max(0, Math.round((fin - Date.now()) / 1000));
+  $('time').textContent = `${String(queda / 60 | 0).padStart(2, '0')}:${String(queda % 60).padStart(2, '0')}`; $('#arco').style.strokeDashoffset = 100 - queda / (MODOS[modo][1] * 60) * 100;
+  $('.reloj span').textContent = T(`Vueltas de hoy: ${vueltas}`, `Rounds today: ${vueltas}`); $('.empezar').textContent = fin ? T('Pausar', 'Pause') : T('Empezar', 'Start');
+  [...$('nav').children].forEach((b, i) => { b.ariaPressed = i === modo; });
+  if (fin && queda === 0) { if (modo === 0) vueltas += 1; [0, .25, .5].forEach((d) => { const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + d; o.frequency.value = 660 + d * 440; v.gain.setValueAtTime(.2, t); v.gain.exponentialRampToValueAtTime(.001, t + .5); o.connect(v).connect(audio.destination); o.start(t); o.stop(t + .5); }); elegir(modo ? 0 : vueltas % 4 ? 1 : 2); }
+}
+$('.empezar').onclick = () => { audio ??= new AudioContext(); fin = fin ? null : Date.now() + queda * 1000; pintar(); };
+setInterval(() => fin && pintar(), 250); pintar();
+</script>
+</html>

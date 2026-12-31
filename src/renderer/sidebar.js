@@ -2,7 +2,8 @@
 // se editan (en chat, arrastrando; en code, con casillas).
 import { makeSortable } from './sortable.js';
 import { openSearch } from './search.js';
-import { attempt, data, navigate, onData, onRoute } from './store.js';
+import { PLANTILLAS, usarPlantilla } from './plantillas.js';
+import { attempt, data, navigate, onData, onRoute, route } from './store.js';
 import { newProject } from './projects.js';
 import { openMenu, showDialog } from './ui.js';
 
@@ -88,32 +89,12 @@ function createItem(id) {
 
 // Acciones de fila que la oficial muestra solo en el modo Claude: crear proyecto (+) y
 // empezar desde una plantilla en Tu biblioteca. Nombres y orden del menú oficial.
-const PLANTILLAS = [
-  { id: 'documentos', label: 'Documentos', icon: 'archivo', prompt: 'Crea un documento en un artefacto, con título, secciones y una buena jerarquía visual. Preguntame el tema y el tono antes de empezar.' },
-  { id: 'diapositivas', label: 'Diapositivas', icon: 'biblioteca', prompt: 'Crea una presentación de diapositivas en un artefacto HTML, con portada, secciones y diapositivas navegables. Preguntame el tema y la audiencia.' },
-  { id: 'diseno', label: 'Diseño', icon: 'explorar', prompt: 'Crea una propuesta de diseño visual en un artefacto HTML: una pantalla completa, moderna y responsive. Preguntame qué producto o marca es.' },
-  { id: 'hoja', label: 'Hoja de cálculo', icon: 'cambios', prompt: 'Crea una hoja de cálculo en un artefacto HTML con columnas, filas, totales y fórmulas útiles. Preguntame qué datos quiero organizar.' },
-  { id: 'datos', label: 'Datos', icon: 'programadas', prompt: 'Analiza datos y crea un panel visual en un artefacto HTML con gráficos y conclusiones. Preguntame qué datos voy a usar.' },
-  { id: 'pizarra', label: 'Pizarra', icon: 'web', prompt: 'Crea una pizarra interactiva en un artefacto HTML para organizar ideas con notas y conexiones. Preguntame sobre qué tema quiero trabajar.' },
-  { id: '3d', label: '3D Builds Beta', icon: 'codigo', prompt: 'Crea una escena 3D interactiva en un artefacto HTML con Three.js. Preguntame qué objeto o escena quiero construir.' },
-  { id: 'webflow', label: 'Webflow Home · Webflow', icon: 'web', prompt: 'Ayudame a diseñar la página de inicio de un sitio para Webflow: estructura, secciones, textos y estilo. Preguntame de qué negocio se trata.' },
-  { id: 'weweb', label: 'WeWeb', icon: 'web', prompt: 'Ayudame a crear una página en WeWeb: estructura, componentes, textos y estilo. Preguntame de qué aplicación se trata.' },
-];
-
 const fijas = () => data.ajustes.plantillasFijas ?? [];
 const alternarFija = (id) => attempt('ajustes:cambiar', {
   plantillasFijas: fijas().includes(id) ? fijas().filter((otra) => otra !== id) : [...fijas(), id],
 });
 
 // Deja escrito el pedido de la plantilla, para completarlo antes de enviar.
-function usarPlantilla({ prompt }) {
-  navigate('home');
-  const campo = $('#prompt-chat');
-  campo.value = prompt;
-  campo.dispatchEvent(new Event('input', { bubbles: true }));
-  campo.focus();
-}
-
 const menuPlantillas = () => [
   ...PLANTILLAS.map((plantilla) => ({ label: plantilla.label, icon: plantilla.icon, action: () => usarPlantilla(plantilla) })),
   'hr',
@@ -204,14 +185,16 @@ function openItem(id) {
     $('#prompt-chat').focus();
     return;
   }
-  // Las páginas (Proyectos, Biblioteca, Programadas…) viven en el modo chat.
   navigate(id);
 }
 
-// En chat se marca la pantalla abierta; un chat guardado se marca en su propia lista.
-onRoute(({ mode: next, view }) => {
-  if (next !== 'chat') return;
-  selected = { home: 'crear', proyecto: 'proyectos' }[view] ?? view;
+// Se marca la pantalla abierta; un chat guardado se marca en su propia lista.
+function marcar({ view, id }) {
+  selected = view === 'chat' && id === data.duet?.chat ? 'duet' : ({ home: 'crear', proyecto: 'proyectos' }[view] ?? view);
+}
+
+onRoute((actual) => {
+  marcar(actual);
   render();
 });
 
@@ -298,7 +281,7 @@ export function closeFlyout() {
 
 export function setSidebarMode(next) {
   mode = next;
-  if (mode === 'code') selected = 'crear';
+  marcar(route());
   closeFlyout();
   closeEditView();
   editDialog.close();

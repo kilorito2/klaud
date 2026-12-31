@@ -1,8 +1,8 @@
 // Configuración: ventana de dos paneles (navegación + sección) con la misma estructura
 // y lenguaje visual que Claude Desktop. Cada control está conectado a una función real.
+import { locale, t } from './idioma.js';
 import { attempt, data, navigate, onData, refresh, request } from './store.js';
-import { accionesConector, agregarConector, ESTADOS_CONECTOR } from './connectors.js';
-import { editarMcp } from './pages.js';
+import { accionesConector, agregarConector, editarMcp, ESTADOS_CONECTOR } from './connectors.js';
 import { abrirPerfil, avatar, tienePerfil } from './profile.js';
 import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
@@ -41,7 +41,7 @@ const SECCIONES = [
   { id: 'privacidad', label: 'Privacidad', grupo: 2, palabras: 'datos carpeta registros diagnostico privacidad' },
   { id: 'bienestar', label: 'Bienestar', grupo: 2, palabras: 'descanso recordatorio pausa bienestar horas de silencio no molestar' },
   { id: 'plugins', label: 'Plugins', grupo: 3, palabras: 'conectores mcp servidores herramientas mcp.json' },
-  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones memoria estilo sugerencias flujos archivar navegador cookies transcripcion settings.json' },
+  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones memoria estilo sugerencias flujos archivar navegador cookies transcripcion settings.json sandbox aislamiento worktree rama prefijo pull request github chrome extension computadora sitios permitidos aplicaciones bloqueadas' },
   { id: 'aplicacion', label: 'Aplicación de escritorio', grupo: 4, palabras: 'version actualizaciones inicio arranque windows descargas dictado suspender activa atajo entrada rapida bandeja aceleracion hardware diagnostico registros reiniciar atajos teclado' },
 ];
 
@@ -54,6 +54,13 @@ const FUENTES = [['predeterminada', 'Predeterminada'], ['sistema', 'Del sistema'
 const NIVELES = [['no', 'Desactivado'], ['insignia', 'Solo insignia'], ['banner', 'Banners']];
 const DIAS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo']];
 export const IDIOMAS = [['es', 'Español'], ['en', 'English']];
+// Palabras para buscar una sección cuando Rusty está en inglés.
+const EN_INGLES = {
+  cuenta: 'profile photo name nickname work language access subscription api key sign in', uso: 'usage limits plan weekly session', facturacion: 'billing payment invoices',
+  apariencia: 'theme dark light font size width contrast dyslexia motion zoom shortcuts', tuclaude: 'instructions memory search chats', capacidades: 'artifacts charts web search tools voice dictation code',
+  notificaciones: 'notifications sound banner quiet hours', privacidad: 'privacy data folder logs import export', bienestar: 'break reminder quiet hours',
+  plugins: 'connectors mcp tools', code: 'model effort permissions memory style browser cookies archive settings.json sandbox isolation worktree branch prefix pull request github chrome extension computer use allowed sites denied apps', aplicacion: 'startup tray shortcuts updates downloads version hardware storage',
+};
 const distribuible = () => data.variante === 'distribuible';
 
 let dialog = null;
@@ -263,7 +270,7 @@ function paneCuenta() {
       estado.replaceChildren(
         h('b', {}, `Conectado con ${plan}`),
         info.email && h('span', {}, info.email),
-        info.vence && h('small', {}, `Sesión válida hasta ${new Date(info.vence).toLocaleDateString('es', { dateStyle: 'long' })}.`),
+        info.vence && h('small', {}, `Sesión válida hasta ${new Date(info.vence).toLocaleDateString(locale(), { dateStyle: 'long' })}.`),
       );
     } else {
       estado.replaceChildren(
@@ -371,7 +378,7 @@ function paneCuenta() {
     ],
     bloque(
       distribuible() ? 'Clave de la API' : 'Clave de la API (alternativa)',
-      'Se guarda cifrada con tu cuenta de Windows y nunca llega a la interfaz. El plan Pro no incluye el uso de la API: se paga aparte en platform.claude.com.',
+      distribuible() ? 'Se guarda cifrada con tu cuenta de Windows y nunca llega a la interfaz.' : 'Se guarda cifrada con tu cuenta de Windows y nunca llega a la interfaz. El plan Pro no incluye el uso de la API: se paga aparte en platform.claude.com.',
       h('div', { class: 'cfg-campo-fila' }, clave, guardarClave, quitarClave || null),
       mensajeClave,
     ),
@@ -390,7 +397,7 @@ function paneFacturacion() {
   const ajustes = data.ajustes;
   const sub = data.suscripcion ?? {};
   const plan = sub.activa ? `Claude ${planBonito(sub.plan)}` : null;
-  const vence = sub.vence ? new Date(sub.vence).toLocaleDateString('es', { dateStyle: 'long' }) : null;
+  const vence = sub.vence ? new Date(sub.vence).toLocaleDateString(locale(), { dateStyle: 'long' }) : null;
   return [
     h('div', { class: 'cfg-plan-box' },
       svgIcono(ICONOS.plan, 'cfg-plan-ico'),
@@ -490,7 +497,7 @@ function paneApariencia() {
 }
 
 function paneTuClaude() {
-  const ajustes = data.ajustes;
+  const { ajustes, memoria } = data;
   const instrucciones = h('textarea', {
     class: 'cfg-textarea', rows: 5, value: ajustes.instruccionesPersonales ?? '', spellcheck: false,
     ariaLabel: 'Instrucciones para Claude', placeholder: 'p. ej. mantener las explicaciones breves y precisas',
@@ -503,12 +510,15 @@ function paneTuClaude() {
     tituloSeccion('Instrucciones'),
     bloque(
       'Instrucciones para Claude',
-      'Claude tendrá en cuenta estas instrucciones en todos los chats de Rusty (API y suscripción). Se guardan solo en esta computadora y no modifican tu cuenta de claude.ai ni la configuración de Claude Code.',
+      distribuible() ? 'Claude tendrá en cuenta estas instrucciones en todos los chats de Rusty. Se guardan solo en esta computadora.' : 'Claude tendrá en cuenta estas instrucciones en todos los chats de Rusty (API y suscripción). Se guardan solo en esta computadora y no modifican tu cuenta de claude.ai ni la configuración de Claude Code.',
       h('div', { class: 'cfg-campo-fila' }, instrucciones, guardar),
     ),
     tituloGrupo('Memoria'),
     filaAjuste('buscarChats', 'Buscar y consultar chats', 'Claude puede buscar en los chats guardados en esta computadora cuando le sirva para responder. Los de incógnito no se incluyen.'),
-    fila('Generar memoria a partir de los chats', 'Esa memoria la arma claude.ai en la nube y no se comparte con otras aplicaciones. Acá podés usar estas instrucciones o los archivos de un proyecto.', boton('Más información', () => abrirUrl('https://support.claude.com/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context'), { clase: 'cfg-btn-ghost' })),
+    memoria && filaAjuste('usarMemoria', 'Usar tu memoria de Claude', 'Claude tiene en cuenta en tus chats lo que trajiste de claude.ai: lo principal va siempre y el resto lo consulta cuando viene al caso. En incógnito no se usa.'),
+    memoria && fila(`${memoria.cantidad} recuerdos`, `Son del ${new Date(memoria.fecha).toLocaleDateString(locale(), { dateStyle: 'long' })}. claude.ai no los comparte en vivo: para traer los nuevos, exportá tus datos otra vez e importalos en Privacidad.`,
+      h('div', { class: 'cfg-acciones' }, boton('Ver recuerdos', () => { dialog.close(); navigate('proyecto', memoria.proyecto); }), boton('Actualizar', () => irASeccion('privacidad'), { clase: 'cfg-btn-ghost' }))),
+    !memoria && !distribuible() && fila('Traer tu memoria de Claude', 'Exportá tus datos en claude.ai (Configuración → Privacidad) e importalos en Rusty. Después, Claude los tiene en cuenta en tus chats.', boton('Importar', () => irASeccion('privacidad'))),
   ];
 }
 
@@ -529,6 +539,9 @@ function paneCapacidades() {
     fila('Dictado', 'Usa el reconocimiento de voz de Windows. Se abre con el micrófono del mensaje o con un atajo.', boton('Elegir atajo', () => irASeccion('aplicacion'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Conectores'),
     fila('Servidores MCP', 'Las herramientas de tus conectores se ofrecen en el chat y piden permiso la primera vez.', boton('Administrar', () => irASeccion('plugins'))),
+    !distribuible() && filaAjuste('chromeChat', 'Claude en Chrome', porSuscripcion
+      ? 'Claude puede usar tu navegador desde el chat. Pide permiso antes de hacer algo en una página. Suma contexto a cada mensaje.'
+      : 'Necesita que el chat use tu suscripción: se elige en Cuenta.'),
   ];
 }
 
@@ -682,12 +695,12 @@ function pintarListaPlugins(contenedor) {
     h('div', { class: 'cfg-plugin-icono' }, svgIcono(ICONOS.plugins)),
     h('div', { class: 'cfg-plugin-info' },
       h('div', { class: 'cfg-plugin-cabecera' },
-        h('b', {}, servidor.nombre),
+        h('b', { 'data-propio': '' }, servidor.nombre),
         h('span', { class: `cfg-chip estado-${servidor.estado}` }, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado),
       ),
       h('small', { class: 'cfg-plugin-desc' }, `${servidor.url ? `Conector remoto ${servidor.transporte === 'sse' ? 'SSE' : 'HTTP'} · ${servidor.url}` : `Servidor MCP local · ${[servidor.comando, ...(servidor.argumentos ?? [])].join(' ')}`} · ${servidor.herramientas?.length ?? 0} herramienta${servidor.herramientas?.length === 1 ? '' : 's'}`),
       servidor.error && h('p', { class: 'form-error' }, servidor.error),
-      (servidor.herramientas?.length ?? 0) > 0 && h('div', { class: 'cfg-plugin-tools' }, servidor.herramientas.map((tool) => h('span', { class: 'cfg-chip', title: tool.descripcion || tool.nombre }, tool.nombre))),
+      (servidor.herramientas?.length ?? 0) > 0 && h('div', { class: 'cfg-plugin-tools' }, servidor.herramientas.map((tool) => h('span', { class: 'cfg-chip', title: tool.descripcion || tool.nombre, 'data-propio': '' }, tool.nombre))),
     ),
     h('div', { class: 'cfg-acciones' }, accionesConector(servidor)),
   )));
@@ -712,7 +725,72 @@ function panePlugins() {
   ];
 }
 
+// Lo que hay que preguntarle a la computadora: se consulta una vez al abrir la sección.
+let equipo = null;
+async function consultarEquipo() {
+  if (equipo) return;
+  equipo = {};
+  const [sandbox, chrome] = await Promise.all([attempt('codigo:sandbox'), distribuible() ? null : attempt('codigo:chrome')]);
+  equipo = { sandbox, chrome };
+  if (seccionActual === 'code' && dialog?.open) renderPane();
+}
+
+// Lista corta que se edita agregando y quitando de a uno.
+function filaListaTexto(clave, titulo, descripcion, ejemplo) {
+  const valores = data.codigo?.preferencias?.[clave] ?? [];
+  const campo = h('input', { class: 'cfg-input', type: 'text', placeholder: ejemplo, spellcheck: false, 'aria-label': titulo });
+  const agregar = async () => {
+    const nuevo = campo.value.trim();
+    if (!nuevo) return;
+    const guardadas = await cambiarCodigo({ [clave]: [...valores, nuevo] });
+    if (guardadas && guardadas[clave].length === valores.length) toast('Ese valor no es válido o ya estaba en la lista.');
+  };
+  campo.addEventListener('keydown', (evento) => { if (evento.key === 'Enter') { evento.preventDefault(); agregar(); } });
+  return bloque(titulo, descripcion,
+    valores.length > 0 && h('div', { class: 'cfg-lista' }, valores.map((valor) => h('span', { class: 'cfg-chip cfg-quitable' }, h('span', { 'data-propio': '' }, valor),
+      h('button', { type: 'button', title: 'Quitar', 'aria-label': 'Quitar', onclick: () => cambiarCodigo({ [clave]: valores.filter((otro) => otro !== valor) }) }, svgIcono(ICONOS.cerrar))))),
+    h('div', { class: 'cfg-acciones' }, campo, boton('Agregar', agregar, { clase: 'cfg-btn-ghost' })));
+}
+
+function campoTexto(clave, etiqueta, ejemplo) {
+  const actual = data.codigo?.preferencias?.[clave] ?? '';
+  const campo = h('input', { class: 'cfg-input', type: 'text', value: actual, placeholder: ejemplo, spellcheck: false, 'aria-label': etiqueta });
+  const guardar = () => { if (campo.value.trim() !== actual) cambiarCodigo({ [clave]: campo.value.trim() }); };
+  campo.addEventListener('blur', guardar);
+  campo.addEventListener('keydown', (evento) => { if (evento.key === 'Enter') { evento.preventDefault(); campo.blur(); } });
+  return campo;
+}
+
+function filasAislamiento(prefs, filaCodigo) {
+  const estado = equipo?.sandbox;
+  const falta = estado && !estado.disponible;
+  const motivo = falta ? `Claude Code no lo ofrece en esta computadora${estado.motivos.length ? ` (${estado.motivos.join(' ')})` : ''}.` : '';
+  const sandbox = conmutador(Boolean(prefs.sandbox), (valor) => cambiarCodigo({ sandbox: valor }), 'Sandbox de comandos');
+  // Si no está disponible solo se puede apagar: prenderlo haría fallar cada sesión.
+  sandbox.disabled = !prefs.sandbox && !estado?.disponible;
+  return [
+    tituloGrupo('Aislamiento'),
+    filaCodigo('soloCarpeta', 'Limitar los archivos a la carpeta de trabajo', 'Claude no puede leer ni escribir archivos fuera de la carpeta de la sesión, y pregunta si un comando nombra otra. No aísla los programas que ejecuta.'),
+    fila('Sandbox de comandos', motivo || (estado ? 'Los comandos corren aislados: escriben solo en la carpeta y piden permiso para usar la red.' : 'Comprobando si está disponible…'), sandbox),
+    prefs.sandbox && filaCodigo('sandboxEstricto', 'Sandbox estricto', 'Los comandos nunca pueden salir del sandbox, ni con tu permiso.'),
+  ];
+}
+
+function filasChrome(filaCodigo) {
+  const estado = equipo?.chrome;
+  const texto = !estado ? 'Buscando la extensión…'
+    : !estado.instalada ? 'Falta la extensión oficial de Claude en Chrome, Edge o Brave.'
+      : estado.vieja ? 'La extensión está desactualizada. Actualizala desde el navegador.'
+        : `Extensión instalada en ${estado.navegadores.join(', ')}. El navegador tiene que estar abierto.`;
+  return [
+    tituloGrupo('Claude en Chrome'),
+    filaCodigo('chrome', 'Usar Claude en Chrome', 'Claude maneja tu navegador con tus sesiones iniciadas. Los permisos por sitio se eligen en la extensión. Suma contexto a cada mensaje.'),
+    fila('Extensión', texto, estado && !estado.instalada ? boton('Instalar la extensión', () => abrirUrl(estado.enlace), { clase: 'cfg-btn-ghost' }) : null),
+  ];
+}
+
 function paneCode() {
+  consultarEquipo();
   const prefs = data.codigo?.preferencias ?? { modelo: '', esfuerzo: '', permisos: 'auto' };
   const filaCodigo = (clave, titulo, descripcion) => fila(titulo, descripcion, conmutador(Boolean(prefs[clave]), (valor) => cambiarCodigo({ [clave]: valor }), titulo));
   const modelos = [['', 'Predeterminado de Claude Code'], ...data.modelos.map(({ id, nombre }) => [id, nombre])];
@@ -724,7 +802,7 @@ function paneCode() {
       const resultado = await attempt('codigo:importar');
       if (resultado) {
         await refresh();
-        toast(resultado.importadas ? `Importé ${resultado.importadas} sesión${resultado.importadas === 1 ? '' : 'es'} de Claude Code.` : 'No encontré sesiones nuevas de Claude Code para importar.');
+        toast(resultado.importadas ? `Importé ${resultado.importadas} ${resultado.importadas === 1 ? 'sesión' : 'sesiones'} de Claude Code.` : 'No encontré sesiones nuevas de Claude Code para importar.');
         renderPane();
       }
     }, { clase: 'cfg-btn-ghost' })),
@@ -742,6 +820,19 @@ function paneCode() {
     filaCodigo('resumen', 'Resumen y próximos pasos', 'Claude cierra cada tarea con un resumen breve y los pasos que siguen.'),
     filaCodigo('flujos', 'Flujos de trabajo dinámicos', 'Permite que Claude coordine varios agentes en una misma tarea.'),
     filaCodigo('cambiarModelo', 'Cambiar de modelo cuando se marque un mensaje', 'Si se desactiva, la sesión se detiene en lugar de seguir con otro modelo.'),
+    ...filasAislamiento(prefs, filaCodigo),
+    tituloGrupo('Worktrees'),
+    filaCodigo('arbol', 'Usar un worktree en las sesiones nuevas', 'Cada sesión trabaja en una copia aparte del repositorio, con su propia rama. También se elige al empezar, en «Local».'),
+    fila('Prefijo de rama', 'Va delante del nombre de las ramas que crea Rusty.', campoTexto('ramaPrefijo', 'Prefijo de rama', 'sin prefijo')),
+    fila('Ubicación de los worktrees', 'Vacía: dentro del proyecto, en .claude/worktrees.', h('div', { class: 'cfg-acciones' }, campoTexto('arbolUbicacion', 'Ubicación de los worktrees', '.claude/worktrees'),
+      boton('Elegir', async () => { const carpeta = await attempt('sistema:elegir-carpeta'); if (carpeta) cambiarCodigo({ arbolUbicacion: carpeta }); }, { clase: 'cfg-btn-ghost' }))),
+    h('p', { class: 'cfg-parrafo' }, 'Para copiar archivos que Git ignora, como .env, nombralos en un archivo .worktreeinclude del proyecto. Al archivar la sesión el worktree se quita, salvo que tenga cambios sin confirmar.'),
+    tituloGrupo('Pull requests'),
+    h('p', { class: 'cfg-parrafo' }, 'Usan la CLI de GitHub (gh) con tu cuenta. Lo automático vale solo para sesiones con worktree.'),
+    filaCodigo('prAuto', 'Crear pull requests automáticamente', 'Cuando Claude termina, Rusty confirma los cambios, sube la rama y abre el pull request, o suma los cambios al que ya existe.'),
+    filaCodigo('prCorregir', 'Corregir las comprobaciones que fallen', 'Claude lee el registro de lo que falló, lo corrige y Rusty sube el arreglo. Hasta tres intentos por pull request.'),
+    filaCodigo('prUnir', 'Unir cuando esté listo', 'Pide a GitHub que una el pull request cuando pasen las comprobaciones y revisiones. El repositorio tiene que permitir la unión automática.'),
+    filaCodigo('prArchivar', 'Archivar la sesión al unir o cerrar el pull request', null),
     tituloGrupo('Sesiones'),
     fila('Vista de transcripción predeterminada', 'Qué se ve de cada respuesta.', selector(
       [['normal', 'Normal'], ['enfoque', 'Enfoque'], ['pensamiento', 'Pensamiento'], ['detallada', 'Detallada']], prefs.vista ?? 'normal',
@@ -754,12 +845,21 @@ function paneCode() {
     filaAjuste('activaTrabajando', 'Mantener la computadora activa mientras Claude trabaja', 'Si cerrás la tapa, la computadora se suspende igual.'),
     data.ajustes.activaTrabajando && filaAjuste('activaConBateria', 'Mantener activa con batería', 'Si se desactiva, solo se aplica con el cargador conectado.'),
     tituloGrupo('Navegador del panel'),
+    filaCodigo('navegadorClaude', 'Claude puede usar el navegador del panel', 'Para probar páginas y leer sitios. Pregunta por cada sitio nuevo; localhost no necesita permiso.'),
+    prefs.navegadorClaude && filaListaTexto('sitiosPermitidos', 'Sitios permitidos', 'Claude los usa sin preguntar, con sus subdominios.', 'ejemplo.com'),
     filaCodigo('enlacesDentro', 'Abrir los enlaces en el navegador integrado', 'Los enlaces de las respuestas de Code se abren en el panel.'),
     filaCodigo('abrirArchivos', 'Abrir automáticamente los archivos que escribe Claude', 'Al terminar, el panel muestra el último archivo que escribió.'),
     fila('Conservar cookies', 'Cuánto duran los inicios de sesión del navegador integrado.', selector(
       [['salir', 'Hasta salir'], ['compartidas', 'Compartidas entre sesiones'], ['sesion', 'Por sesión']], prefs.cookies ?? 'salir',
       (valor) => cambiarCodigo({ cookies: valor }), { caja: true, etiqueta: 'Conservar cookies' },
     )),
+    ...(distribuible() ? [] : filasChrome(filaCodigo)),
+    tituloGrupo('Uso de la computadora'),
+    data.codigo?.computadora
+      ? filaCodigo('computadora', 'Claude puede usar esta computadora', 'Ve la pantalla y maneja con el mouse y el teclado las aplicaciones que apruebes en cada sesión. Esc lo detiene. No le des acceso a aplicaciones con datos sensibles.')
+      : fila('Uso de la computadora', 'Por ahora solo funciona en Windows.'),
+    prefs.computadora && h('p', { class: 'cfg-parrafo' }, 'En los navegadores solo mira. En terminales y editores de código hace clic, pero no escribe. Las ventanas sin aprobar salen tapadas en lo que ve Claude.'),
+    prefs.computadora && filaListaTexto('appsDenegadas', 'Aplicaciones bloqueadas', 'Claude no puede pedirlas. Escribí el nombre del programa.', 'spotify'),
     tituloGrupo('Más'),
     fila('Archivo de configuración', 'El settings.json de Claude Code, que comparten todas tus terminales.', boton('Abrir settings.json', () => accionSistema('settings-code'), { clase: 'cfg-btn-ghost' })),
     fila('Tema y fuente de código', null, boton('Abrir Apariencia', () => irASeccion('apariencia'), { clase: 'cfg-btn-ghost' })),
@@ -878,7 +978,7 @@ const PANES = {
 function renderNav() {
   if (!navLista) return;
   const consulta = normalizar(buscador?.value.trim() ?? '');
-  const visibles = SECCIONES.filter((seccion) => !(distribuible() && ['facturacion', 'uso'].includes(seccion.id))).filter((seccion) => !consulta || normalizar(`${seccion.label} ${seccion.palabras}`).includes(consulta));
+  const visibles = SECCIONES.filter((seccion) => !(distribuible() && ['facturacion', 'uso'].includes(seccion.id))).filter((seccion) => !consulta || normalizar(`${seccion.label} ${t(seccion.label)} ${seccion.palabras} ${EN_INGLES[seccion.id] ?? ''}`).includes(consulta));
   const nodos = [];
   let grupoAnterior = null;
   for (const seccion of visibles) {

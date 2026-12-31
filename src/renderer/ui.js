@@ -1,5 +1,6 @@
 // Piezas compartidas de la interfaz: elementos, menús flotantes, diálogos y avisos.
 
+import { locale } from './idioma.js';
 export const $ = (selector) => document.querySelector(selector);
 
 // Crea un elemento. `props` acepta propiedades, `class`, `data` y manejadores `onclick`…
@@ -74,32 +75,43 @@ export function openMenu(at, items, { className = '' } = {}) {
     menu.style.top = `${Math.max(8, below ? box.bottom + 4 : box.top - 4 - height)}px`;
   };
 
-  const pintar = (lista) => {
+  // Un submenú puede ser una función: se vuelve a llamar cada vez que cambia algo.
+  let abierto = items;
+  const pintar = (origen) => {
+    abierto = origen;
+    const lista = typeof origen === 'function' ? origen(() => { if (abierto === origen && menu.matches(':popover-open')) repintar(); }) : origen;
     const checkable = lista.some((item) => item && typeof item === 'object' && item.checked !== undefined);
     menu.replaceChildren(
       ...lista.map((item) => {
         if (item === 'hr') return h('hr');
         if (item.heading) return h('p', { class: 'menu-heading' }, item.heading);
+        if (item.nota) return h('p', { class: 'menu-nota' }, item.nota);
+        if (item.buscar) return h('input', { class: 'menu-buscar', type: 'search', placeholder: item.buscar, 'aria-label': item.buscar, oninput: filtrar });
         if (item.header !== undefined) return h('p', { class: 'menu-cuenta', title: String(item.header) }, item.header);
         return h(
           'button',
           {
             class: `side-item${item.danger ? ' danger' : ''}`,
             type: 'button',
-            role: item.checked === undefined ? 'menuitem' : 'menuitemradio',
+            role: item.checked === undefined ? 'menuitem' : item.mantener ? 'menuitemcheckbox' : 'menuitemradio',
             'aria-checked': item.checked === undefined ? null : String(item.checked),
             'aria-haspopup': item.submenu ? 'menu' : null,
             onclick: () => {
               if (item.submenu) {
                 pintar(item.submenu);
                 colocar();
-                menu.querySelector('button')?.focus({ focusVisible: false });
+                (menu.querySelector('.menu-buscar') ?? menu.querySelector('button'))?.focus({ focusVisible: false });
                 return;
               }
               if (item.back) {
                 pintar(items);
                 colocar();
                 menu.querySelector('button')?.focus({ focusVisible: false });
+                return;
+              }
+              // Para marcar varias seguidas: queda abierto y se vuelve a dibujar en el mismo lugar.
+              if (item.mantener) {
+                Promise.resolve(item.action?.()).then(() => { if (abierto === origen && menu.matches(':popover-open')) repintar(); });
                 return;
               }
               // Cerró por elegir una opción: el clic en el botón que lo abrió puede reabrirlo ya.
@@ -109,13 +121,27 @@ export function openMenu(at, items, { className = '' } = {}) {
             },
           },
           item.icon && icon(item.icon),
-          h('span', { class: 'menu-label' }, item.label, item.detail && h('small', {}, item.detail)),
+          h('span', { class: 'menu-label', 'data-propio': item.propio ? '' : null }, item.label, item.detail && h('small', { 'data-propio': item.detallePropio ? '' : null }, item.detail)),
           item.shortcut && h('span', { class: 'menu-shortcut' }, item.shortcut),
           item.submenu && h('span', { class: 'menu-chevron' }, icon('abajo')),
           checkable && (item.checked ? icon('listo', 'menu-check') : h('span', { class: 'menu-check' })),
         );
       }),
     );
+  };
+
+  function filtrar() {
+    const palabras = (menu.querySelector('.menu-buscar')?.value ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    for (const fila of menu.querySelectorAll('[role=menuitemcheckbox]')) fila.hidden = !palabras.every((p) => fila.textContent.toLowerCase().includes(p));
+  }
+  const repintar = () => {
+    const [arriba, busqueda, enfocado] = [menu.scrollTop, menu.querySelector('.menu-buscar')?.value ?? '', [...menu.children].indexOf(document.activeElement)];
+    pintar(abierto);
+    const campo = menu.querySelector('.menu-buscar');
+    if (campo && busqueda) { campo.value = busqueda; filtrar(); }
+    colocar();
+    menu.scrollTop = arriba;
+    menu.children[enfocado]?.focus({ preventScroll: true, focusVisible: false });
   };
 
   pintar(items);
@@ -128,7 +154,7 @@ menu.addEventListener('keydown', (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   event.preventDefault();
-  const buttons = [...menu.querySelectorAll('button')];
+  const buttons = [...menu.querySelectorAll('button:not([hidden])')];
   buttons.at((buttons.indexOf(document.activeElement) + step) % buttons.length).focus();
 });
 
@@ -243,10 +269,10 @@ export async function copyText(text, button) {
 
 export function timeAgo(time) {
   const minutes = Math.round((Date.now() - time) / 60000);
-  const format = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+  const format = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
   if (minutes < 1) return 'recién';
   if (minutes < 60) return format.format(-minutes, 'minute');
   if (minutes < 60 * 24) return format.format(-Math.round(minutes / 60), 'hour');
   if (minutes < 60 * 24 * 30) return format.format(-Math.round(minutes / 60 / 24), 'day');
-  return new Date(time).toLocaleDateString('es', { dateStyle: 'medium' });
+  return new Date(time).toLocaleDateString(locale(), { dateStyle: 'medium' });
 }

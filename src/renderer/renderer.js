@@ -2,6 +2,7 @@ import './conversation.js';
 import './pages.js';
 import './chat-list.js';
 import './code.js';
+import { cerrarDividida, ordenDividida } from './dividida.js';
 import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts.js';
 import { addAttachments, dictar, importFolder, salirDeIncognito, startDraft } from './composer.js';
 import { openDevices } from './devices.js';
@@ -11,7 +12,7 @@ import { openSearch } from './search.js';
 import { cambiarIdioma, IDIOMAS, openSettings, resumenImportacion } from './settings.js';
 import { closeFlyout, setSidebarMode } from './sidebar.js';
 import { planBonito } from './usage.js';
-import { attempt, canGo, data, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
+import { attempt, canGo, data, enPagina, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
 import { $, configurarAvisosAuto, confirmDialog, createDialog, h, openMenu, showDialog, toast } from './ui.js';
 
 // Selector de modo de la barra superior (chat / código).
@@ -35,10 +36,11 @@ onRoute(({ mode, view }) => {
     document.body.dataset.modo = mode;
     setSidebarMode(mode);
   }
+  $('#view-page').hidden = !enPagina();
+  document.body.toggleAttribute('data-pagina', enPagina());
   if (mode === 'chat') {
     $('#view-home').hidden = view !== 'home';
     $('#view-chat').hidden = view !== 'chat';
-    $('#view-page').hidden = view === 'home' || view === 'chat';
   }
   backButton.disabled = !canGo(-1);
   forwardButton.disabled = !canGo(1);
@@ -55,6 +57,7 @@ const SAMPLES = [
   ['Calculadora de ganancias', 'Crea en un artefacto una calculadora de ganancias: precio, costo, comisiones y ventas por mes, con el resultado del primer año.'],
 ];
 let homeDrawn = null;
+const distribuible = () => data.variante === 'distribuible';
 
 function renderHomeArtifacts() {
   const recent = data.artefactos.slice(0, 3);
@@ -68,7 +71,7 @@ function renderHomeArtifacts() {
           h(
             'button',
             { class: 'artifact sample', title: `Ejemplo: ${name}`, ariaLabel: `Ejemplo: ${name}`, onclick: () => startDraft({ text }) },
-            h('img', { src: `assets/artefacto-${index + 1}.png`, alt: '' }),
+            distribuible() ? h('span', { class: 'sample-nombre' }, name) : h('img', { src: `assets/artefacto-${index + 1}.png`, alt: '' }),
           ),
         )),
   );
@@ -149,8 +152,6 @@ async function cerrarSesionPerfil() {
   toast('No hay ninguna sesión de Claude iniciada.');
 }
 
-const distribuible = () => data.variante === 'distribuible';
-
 $('#btn-profile').addEventListener('click', (event) => {
   const lista = data.actualizacion?.fase === 'lista';
   openMenu(event.currentTarget, [
@@ -173,7 +174,9 @@ $('#btn-profile').addEventListener('click', (event) => {
       icon: 'ayuda',
       submenu: [
         { heading: 'Ayuda' },
-        { label: 'Centro de ayuda de Claude', action: () => abrirEnlace('https://support.claude.com/es/') },
+        distribuible()
+          ? { label: 'Documentación de la API', action: () => abrirEnlace('https://platform.claude.com/docs') }
+          : { label: 'Centro de ayuda de Claude', action: () => abrirEnlace('https://support.claude.com/es/') },
         { label: 'Documentación de Claude Code', action: () => abrirEnlace('https://docs.claude.com/en/docs/claude-code/overview') },
         { label: 'Atajos de teclado', action: () => mostrarAtajos() },
         { label: 'Ver registro de cambios', action: () => mostrarCambios() },
@@ -430,6 +433,9 @@ function mostrarAtajos() {
     ['Ctrl+\\', 'Panel de Terminal en modo Código'],
     ['Ctrl+F / F3 / Shift+F3', 'Buscar en la conversación'],
     ['Ctrl+0 / Ctrl+= / Ctrl+-', 'Tamaño real, acercar y alejar'],
+    ['Ctrl+; (Ctrl+ñ) o /btw', 'Chat lateral: preguntar sin sumar nada a la sesión'],
+    ['Alt+clic en la lista', 'Abrir al lado, en vista dividida'],
+    ['Ctrl+Alt+W', 'Cerrar la vista dividida'],
     ['Ctrl+W', 'Cerrar la sesión de código abierta'],
     ['Ctrl+Shift+T', 'Reabrir el último chat cerrado'],
     ['Control+Alt+T', 'Abrir o cerrar la ventana rápida (configurable)'],
@@ -467,7 +473,8 @@ function mostrarCambios() {
     ['Panel de código', 'Archivos del proyecto con visor, cambios de Git, terminal de la carpeta y navegador integrado.'],
     ['Tareas programadas', 'Pedidos que se ejecutan solos a la hora indicada, con repetición diaria, semanal o mensual mientras la app está abierta.'],
     ['Ventana rápida y bandeja', 'Atajo global configurable, ventana flotante para preguntar sin abrir la app y cierre a la bandeja.'],
-    ['Claude Duet', 'Dos modelos responden en paralelo al mismo pedido para comparar enfoques.'],
+    ['Claude Duet', 'Un único hilo con tareas compartidas, notas, recordatorios, resumen de la mañana y revisiones. Versión local: funciona con Rusty abierto o en la bandeja.'],
+    ['Comparar modelos', 'Dos modelos responden en paralelo al mismo pedido. Está en Apps y extensiones.'],
     ['Más opciones', 'Tema claro/oscuro/sistema, búsqueda en la conversación, reabrir chats cerrados, diagnóstico, atajos nuevos y menú completo.'],
   ];
   const dialog = createDialog(
@@ -486,6 +493,7 @@ $('.whats-new')?.addEventListener('click', mostrarCambios);
 /* ---------- Órdenes del menú y de la ventana rápida ---------- */
 
 window.rusty.alOrdenar(async (orden, valor) => {
+  if (ordenDividida(orden, valor)) return;
   const esCodigo = route().mode === 'code';
   const alCodigo = () => window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden, valor } }));
 
@@ -496,6 +504,13 @@ window.rusty.alOrdenar(async (orden, valor) => {
   else if (orden === 'configuracion') openSettings();
   else if (orden === 'atajos') mostrarAtajos();
   else if (orden === 'cambios') mostrarCambios();
+  else if (orden === 'comentarios') abrirComentarios();
+  else if (orden === 'cerrar-division') {
+    if (!cerrarDividida()) toast('No hay una vista dividida abierta.');
+  } else if (orden === 'chat-lateral') {
+    if (esCodigo) alCodigo();
+    else toast('El chat lateral está disponible en el modo Código.');
+  }
   else if (orden === 'avisar') toast(String(valor ?? ''));
   else if (orden === 'crear') {
     if (esCodigo) window.dispatchEvent(new CustomEvent('code-new'));
@@ -537,7 +552,10 @@ window.rusty.alOrdenar(async (orden, valor) => {
   } else if (orden === 'cerrar-code') {
     if (esCodigo) alCodigo();
     else toast('No hay una sesión de código abierta.');
-  } else if (orden === 'buscar-chat') openFind();
+  } else if (orden === 'buscar-chat') {
+    const buscador = enPagina() && document.querySelector('#view-page .library-search input');
+    if (buscador) { buscador.focus(); buscador.select(); } else openFind();
+  }
   else if (orden === 'buscar-siguiente') findNext(false);
   else if (orden === 'buscar-anterior') findNext(true);
   else if (orden === 'panel') {
@@ -594,7 +612,7 @@ window.rusty.alOrdenar(async (orden, valor) => {
     if (resultado) {
       await refresh();
       toast(resultado.importadas
-        ? `Importé ${resultado.importadas} sesión${resultado.importadas === 1 ? '' : 'es'} de Claude Code. Están en el modo Código.`
+        ? `Importé ${resultado.importadas} ${resultado.importadas === 1 ? 'sesión' : 'sesiones'} de Claude Code. Están en el modo Código.`
         : 'No encontré sesiones nuevas de Claude Code para importar.');
     }
   } else if (orden === 'buscar-actualizaciones') {

@@ -2,6 +2,12 @@ const { app, Menu, screen, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const acerca = require('./acerca');
+const idioma = require('./idioma');
+const variante = require('./variante');
+
+// Lo que depende de la cuenta de claude.ai no está en la edición para distribuir.
+const soloPersonal = (...opciones) => (variante.distribuible ? [] : opciones);
+const AYUDA = variante.distribuible ? 'https://platform.claude.com/docs' : 'https://support.claude.com/';
 
 const separador = { type: 'separator' };
 
@@ -44,7 +50,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
   const acercar = (_item, win) => cambiarZoom(win, +0.5);
   const alejar = (_item, win) => cambiarZoom(win, -0.5);
 
-  return Menu.buildFromTemplate([
+  return Menu.buildFromTemplate(idioma.menu([
     {
       label: 'Archivo',
       submenu: [
@@ -90,6 +96,8 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Paleta de comandos…', accelerator: 'Ctrl+K', click: ordenar('buscar') },
         { id: 'lateral', label: 'Barra lateral', type: 'checkbox', accelerator: 'Ctrl+B', click: ordenar('lateral') },
         { label: 'Panel lateral', accelerator: 'Ctrl+.', click: ordenar('panel') },
+        { label: 'Chat lateral', accelerator: 'Ctrl+;', click: ordenar('chat-lateral') },
+        { label: 'Cerrar vista dividida', accelerator: 'Ctrl+Alt+W', click: ordenar('cerrar-division') },
         separador,
         { label: 'Cambios', accelerator: 'Ctrl+Shift+D', click: ordenar('panel-cambios') },
         { label: 'Navegador', accelerator: 'Ctrl+Shift+B', click: ordenar('panel-navegador') },
@@ -97,9 +105,11 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         // El signo nombra la tecla física: en un teclado latinoamericano es la barra invertida.
         { label: 'Terminal', accelerator: 'Ctrl+\\', click: ordenar('panel-terminal') },
         separador,
-        { label: 'Control remoto de Claude Code…', click: ordenar('control-remoto') },
-        { label: 'Uso del plan…', click: ordenar('uso') },
-        separador,
+        ...soloPersonal(
+          { label: 'Control remoto de Claude Code…', click: ordenar('control-remoto') },
+          { label: 'Uso del plan…', click: ordenar('uso') },
+          separador,
+        ),
         { id: 'zoom-real', label: 'Tamaño real', accelerator: 'Ctrl+0', click: (_item, win) => cambiarZoom(win, 0) },
         { label: 'Acercar', accelerator: 'Ctrl+=', click: acercar },
         atajo('Ctrl+Plus', acercar),
@@ -139,7 +149,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
     {
       label: 'Ayuda',
       submenu: [
-        { label: 'Ayuda de Claude', accelerator: 'F1', click: () => abrirExterna('https://support.claude.com/') },
+        { label: 'Ayuda de Claude', accelerator: 'F1', click: () => abrirExterna(AYUDA) },
         { label: 'Atajos de teclado', click: ordenar('atajos') },
         { label: 'Ver registro de cambios', click: ordenar('cambios') },
         separador,
@@ -161,8 +171,8 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
           ],
         },
         separador,
-        { label: 'Obtener ayuda', click: () => abrirExterna('https://support.claude.com/') },
-        { label: 'Enviar comentarios…', click: () => abrirExterna('https://support.claude.com/') },
+        { label: 'Obtener ayuda', click: () => abrirExterna(AYUDA) },
+        { label: 'Enviar comentarios…', click: ordenar('comentarios') },
         separador,
         { label: 'Política de uso', click: () => abrirExterna('https://www.anthropic.com/legal/aup') },
         { label: 'Política de privacidad', click: () => abrirExterna('https://www.anthropic.com/legal/privacy') },
@@ -172,7 +182,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Acerca de Claude', click: (_item, win) => acerca.abrir(win) },
       ],
     },
-  ]);
+  ]));
 }
 
 // Abre el menú en (x, y) de la ventana y avisa cuando se cierra.

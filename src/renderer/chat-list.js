@@ -1,4 +1,5 @@
 // Fijados y Recientes de la barra lateral.
+import { abrirDividida } from './dividida.js';
 import { chatMenu } from './chat-actions.js';
 import { data, navigate, onData, onRoute, route } from './store.js';
 import { $, h, iconButton, openMenu } from './ui.js';
@@ -30,8 +31,8 @@ function createRow(chat) {
     },
     h(
       'button',
-      { class: 'side-item', 'aria-current': current ? 'page' : null, onclick: () => navigate('chat', chat.id) },
-      h('span', { class: 'clip', title: chat.titulo }, chat.titulo),
+      { class: 'side-item', 'aria-current': current ? 'page' : null, onclick: (event) => (event.altKey ? abrirDividida('chat', chat.id) : navigate('chat', chat.id)) },
+      h('span', { class: 'clip', title: chat.titulo, 'data-propio': '' }, chat.titulo),
       chat.enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : unread.has(chat.id) && h('span', { class: 'side-dot', ariaLabel: 'Respuesta nueva' }),
     ),
     more,

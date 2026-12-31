@@ -2,6 +2,7 @@
 // Los datos se consultan a Claude Code (lo mismo que `/usage`, sin gastar cuota) y se
 // completan con el aviso `rate_limit_event` de cada respuesta. Un porcentaje solo se muestra
 // mientras su ventana sigue vigente.
+import { locale } from './idioma.js';
 import { data, onData, request } from './store.js';
 import { h, icon, timeAgo } from './ui.js';
 
@@ -15,6 +16,7 @@ const VENTANAS = {
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 export function horaCorta(fecha) {
+  if (locale() !== 'es') return fecha.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
   return fecha.toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit', hour12: true })
     .replace(/\s*a\.\s*m\./i, ' a.m.')
     .replace(/\s*p\.\s*m\./i, ' p.m.');
@@ -31,7 +33,7 @@ export function textoReinicio(ventana, semanal) {
   const paso = vencida(ventana);
   const verbo = paso ? 'Se restableció' : 'Se restablece';
   const otroDia = paso && fecha.toDateString() !== new Date().toDateString();
-  if (semanal || otroDia) return `${verbo} el ${fecha.getDate()} ${MESES[fecha.getMonth()]}, ${hora}`;
+  if (semanal || otroDia) return `${verbo} el ${fecha.getDate()} ${locale() === 'es' ? MESES[fecha.getMonth()] : fecha.toLocaleDateString(locale(), { month: 'short' })}, ${hora}`;
   return `${verbo} a las ${hora}`;
 }
 

@@ -1,3 +1,7 @@
+:root { --marca: #d97757; --marca-fuerte: #c6613f; }
+:root[data-marca='propia'] { --marca: #35a38f; --marca-fuerte: #1f7a6b; }
+:root[data-marca='propia'] .mascot { display: none; }
+
 :root {
   color-scheme: dark;
   --fondo: #191919;
@@ -6,7 +10,7 @@
   --borde: #444444;
   --suave: #9e9e9e;
   --error: #f0928a;
-  --acento: #c6613f;
+  --acento: var(--marca-fuerte);
 }
 
 @media (prefers-color-scheme: light) {
@@ -18,7 +22,7 @@
     --borde: #d5d5d0;
     --suave: #6b6b6b;
     --error: #b3261e;
-    --acento: #c6613f;
+    --acento: var(--marca-fuerte);
   }
 }
 
@@ -58,7 +62,7 @@ body {
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: #d97757;
+  stroke: var(--marca);
   stroke-width: 2.6;
 }
 

@@ -1,7 +1,7 @@
 // Lo que la app guarda en el disco: chats, proyectos, artefactos, adjuntos y ajustes.
 // Todo queda en la carpeta de datos del usuario (datos/), en archivos JSON.
 const { app, nativeImage, safeStorage } = require('electron');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -39,6 +39,10 @@ const AJUSTES = {
   fuenteCodigo: '',
   tamanoCodigo: 12,
   buscarChats: true,
+  usarMemoria: true,
+  chromeChat: false, // Claude en Chrome dentro de los chats (con la suscripción)
+  chatConectores: [], // conectores de la cuenta que se usan en los chats, por nombre
+  chatSkills: [], // Skills que se usan en los chats, por id
   // Notificaciones de Windows
   avisoPermiso: 'banner',
   avisoPregunta: 'banner',
@@ -93,7 +97,10 @@ const REGLAS = {
   origenActualizaciones: texto(500),
   plantillasFijas: (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string'))].slice(0, 20) : undefined),
 };
-for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'llamarAtencion', 'silencioActivo',
+for (const clave of ['chatConectores', 'chatSkills']) {
+  REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
+}
+for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'chromeChat', 'llamarAtencion', 'silencioActivo',
   'ejecutarAlInicio', 'mantenerActiva', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
@@ -162,8 +169,20 @@ function limpiarAdjuntos() {
     ...[...proyectos.values()].flatMap(({ archivos }) => archivos),
     ...[...chats.values()].flatMap(({ mensajes }) => mensajes.flatMap(({ adjuntos = [] }) => adjuntos)),
   ].map(({ id }) => id));
-  for (const nombre of fs.readdirSync(ruta('adjuntos'))) {
-    if (!enUso.has(nombre)) fs.rmSync(ruta('adjuntos', nombre), { force: true });
+  const guardados = fs.readdirSync(ruta('adjuntos'));
+  if (guardados.length === 0) return;
+  // Las sesiones de Code los nombran en sus archivos. Si alguna no se puede leer, no se borra nada.
+  try {
+    const sesiones = fs.existsSync(ruta('codigo')) ? fs.readdirSync(ruta('codigo')) : [];
+    for (const nombre of sesiones) {
+      const texto = fs.readFileSync(ruta('codigo', nombre), 'utf8');
+      if (!texto.includes('"adjuntos"')) continue;
+      for (const { adjuntos = [] } of JSON.parse(texto).mensajes ?? []) for (const { id } of adjuntos) enUso.add(id);
+    }
+  } catch { return; }
+  for (const nombre of guardados) {
+    // «id.png» es la copia con extensión que lee Claude Code en una terminal.
+    if (!enUso.has(nombre.replace(/\.\w+$/, ''))) fs.rmSync(ruta('adjuntos', nombre), { force: true });
   }
 }
 
@@ -372,9 +391,9 @@ function guardarConfigMcp(texto) {
 
 /* ---------- Chats ---------- */
 
-function crearChat({ titulo, proyecto = null, temporal = false }) {
+function crearChat({ titulo, proyecto = null, temporal = false, automatico = false }) {
   const ahora = Date.now();
-  const chat = { id: randomUUID(), titulo, proyecto, temporal, fijado: false, creado: ahora, modificado: ahora, mensajes: [] };
+  const chat = { id: randomUUID(), titulo, proyecto, temporal, fijado: false, ...(automatico && { automatico }), creado: ahora, modificado: ahora, mensajes: [] };
   chats.set(chat.id, chat);
   return chat;
 }
@@ -470,16 +489,96 @@ function eliminarProyecto(id) {
   }
 }
 
-// En un mismo chat, repetir el identificador actualiza el artefacto en vez de duplicarlo.
+const VERSIONES = 30;
+const PESO_VERSIONES = 4_000_000;
+const idArtefacto = (chat, identificador) => `${chat.id}:${identificador}`;
+
+// Agrega una versión. Las más viejas se van cuando son muchas o pesan demasiado.
+function anotarVersion(artefacto, version) {
+  const versiones = [...(artefacto.versiones ?? [{ titulo: artefacto.titulo, contenido: artefacto.contenido, modificado: artefacto.modificado }]).filter(({ contenido }) => contenido !== undefined), version];
+  let peso = 0;
+  const desde = versiones.findLastIndex((v) => { peso += v.contenido.length; return peso > PESO_VERSIONES; });
+  return versiones.slice(Math.max(versiones.length - VERSIONES, Math.min(desde + 1, versiones.length - 1)));
+}
+
+// En un mismo chat, repetir el identificador agrega una versión en vez de duplicar el artefacto.
 function guardarArtefacto(chat, { identificador, titulo, tipo, lenguaje, contenido }) {
-  if (chat.temporal) return;
-  const id = `${chat.id}:${identificador}`;
-  artefactos.set(id, { id, chat: chat.id, titulo, tipo, lenguaje, contenido, modificado: Date.now() });
+  if (chat.temporal) return null;
+  const id = idArtefacto(chat, identificador);
+  const previo = artefactos.get(id);
+  const modificado = Date.now();
+  const version = { titulo, contenido, modificado };
+  const versiones = previo
+    ? (previo.contenido === contenido ? anotarVersion({ ...previo, versiones: previo.versiones?.slice(0, -1) ?? [] }, version) : anotarVersion(previo, version))
+    : [version];
+  const artefacto = { id, chat: chat.id, titulo, tipo, lenguaje, contenido, modificado, versiones };
+  artefactos.set(id, artefacto);
   guardarArtefactos();
+  return artefacto;
+}
+
+// La persona corrigió el código a mano o volvió a una versión anterior.
+function cambiarArtefacto(id, { titulo, contenido }) {
+  const previo = artefactos.get(id);
+  if (!previo) throw new Error('Ese artefacto ya no está en tu biblioteca.');
+  const nuevo = { ...previo, titulo: typeof titulo === 'string' && titulo.trim() ? titulo.trim().slice(0, 200) : previo.titulo };
+  if (typeof contenido === 'string' && contenido !== previo.contenido) {
+    if (!contenido.trim()) throw new Error('El artefacto no puede quedar vacío.');
+    nuevo.contenido = contenido;
+    nuevo.modificado = Date.now();
+    nuevo.versiones = anotarVersion(previo, { titulo: nuevo.titulo, contenido, modificado: nuevo.modificado, propia: true });
+  }
+  artefactos.set(id, nuevo);
+  guardarArtefactos();
+  return nuevo;
 }
 
 function eliminarArtefacto(id) {
-  if (artefactos.delete(id)) guardarArtefactos();
+  if (!artefactos.delete(id)) return;
+  guardarArtefactos();
+  fs.rmSync(rutaGuardado(id), { force: true });
+}
+
+// Lo que un artefacto guarda para sí mismo (localStorage y window.storage).
+const PESO_GUARDADO = 5_000_000;
+const rutaGuardado = (id) => ruta('artefactos-datos', `${createHash('sha1').update(String(id)).digest('hex')}.json`);
+const leerGuardado = (id) => (artefactos.has(id) ? leer(rutaGuardado(id), null) : null);
+
+function escribirGuardado(id, valor) {
+  if (!artefactos.has(id)) return;
+  const limpio = { local: { ...valor?.local }, datos: { ...valor?.datos } };
+  if (JSON.stringify(limpio).length > PESO_GUARDADO) throw new Error('El artefacto quiere guardar más de 5 MB: no se guardó.');
+  fs.mkdirSync(ruta('artefactos-datos'), { recursive: true });
+  escribir(rutaGuardado(id), limpio);
+}
+
+// Artefactos de claude.ai que vinieron en el export. Cada uno se agrega una sola vez: si después se
+// elimina de la biblioteca, no vuelve a aparecer.
+function recuperarArtefactos(recorrer) {
+  const archivo = ruta('artefactos-recuperados.json');
+  const vistos = leer(archivo, {}); // id del artefacto → cuántas versiones tenía
+  let agregados = 0;
+  for (const chat of chats.values()) {
+    if (chat.origen !== 'claude-export') continue;
+    for (const [identificador, lista] of recorrer(chat.mensajes).versiones) {
+      const id = idArtefacto(chat, identificador);
+      const antes = vistos[id] ?? 0;
+      const previo = artefactos.get(id);
+      // Un export más nuevo puede traer más versiones. Lo que la persona cambió en Rusty no se pisa.
+      const crecio = previo && lista.length > antes && previo.contenido === lista[antes - 1]?.contenido;
+      if (antes > 0 ? !crecio : previo) continue;
+      vistos[id] = lista.length;
+      const { titulo, tipo, lenguaje, contenido } = lista.at(-1);
+      artefactos.set(id, {
+        id, chat: chat.id, titulo, tipo, lenguaje, contenido, modificado: chat.modificado,
+        versiones: lista.slice(-VERSIONES).map((v) => ({ titulo: v.titulo, contenido: v.contenido, modificado: chat.modificado })),
+      });
+      agregados += 1;
+    }
+  }
+  if (agregados > 0) guardarArtefactos();
+  escribir(archivo, vistos);
+  return agregados;
 }
 
 /* ---------- Adjuntos ---------- */
@@ -532,7 +631,10 @@ function guardarAdjunto(nombre, contenido) {
 }
 
 const leerAdjunto = (adjunto) => fs.readFileSync(rutaAdjunto(adjunto));
-const eliminarAdjunto = (adjunto) => fs.rmSync(rutaAdjunto(adjunto), { force: true });
+function eliminarAdjunto(adjunto) {
+  const archivo = rutaAdjunto(adjunto);
+  for (const extension of ['', '.png', '.jpg', '.gif', '.webp', '.pdf', '.txt']) fs.rmSync(`${archivo}${extension}`, { force: true });
+}
 
 // Los archivos de texto de una carpeta, para armar un proyecto. Omite lo oculto
 // (como .env), las dependencias y lo que no sea texto.
@@ -595,6 +697,16 @@ function agregarConector({ nombre, url }) {
   return leerConfigMcp();
 }
 
+// Apagado, un conector no se usa en los chats ni en Code, pero conserva su configuración.
+function alternarConector({ nombre, activo }) {
+  const config = configMcpEditable();
+  if (!Object.hasOwn(config.mcpServers, nombre)) throw new Error('Ese conector ya no existe.');
+  if (activo) delete config.mcpServers[nombre].disabled;
+  else config.mcpServers[nombre].disabled = true;
+  guardarConfigMcp(JSON.stringify(config));
+  return leerConfigMcp();
+}
+
 function quitarConector(nombre) {
   const config = configMcpEditable();
   if (!config.mcpServers[nombre]) throw new Error('Ese conector ya no existe.');
@@ -604,7 +716,7 @@ function quitarConector(nombre) {
 }
 
 module.exports = {
-  agregarConector, quitarConector,
+  agregarConector, alternarConector, quitarConector,
   guardarSecreto, leerSecreto, verPerfil, guardarPerfil,
   iniciar, chats, proyectos, artefactos, rutaDatos,
   verAjustes, cambiarAjustes, guardarClave, leerClave, alCambiarAjustes, permitirHerramienta, revocarPermisos,
@@ -612,5 +724,6 @@ module.exports = {
   crearChat, guardarChat, eliminarChat, restaurarChat,
   importarProyectoOficial, importarChatOficial,
   guardarProyecto, eliminarProyecto, guardarArtefacto, eliminarArtefacto,
-  guardarAdjunto, leerAdjunto, eliminarAdjunto, leerCarpeta,
+  cambiarArtefacto, idArtefacto, leerGuardado, escribirGuardado, recuperarArtefactos,
+  guardarAdjunto, leerAdjunto, eliminarAdjunto, rutaAdjunto, leerCarpeta,
 };

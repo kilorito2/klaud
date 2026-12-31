@@ -200,7 +200,7 @@ class Cliente {
         herramientas.push({
           servidor: this.nombre,
           nombre: tool.name,
-          descripcion: tool.description ?? '',
+          descripcion: tool.description ?? '', soloLee: tool.annotations?.readOnlyHint === true,
           esquema: tool.inputSchema ?? { type: 'object', properties: {} },
         });
       }
@@ -334,7 +334,7 @@ class ClienteHttp {
         herramientas.push({
           servidor: this.nombre,
           nombre: tool.name,
-          descripcion: tool.description ?? '',
+          descripcion: tool.description ?? '', soloLee: tool.annotations?.readOnlyHint === true,
           esquema: tool.inputSchema ?? { type: 'object', properties: {} },
         });
       }

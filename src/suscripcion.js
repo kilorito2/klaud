@@ -16,6 +16,7 @@ const variante = require('./variante');
 
 const SERVIDOR_PROPIO = 'rusty_app';
 const NOMBRE_ARTEFACTO = `mcp__${SERVIDOR_PROPIO}__crear_artefacto`;
+const NOMBRE_EDITAR = `mcp__${SERVIDOR_PROPIO}__editar_artefacto`;
 const NOMBRE_CODIGO = `mcp__${SERVIDOR_PROPIO}__ejecutar_codigo`;
 const MAX_SALIDA = 20_000;
 
@@ -66,7 +67,7 @@ function entorno() {
   return env;
 }
 
-function correrCli(args, { timeout = 20_000, cwd } = {}) {
+function correrCli(args, { timeout = 20_000, cwd, maxBuffer = 1024 * 1024 } = {}) {
   return new Promise((resolve) => {
     const exe = buscarCli();
     if (!exe) return resolve({ ok: false, stdout: '', stderr: 'No se encontró Claude Code.' });
@@ -74,7 +75,7 @@ function correrCli(args, { timeout = 20_000, cwd } = {}) {
     const comando = esScript ? process.execPath : exe;
     const argumentos = esScript ? [exe, ...args] : args;
     const env = esScript ? { ...entorno(), ELECTRON_RUN_AS_NODE: '1' } : entorno();
-    execFile(comando, argumentos, { timeout, cwd, windowsHide: true, env, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(comando, argumentos, { timeout, cwd, windowsHide: true, env, maxBuffer }, (error, stdout, stderr) => {
       resolve({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || error?.message || '' });
     });
   });
@@ -185,6 +186,8 @@ function carpetaSandbox() {
 
 function nombreVisible(nombre) {
   if (nombre === NOMBRE_ARTEFACTO) return 'crear_artefacto';
+  if (nombre === NOMBRE_EDITAR) return 'editar_artefacto';
+  if (nombre.startsWith(`mcp__${SERVIDOR_PROPIO}__`) && /__(duet_\w+|leer_memoria|buscar_chats)$/.test(nombre)) return nombre.slice(`mcp__${SERVIDOR_PROPIO}__`.length);
   if (nombre === NOMBRE_CODIGO) return 'code_execution';
   return nombre;
 }
@@ -254,34 +257,33 @@ function ejecutarJs(codigo) {
 
 /* ---------- Herramientas propias (MCP en proceso) y conectores ---------- */
 
-function servidorPropio(sdk, { alCrearArtefacto, alBuscarChats, plugins }) {
+// Del esquema JSON de las herramientas propias (textos, opciones, listas y objetos) al que pide el SDK.
+function aZod(z, esquema) {
+  const { type, description, items, properties, required = [] } = esquema;
+  let salida;
+  if (esquema.enum) salida = z.enum(esquema.enum);
+  else if (type === 'array') salida = z.array(aZod(z, items));
+  else if (type === 'object') salida = z.object(formaZod(z, { properties, required }));
+  else salida = z.string();
+  return description ? salida.describe(description) : salida;
+}
+const formaZod = (z, { properties, required = [] }) => Object.fromEntries(
+  Object.entries(properties).map(([clave, valor]) => [clave, required.includes(clave) ? aZod(z, valor) : aZod(z, valor).optional()]),
+);
+
+function servidorPropio(sdk, { alArtefacto, propias, alBuscarChats, plugins }) {
   const { tool, createSdkMcpServer, z } = sdk;
   const herramientas = [];
+  const agregar = ({ name, description, input_schema }, atender) => herramientas.push(tool(name, description, formaZod(z, input_schema), async (entrada) => {
+    try {
+      return { content: [{ type: 'text', text: atender(entrada ?? {}) }] };
+    } catch (error) {
+      return { content: [{ type: 'text', text: error.message }], isError: true };
+    }
+  }));
+  for (const propia of propias) agregar(propia, propia.atender);
   if (plugins.artefactos) {
-    herramientas.push(tool(
-      'crear_artefacto',
-      apiClaude.ARTEFACTO.description,
-      {
-        identificador: z.string().describe('Nombre corto y estable, en minúsculas y con guiones'),
-        titulo: z.string().describe('Título breve para mostrar'),
-        tipo: z.enum(['html', 'svg', 'markdown', 'codigo']).describe('Tipo de artefacto'),
-        lenguaje: z.string().optional().describe('Lenguaje de programación, solo para el tipo codigo'),
-        contenido: z.string().describe('El contenido completo'),
-      },
-      async (entrada) => {
-        const { identificador, titulo, tipo, contenido, lenguaje } = entrada ?? {};
-        const completo = [identificador, titulo, contenido].every((valor) => typeof valor === 'string' && valor !== '');
-        if (!completo || !apiClaude.ARTEFACTO.input_schema.properties.tipo.enum.includes(tipo)) {
-          return { content: [{ type: 'text', text: 'Faltan datos: revisa identificador, titulo, tipo y contenido.' }], isError: true };
-        }
-        try {
-          alCrearArtefacto({ identificador, titulo, tipo, lenguaje, contenido });
-        } catch (error) {
-          return { content: [{ type: 'text', text: `No se pudo guardar el artefacto: ${error.message}` }], isError: true };
-        }
-        return { content: [{ type: 'text', text: 'El artefacto ya se muestra al usuario.' }] };
-      },
-    ));
+    for (const definicion of [apiClaude.ARTEFACTO, apiClaude.EDITAR_ARTEFACTO]) agregar(definicion, (entrada) => alArtefacto(definicion.name, entrada));
   }
   if (alBuscarChats) {
     herramientas.push(tool(
@@ -301,7 +303,7 @@ function servidorPropio(sdk, { alCrearArtefacto, alBuscarChats, plugins }) {
     ));
   }
   if (herramientas.length === 0) return null;
-  return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas });
+  return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas, alwaysLoad: true });
 }
 
 // Los conectores con sesión propia pasan por la conexión que ya tiene Rusty: así su token no sale
@@ -317,7 +319,7 @@ async function puenteConectores(conectores, nombres) {
     if (propias.length === 0) continue;
     const instance = new Server({ name: nombre, version: app.getVersion() }, { capabilities: { tools: {} } });
     instance.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: propias.map(({ nombre: name, descripcion, esquema }) => ({ name, description: descripcion, inputSchema: esquema })),
+      tools: propias.map(({ nombre: name, descripcion, esquema, soloLee = false }) => ({ name, description: descripcion, inputSchema: esquema, annotations: { readOnlyHint: soloLee } })),
     }));
     instance.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
       try {
@@ -412,8 +414,7 @@ function bloqueAdjuntoTexto(adjunto, limite = 80_000) {
 }
 
 function construirBloquesUsuario(chat, turno, proyecto) {
-  const indiceTurno = chat.mensajes.indexOf(turno);
-  const previos = chat.mensajes.slice(0, indiceTurno);
+  const previos = apiClaude.recortar(chat, turno);
   const usuario = previos.at(-1);
   const anteriores = previos.slice(0, Math.max(0, previos.length - 1));
   const bloques = [];
@@ -433,7 +434,8 @@ function construirBloquesUsuario(chat, turno, proyecto) {
   }
 
   let historial = textoHistorial(anteriores);
-  if (historial.length > 80_000) historial = `[…historial recortado…]\n${historial.slice(-80_000)}`;
+  const largo = chat.duet ? 30_000 : 80_000;
+  if (historial.length > largo) historial = `[…historial recortado…]\n${historial.slice(-largo)}`;
   if (historial) secciones.push(`Historial de la conversación:\n${historial}`);
   if (secciones.length) bloques.push({ type: 'text', text: `<contexto>\n${secciones.join('\n\n')}\n</contexto>` });
 
@@ -465,7 +467,8 @@ function construirBloquesUsuario(chat, turno, proyecto) {
 
 // SOLO_LO_NUESTRO: sin `strictMcpConfig`, Claude Code suma los conectores de la cuenta de
 // claude.ai con todas sus herramientas. Con muchos conectores eso superaba el millón de tokens
-// por mensaje: gastaba cuota de más y el chat fallaba según cuáles llegaran a conectarse.
+// por mensaje: gastaba cuota de más y el chat fallaba según cuáles llegaran a conectarse. Por eso
+// van solo los que la persona eligió, y Claude busca sus herramientas cuando las necesita.
 function herramientasBuiltin(ajustes) {
   if (ajustes.herramientas === 'ninguna') return [];
   const lista = [];
@@ -474,7 +477,18 @@ function herramientasBuiltin(ajustes) {
   return lista;
 }
 
-async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso }) {
+// Los conectores de la cuenta tardan un momento en conectarse: sin esperar, Claude no los ve en el primer
+// mensaje. Si alguno se demora, el mensaje sale igual.
+async function esperarConectores(consulta, senal, tope = 10_000) {
+  const hasta = Date.now() + tope;
+  while (!senal.aborted && Date.now() < hasta) {
+    const estados = await consulta.mcpServerStatus().catch(() => []);
+    if (!estados.some(({ status }) => status === 'pending')) return;
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
+  }
+}
+
+async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alArtefacto, alBuscarChats, conectores, alPedirPermiso, propias: extras = [], extra, elegidos: pedidos }) {
   if (!buscarCli()) {
     const error = new Error('claude_no_encontrada');
     error.code = 'CLI_NO_ENCONTRADA';
@@ -486,13 +500,20 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
     : ajustes.plugins;
   const permitidas = herramientasBuiltin(ajustes);
   const propias = [];
-  if (plugins.artefactos) propias.push(NOMBRE_ARTEFACTO);
+  if (plugins.artefactos) propias.push(NOMBRE_ARTEFACTO, NOMBRE_EDITAR);
+  for (const { name } of extras) propias.push(`mcp__${SERVIDOR_PROPIO}__${name}`);
   if (plugins.codigo) propias.push(NOMBRE_CODIGO);
+  const elegidos = ajustes.herramientas === 'ninguna' ? null : pedidos;
+  const deCuenta = elegidos?.conectores ?? {};
+  const skills = elegidos?.skills ?? null;
+  if (Object.keys(deCuenta).length) permitidas.push('ToolSearch');
+  if (skills) permitidas.push('Skill');
   const allowedTools = [...permitidas, ...propias];
-  const servidor = servidorPropio(sdk, { alCrearArtefacto, alBuscarChats: ajustes.buscarChats && ajustes.herramientas !== 'ninguna' ? alBuscarChats : null, plugins });
+  const servidor = servidorPropio(sdk, { alArtefacto, propias: extras, alBuscarChats: ajustes.buscarChats && ajustes.herramientas !== 'ninguna' ? alBuscarChats : null, plugins });
   const conSesion = conectores?.conSesion() ?? [];
   const externos = ajustes.herramientas === 'ninguna' ? {} : { ...conectoresSdk(conSesion), ...(await puenteConectores(conectores, conSesion)) };
-  const mcpServers = { ...externos, ...(servidor ? { [SERVIDOR_PROPIO]: servidor } : {}) };
+  const conChrome = ajustes.chromeChat && ajustes.herramientas !== 'ninguna' && !variante.distribuible;
+  const mcpServers = { ...deCuenta, ...externos, ...(servidor ? { [SERVIDOR_PROPIO]: servidor } : {}) };
   const catalogo = catalogoConectores(conectores);
 
   const bloques = construirBloquesUsuario(chat, turno, proyecto);
@@ -511,11 +532,14 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
 
   const canUseTool = async (toolName, input, options = {}) => {
     if (toolName.startsWith(`mcp__${SERVIDOR_PROPIO}__`)) return { behavior: 'allow', updatedInput: input ?? {} };
+    if (['Skill', 'ToolSearch'].includes(toolName) && permitidas.includes(toolName)) return { behavior: 'allow', updatedInput: input ?? {} };
+    // Una Skill puede tener más archivos: se leen los suyos y ninguno más.
+    if (toolName === 'Read' && skills?.contiene(input?.file_path)) return { behavior: 'allow', updatedInput: input };
     if (!toolName.startsWith('mcp__')) return { behavior: 'deny', message: 'Esa herramienta no está disponible en el chat.' };
     let info = catalogo.get(toolName);
     if (!info) {
       const servidorNombre = options?.mcpServer?.name;
-      const prefijo = `mcp__${servidorNombre}__`;
+      const prefijo = `mcp__${String(servidorNombre).replace(/[^A-Za-z0-9_-]/g, '_')}__`;
       const resto = toolName.replace(/^mcp__/, '');
       const [servidorPorNombre, ...restoHerramienta] = resto.split('__');
       const servidor = servidorNombre ?? servidorPorNombre;
@@ -527,10 +551,11 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
     if (!info) return { behavior: 'deny', message: 'Esa herramienta no está disponible.' };
     if (typeof alPedirPermiso !== 'function') return { behavior: 'deny', message: 'No se pueden autorizar herramientas en este contexto.' };
     const decision = await alPedirPermiso({
-      clave: info.clave, servidor: info.servidor, herramienta: info.herramienta, entrada: input ?? {},
+      clave: info.clave, servidor: info.servidor.replace(/^claude\.ai /, ''), herramienta: info.herramienta, entrada: input ?? {},
     });
     if (senal.aborted) return { behavior: 'deny', message: 'El usuario detuvo la respuesta.' };
     if (decision === 'denegar') return { behavior: 'deny', message: 'El usuario no autorizó esta acción.' };
+    if (decision === 'espera') return { behavior: 'deny', message: apiClaude.ESPERA_PERMISO };
     return { behavior: 'allow', updatedInput: input ?? {} };
   };
 
@@ -538,10 +563,14 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
     pathToClaudeCodeExecutable: buscarCli(),
     systemPrompt: apiClaude.instrucciones({
       proyecto, herramientas: ajustes.herramientas, plugins: ajustes.plugins,
-      instruccionesPersonales: ajustes.instruccionesPersonales, apodo: ajustes.apodo, trabajo: ajustes.trabajo,
+      instruccionesPersonales: ajustes.instruccionesPersonales, apodo: ajustes.apodo, trabajo: ajustes.trabajo, extra,
     }),
-    tools: permitidas,
+    tools: skills ? [...permitidas, 'Read'] : permitidas, // `Read` no va en allowedTools: pasa por canUseTool
     allowedTools,
+    ...(skills && {
+      plugins: [{ type: 'local', path: skills.carpeta, skipMcpDiscovery: true }], skills: skills.nombres,
+      settings: { disableSkillShellExecution: true }, settingsDelivery: 'argv',
+    }),
     permissionMode: 'default',
     settingSources: [],
     mcpServers,
@@ -551,7 +580,8 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
     persistSession: false,
     model: modeloAlias(ajustes.modelo),
     ...(ajustes.esfuerzo ? { effort: ajustes.esfuerzo } : {}),
-    maxTurns: 12,
+    maxTurns: conChrome ? 60 : chat.duet || skills || Object.keys(deCuenta).length ? 30 : 12, // navegar lleva muchos pasos
+    ...(conChrome && { extraArgs: { chrome: null } }),
     includePartialMessages: true,
     cwd: carpetaSandbox(),
     env: entorno(),
@@ -574,8 +604,13 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alC
   const visibleParcial = () => parcial.filter(Boolean).map(({ _json, ...resto }) => resto);
 
   try {
-    const entrada = (async function* () { yield mensajeUsuario; })();
-    for await (const evento of sdk.query({ prompt: entrada, options: opciones })) {
+    let consulta = null;
+    const entrada = (async function* () {
+      if (Object.keys(deCuenta).length) await esperarConectores(consulta, senal);
+      yield mensajeUsuario;
+    })();
+    consulta = sdk.query({ prompt: entrada, options: opciones });
+    for await (const evento of consulta) {
       if (senal.aborted) break;
       if (evento.type === 'rate_limit_event') {
         uso.registrar(evento);
@@ -728,7 +763,8 @@ async function consultarUsoTexto() {
   return uso.registrarTexto(salida.result);
 }
 
-async function consultarUsoSdk() {
+// Abre Claude Code sin mandarle ningún mensaje, le hace una consulta y lo cierra: no gasta cuota.
+async function consultarSinMensaje(preguntar, { opciones = {}, espera = ESPERA_USO, tema }) {
   const sdk = await cargarSdk();
   const aborter = new AbortController();
   let soltar;
@@ -738,7 +774,7 @@ async function consultarUsoSdk() {
     options: {
       pathToClaudeCodeExecutable: buscarCli(),
       tools: [], mcpServers: {}, strictMcpConfig: true, settingSources: [], persistSession: false,
-      cwd: carpetaSandbox(), env: entorno(), abortController: aborter,
+      cwd: carpetaSandbox(), env: entorno(), abortController: aborter, ...opciones,
     },
   });
   // Hay que leer la salida para que lleguen las respuestas; al cortar, termina con un error esperado.
@@ -747,17 +783,13 @@ async function consultarUsoSdk() {
     .catch((error) => { caida = error; });
   let limite;
   try {
-    // El SDK marca este método como experimental: si una versión futura lo cambia, se avisa.
-    const pedir = consulta.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
-    if (typeof pedir !== 'function') throw Object.assign(new Error('Esta versión de Claude Code no permite consultar los límites del plan.'), { code: 'SIN_CONSULTA' });
-    const respuesta = await Promise.race([
-      pedir.call(consulta, { skipBehaviors: true }),
-      lectura.then(() => { throw caida ?? new Error('Claude Code se cerró antes de informar los límites.'); }),
+    return await Promise.race([
+      preguntar(consulta),
+      lectura.then(() => { throw caida ?? new Error(`Claude Code se cerró antes de informar ${tema}.`); }),
       new Promise((_resolve, reject) => {
-        limite = setTimeout(() => reject(new Error('Claude Code tardó demasiado en informar los límites.')), ESPERA_USO);
+        limite = setTimeout(() => reject(new Error(`Claude Code tardó demasiado en informar ${tema}.`)), espera);
       }),
     ]);
-    return uso.registrarConsulta(respuesta);
   } finally {
     clearTimeout(limite);
     soltar();
@@ -765,7 +797,38 @@ async function consultarUsoSdk() {
   }
 }
 
-/* ---------- Consultas simples: título y Claude Duet ---------- */
+const consultarUsoSdk = () => consultarSinMensaje(async (consulta) => {
+  // El SDK marca este método como experimental: si una versión futura lo cambia, se avisa.
+  const pedir = consulta.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+  if (typeof pedir !== 'function') throw Object.assign(new Error('Esta versión de Claude Code no permite consultar los límites del plan.'), { code: 'SIN_CONSULTA' });
+  return uso.registrarConsulta(await pedir.call(consulta, { skipBehaviors: true }));
+}, { tema: 'los límites' });
+
+// Los conectores que la persona agregó en su cuenta de Claude, con su estado. Se conectan de a poco:
+// se espera a que terminen, y si alguno tarda se informa como está.
+const conectoresCuenta = () => consultarSinMensaje(async (consulta) => {
+  const hasta = Date.now() + 12_000;
+  for (;;) {
+    const lista = (await consulta.mcpServerStatus()).filter(({ scope }) => scope === 'claudeai');
+    if (!lista.some(({ status }) => status === 'pending') || Date.now() > hasta) {
+      return lista.map(({ name, status, tools, config }) => ({
+        nombre: name.replace(/^claude\.ai /, ''), clave: name, estado: status,
+        herramientas: (tools ?? []).map((tool) => ({ nombre: tool.name, soloLee: tool.annotations?.readOnly === true })),
+        config: config?.type === 'claudeai-proxy' ? { type: config.type, url: config.url, id: config.id } : null,
+      }));
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 700); });
+  }
+}, { tema: 'tus conectores', espera: 25_000, opciones: { strictMcpConfig: false } });
+
+// Las Skills y los comandos que Claude Code ofrece en una carpeta. Lo que trae la carpeta se lee solo si
+// la persona ya confía en ella.
+const comandosCode = ({ carpeta, confiada }) => consultarSinMensaje((consulta) => consulta.supportedCommands(), {
+  tema: 'sus comandos',
+  opciones: { cwd: carpeta || carpetaSandbox(), tools: undefined, settingSources: confiada ? undefined : ['user'], settings: { disableAllHooks: true }, settingsDelivery: 'argv' },
+});
+
+/* ---------- Consultas simples: título y comparación de modelos ---------- */
 
 async function consultaSimple({ prompt, system, modelo, esfuerzo, maxTurns = 1, senal }) {
   if (!buscarCli()) {
@@ -835,6 +898,11 @@ async function ponerTitulo(texto) {
   return titulo ? titulo.slice(0, 80) : null;
 }
 
+// Una consulta suelta, sin herramientas ni historial: la usan los artefactos.
+const preguntar = ({ texto, modelo, senal }) => consultaSimple({
+  prompt: texto, system: 'Respondes a una página que te consulta por código. Entrega solo lo que pide, en el formato que pide.', modelo, esfuerzo: 'low', senal,
+});
+
 async function dueto({ modeloA, modeloB, texto, esfuerzo, senal }) {
   const pedir = async (modelo) => {
     try {
@@ -842,7 +910,7 @@ async function dueto({ modeloA, modeloB, texto, esfuerzo, senal }) {
         prompt: texto,
         system:
           'Eres Claude, el asistente de Anthropic, dentro de una aplicación de escritorio. Responde en el idioma del usuario. ' +
-          'Puedes usar Markdown. Estás participando en un "dúo" junto a otro modelo que responde el mismo pedido: da tu mejor ' +
+          'Puedes usar Markdown. Otro modelo responde el mismo pedido para compararlos: da tu mejor ' +
           'respuesta de forma autónoma, sin mencionar al otro modelo salvo que sea útil.',
         modelo,
         esfuerzo,
@@ -865,7 +933,7 @@ async function dueto({ modeloA, modeloB, texto, esfuerzo, senal }) {
 
 module.exports = {
   SERVIDOR_PROPIO, NOMBRE_ARTEFACTO, NOMBRE_CODIGO,
-  buscarCli, refrescarEstado, asegurarEstado, estadoCached, explicarError, ejecutarJs,
-  responder, ponerTitulo, dueto, actualizarUso,
+  buscarCli, correrCli, conectoresCuenta, comandosCode, consultarSinMensaje, puenteConectores, cargarSdk, refrescarEstado, asegurarEstado, estadoCached, explicarError, ejecutarJs,
+  responder, ponerTitulo, preguntar, dueto, actualizarUso,
   cerrarSesion,
 };

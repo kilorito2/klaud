@@ -4,10 +4,13 @@ const {
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { crearMenu, abrirMenu } = require('./menu');
+const idioma = require('./idioma');
 const acerca = require('./acerca');
 const chats = require('./chats');
 const artefactos = require('./artefactos');
+const navegador = require('./navegador');
 const datos = require('./datos');
 const variante = require('./variante');
 const avisos = require('./avisos');
@@ -104,6 +107,9 @@ function aplicarZoomBase(win) {
   }
 }
 
+const INTERFAZ = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+const esPanel = (url) => url.startsWith(`${INTERFAZ}?panel=1`);
+
 function confine(contents, win) {
   // Los enlaces se abren en el navegador; la ventana y los artefactos no van a otro sitio.
   contents.setWindowOpenHandler(({ url }) => {
@@ -111,22 +117,26 @@ function confine(contents, win) {
     return { action: 'deny' };
   });
   contents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame ? event.url !== contents.getURL() : !artefactos.esVista(event.url)) event.preventDefault();
+    // Además de los artefactos, la vista dividida carga la propia interfaz en un marco.
+    if (event.isMainFrame ? event.url !== contents.getURL() : !artefactos.esVista(event.url) && !esPanel(event.url)) event.preventDefault();
   });
 }
 
 // Navegador del panel de Code: páginas ajenas, sin acceso a Rusty ni al sistema. La partición la
 // decide esta función y no la página, según Configuración → Code → Conservar cookies.
 function protegerNavegador(win) {
+  let sesionNueva = null;
   win.webContents.on('will-attach-webview', (event, preferencias, params) => {
     const sesion = /^navegador-([\w-]{1,80})$/.exec(params.partition ?? '')?.[1];
     if (!sesion || !/^https?:\/\//i.test(params.src ?? '')) { event.preventDefault(); return; }
+    sesionNueva = sesion;
     delete preferencias.preload;
     Object.assign(preferencias, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false });
     const cookies = chats.preferenciasCodigo().cookies;
     preferencias.partition = cookies === 'compartidas' ? 'persist:navegador' : cookies === 'sesion' ? `persist:navegador-${sesion}` : 'navegador';
   });
   win.webContents.on('did-attach-webview', (_event, contenido) => {
+    navegador.registrar(sesionNueva, contenido);
     contenido.session.setPermissionRequestHandler((_contenido, _permiso, responder) => responder(false));
     contenido.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) contenido.loadURL(url).catch(() => {});
@@ -158,7 +168,7 @@ function toggleQuick() {
       movable: true,
       skipTaskbar: true,
       alwaysOnTop: true,
-      title: 'Rusty: pregunta rápida',
+      title: idioma.t('Rusty: pregunta rápida'),
       icon: recurso('icon.png'),
       backgroundColor: fondoActual(),
       webPreferences: {
@@ -178,7 +188,9 @@ function toggleQuick() {
     quickWindow.on('closed', () => { quickWindow = null; });
     quickWindow.on('show', () => { posicionarRapida(); });
     quickWindow.webContents.on('did-finish-load', () => { quickWindow?.setBackgroundColor(fondoActual()); });
-    quickWindow.loadFile(path.join(__dirname, 'renderer', 'rapida.html'));
+    quickWindow.loadFile(path.join(__dirname, 'renderer', 'rapida.html'), {
+      query: { idioma: datos.verAjustes().idioma, marca: variante.distribuible ? 'propia' : '' },
+    });
   }
   if (quickWindow.isVisible()) {
     quickWindow.hide();
@@ -269,16 +281,20 @@ function crearBandeja() {
   }
   tray = new Tray(imagen);
   tray.setToolTip('Rusty');
+  ponerMenuBandeja();
+  tray.on('click', () => mostrarPrincipal());
+  tray.on('double-click', () => mostrarPrincipal());
+}
+
+function ponerMenuBandeja() {
   tray.setContextMenu(
-    Menu.buildFromTemplate([
+    Menu.buildFromTemplate(idioma.menu([
       { label: 'Abrir Rusty', click: () => mostrarPrincipal() },
       { label: 'Pregunta rápida', click: () => toggleQuick() },
       { type: 'separator' },
       { label: 'Salir', click: () => { quitting = true; app.quit(); } },
-    ]),
+    ])),
   );
-  tray.on('click', () => mostrarPrincipal());
-  tray.on('double-click', () => mostrarPrincipal());
 }
 
 // Atajo global de un ajuste. Si no se puede registrar, queda el anterior y se explica por qué.
@@ -480,12 +496,16 @@ function registrarSistema() {
     clase: 'completada', titulo: 'Rusty', cuerpo: 'Así se ven los avisos de Rusty.', siempre: true,
   }) ?? 'no');
 
+  atenderSistema('sistema:elegir-carpeta', async (_valor, event) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title: idioma.t('Elegir una carpeta'), properties: ['openDirectory', 'createDirectory'] });
+    return canceled ? null : filePaths[0];
+  });
   atenderSistema('actualizar:ver', () => actualizador.ver());
   atenderSistema('actualizar:buscar', () => actualizador.buscar());
   atenderSistema('actualizar:instalar', () => actualizador.instalar(() => salir()));
   atenderSistema('actualizar:origen', async (_valor, event) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
-      title: 'Carpeta donde se publican las versiones nuevas', properties: ['openDirectory'],
+      title: idioma.t('Carpeta donde se publican las versiones nuevas'), properties: ['openDirectory'],
     });
     if (canceled) return null;
     datos.cambiarAjustes({ origenActualizaciones: filePaths[0] });
@@ -517,11 +537,18 @@ app.whenReady().then(async () => {
   app.setAboutPanelOptions({
     applicationName: 'Rusty',
     applicationVersion: app.getVersion(),
-    copyright: 'Clon local de Claude Desktop para la API de Claude',
+    copyright: variante.distribuible ? 'Aplicación independiente para la API de Claude' : 'Clon local de Claude Desktop para la API de Claude',
     credits: 'Electron · Anthropic SDK · Claude Code CLI · MCP',
   });
   nativeTheme.themeSource = 'dark';
-  datos.alCambiarAjustes(aplicarNativo);
+  datos.alCambiarAjustes((ajustes, cambios) => {
+    aplicarNativo(ajustes, cambios);
+    if (Object.hasOwn(cambios, 'idioma')) {
+      instalarMenu();
+      ponerMenuBandeja();
+      quickWindow?.destroy(); // Se vuelve a crear en el idioma nuevo.
+    }
+  });
   artefactos.iniciar();
   avisos.iniciar({ ventana: () => mainWindow, abrir: (destino) => mostrarPrincipal(destino) });
   energia.iniciar({ trabajando: chats.trabajando });
@@ -572,13 +599,12 @@ app.whenReady().then(async () => {
 
   // Como la ventana no tiene marco, el menú no se dibuja solo: esto activa sus
   // atajos, y se abre con el botón de las tres rayas.
-  const menu = crearMenu({
-    nuevaVentana: (ruta) => createWindow(ruta),
-    cambiarZoom,
-    toggleQuick,
-    mostrarPrincipal,
-  });
-  Menu.setApplicationMenu(menu);
+  let menu;
+  const instalarMenu = () => {
+    menu = crearMenu({ nuevaVentana: (ruta) => createWindow(ruta), cambiarZoom, toggleQuick, mostrarPrincipal });
+    Menu.setApplicationMenu(menu);
+  };
+  instalarMenu();
   ipcMain.handle('menu:abrir', (event, estado) =>
     abrirMenu(menu, BrowserWindow.fromWebContents(event.sender), estado),
   );

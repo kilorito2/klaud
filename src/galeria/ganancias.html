@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; padding: 30px 22px; background: #fff; color: #14213d; font: 15px/1.5 'Segoe UI', system-ui, sans-serif }
+  main { max-width: 780px; margin: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 30px } h1 { font: 700 26px/1.15 'Segoe UI', sans-serif; letter-spacing: -.02em; margin-bottom: 18px }
+  label { display: grid; grid-template-columns: 1fr auto; margin-bottom: 16px } output { font-weight: 700; font-variant-numeric: tabular-nums } input { grid-column: 1 / -1; width: 100%; margin-top: 6px; accent-color: #2f5bea }
+  .panel { padding: 24px; border-radius: 20px; background: #14213d; color: #fff } .panel p { color: #aebbe0 } .grande { font: 700 44px/1.15 'Segoe UI', sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums } .grande.menos { color: #ff9d8a }
+  .mes { display: flex; align-items: flex-end; gap: 5px; height: 110px; margin: 22px 0 14px } .mes i { flex: 1; border-radius: 4px 4px 0 0; background: #5f86ff }
+</style>
+<main><section><h1></h1><form></form></section><section class="panel"><p id="t1"></p><div class="grande"></div><div class="mes"></div><p id="t2"></p><p id="t3"></p></section></main>
+<script>
+const EN = document.documentElement.lang === 'en', T = (es, en) => (EN ? en : es), $ = (s) => document.querySelector(s), plata = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString(EN ? 'en' : 'es');
+const CAMPOS = { precio: [T('Precio de venta', 'Sale price'), 12000, 500, 50000, 500, plata], costo: [T('Costo por unidad', 'Cost per unit'), 5500, 0, 40000, 250, plata], comision: [T('Comisión', 'Commission'), 12, 0, 40, 1, (n) => `${n}%`], cantidad: [T('Ventas por mes', 'Sales per month'), 85, 1, 500, 1, String], fijos: [T('Gastos fijos por mes', 'Fixed costs per month'), 120000, 0, 800000, 10000, plata] };
+$('h1').textContent = T('¿Cuánto me queda?', 'How much do I keep?');
+for (const [id, [n, valor, min, max, step]] of Object.entries(CAMPOS)) { const l = document.createElement('label'), o = document.createElement('output'), i = Object.assign(document.createElement('input'), { type: 'range', name: id, min, max, step }); i.value = valor; l.append(n, o, i); $('form').append(l); }
+function calcular() {
+  const v = Object.fromEntries(Object.keys(CAMPOS).map((id) => [id, Number($(`[name=${id}]`).value)]));
+  for (const id in CAMPOS) $(`[name=${id}]`).previousSibling.textContent = CAMPOS[id][5](v[id]);
+  const unidad = v.precio * (1 - v.comision / 100) - v.costo, mes = unidad * v.cantidad - v.fijos;
+  $('#t1').textContent = T('Ganancia por mes', 'Profit per month'); $('.grande').textContent = plata(mes); $('.grande').classList.toggle('menos', mes < 0);
+  $('.mes').replaceChildren(...Array.from({ length: 12 }, (_, i) => { const b = document.createElement('i'); b.style.cssText = `height:${mes > 0 ? (i + 1) / 12 * 100 : 4}%`; b.title = plata(mes * (i + 1)); return b; }));
+  $('#t2').textContent = T(`En un año: ${plata(mes * 12)}`, `In a year: ${plata(mes * 12)}`);
+  $('#t3').textContent = unidad > 0 ? T(`Cubrís los gastos con ${Math.ceil(v.fijos / unidad)} ventas por mes.`, `You break even at ${Math.ceil(v.fijos / unidad)} sales per month.`) : T('Con este precio perdés plata en cada venta.', 'At this price you lose money on every sale.');
+}
+$('form').oninput = calcular; calcular();
+</script>
+</html>

@@ -1,6 +1,7 @@
 // Terminales en vivo: cuando alguien escribe `claude` en cualquier terminal, la sesión aparece
 // en Rusty, se sigue en tiempo real (leyendo la transcripción que escribe Claude Code) y se
 // maneja desde acá: lo que se envía se teclea en esa misma terminal, no en una copia.
+const adjuntosCode = require('./adjuntos-code');
 const codigo = require('./codigo');
 const remoto = require('./remoto');
 const { escribirEnConsola } = require('./terminal');
@@ -84,17 +85,47 @@ function enTurno(accion) {
   return resultado;
 }
 
-function enviar({ id, texto }) {
+function enviar({ id, texto, adjuntos }) {
+  adjuntos = adjuntosCode.validos(adjuntos);
   // Sin caracteres de control: podrían funcionar como teclas dentro de la terminal.
   // eslint-disable-next-line no-control-regex
   const limpio = String(texto ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim();
-  if (!limpio) throw new Error('El mensaje está vacío.');
+  if (!limpio && adjuntos.length === 0) throw new Error('El mensaje está vacío.');
   return enTurno(async () => {
     const actual = buscar(id);
     // Con un permiso o un menú abierto, el texto elegiría una opción en vez de ser un mensaje.
     if (!['idle', 'busy'].includes(actual.estado)) throw new Error('Esa terminal espera una respuesta (un permiso, una pregunta o un menú). Respondela primero.');
-    await escribirEnConsola(actual.pid, { texto: limpio, tecla: 'enter', apartar: true });
+    await escribirEnConsola(actual.pid, { texto: adjuntosCode.paraTerminal(limpio, adjuntos), tecla: 'enter', apartar: true });
     return { sesion: codigo.abrir(id), enCola: actual.estado === 'busy' };
+  });
+}
+
+// Los comandos con los que Claude Code cambia lo mismo en la terminal.
+function comandosDe({ modelo, esfuerzo, ultracode, compactar }) {
+  if (typeof modelo === 'string' && /^claude-[\w.-]{2,60}$/.test(modelo)) return [`/model ${modelo}`];
+  if (codigo.ESFUERZOS.has(esfuerzo)) return [`/effort ${esfuerzo}`];
+  if (typeof ultracode === 'boolean') return [`/effort ultracode${ultracode ? '' : ' off'}`];
+  if (codigo.TAMANIOS.includes(compactar)) return [`/autocompact ${compactar ? `${compactar / 1000}k` : 'auto'}`];
+  return [];
+}
+
+function ajustar({ id, ...cambios }) {
+  const [comando] = comandosDe(cambios);
+  if (!comando) throw new Error('Ese cambio no se puede hacer en una terminal.');
+  return enTurno(async () => {
+    const actual = buscar(id);
+    if (actual.estado !== 'idle') throw new Error('La terminal está ocupada. Probá cuando termine.');
+    await escribirEnConsola(actual.pid, { texto: comando, tecla: 'enter', apartar: true });
+    if (!comando.startsWith('/model')) return true;
+    // Con la conversación empezada, `/model` pide confirmar: ya se eligió en Rusty.
+    for (let i = 0; i < 10; i += 1) {
+      await new Promise((listo) => { setTimeout(listo, 250); });
+      const { estado, esperando } = buscar(id);
+      if (estado !== 'waiting') continue;
+      if (esperando === 'dialog open') await escribirEnConsola(actual.pid, { tecla: 'enter' });
+      break;
+    }
+    return true;
   });
 }
 
@@ -128,4 +159,4 @@ function iniciar(opciones) {
 
 const cerrar = () => clearInterval(reloj);
 
-module.exports = { iniciar, cerrar, tiene, enviar, detener, responder, revisar };
+module.exports = { iniciar, cerrar, tiene, comandosDe, ajustar, enviar, detener, responder, revisar };

@@ -161,14 +161,9 @@ async function migrarLocal({ auto = true } = {}) {
       const titulos = titulosClaudeCode();
       const vistas = new Set(estado.sesionesVistas ?? []);
       for (const sesion of codigo.verTodo().sesiones) if (sesion.cliId) vistas.add(sesion.cliId);
-      // En tandas para no congelar la interfaz mientras se leen historiales grandes.
-      for (let vuelta = 0; vuelta < 1000; vuelta += 1) {
-        const importadas = codigo.importarSesionesCli({ limite: 6, archivos: 2000, saltar: vistas, titulos });
-        resultado.sesiones += importadas.importadas;
-        for (const cliId of importadas.cliIds ?? []) vistas.add(cliId);
-        if (importadas.importadas === 0) break;
-        await new Promise((listo) => setImmediate(listo));
-      }
+      const importadas = await codigo.importarTodasCli({ saltar: vistas, titulos });
+      resultado.sesiones = importadas.length;
+      for (const cliId of importadas) vistas.add(cliId);
       for (const sesion of codigo.verTodo().sesiones) if (sesion.cliId) vistas.add(sesion.cliId);
       resultado.titulos = codigo.aplicarTitulosOficiales(titulos);
       estado.sesionesVistas = [...vistas];

@@ -1,8 +1,11 @@
 // Cuadro de texto del chat: mensaje, adjuntos, proyecto, modelo y herramientas.
+import { readFiles, recibirArchivos, verPendientes } from './adjuntos.js';
+import { t } from './idioma.js';
 import { attempt, data, findChat, findProject, navigate, onData, onRoute, refresh, request, route } from './store.js';
 import { openSettings } from './settings.js';
 import { newProject } from './projects.js';
 import { $, h, icon, iconButton, openMenu, toast } from './ui.js';
+import { menusDelChat } from './elegidos.js';
 
 const box = $('#chat-box');
 const input = $('#prompt-chat');
@@ -45,7 +48,7 @@ export function updateComposer() {
   voiceButton.hidden = !sendButton.hidden || !stopButton.hidden;
 
   const projectId = inChat ? (findChat(route().id)?.proyecto ?? openChat?.proyecto) : draftProject;
-  projectButton.firstElementChild.textContent = findProject(projectId)?.nombre ?? 'Proyecto o carpeta';
+  projectButton.firstElementChild.textContent = findProject(projectId)?.nombre ?? t('Proyecto o carpeta');
 
   const { modelo, esfuerzo, herramientas } = data.ajustes;
   const name = (list, id) => list.find((item) => item.id === id)?.nombre ?? id;
@@ -74,33 +77,11 @@ export function setConversation(chat, isRunning) {
 /* ---------- Adjuntos ---------- */
 
 function renderChips() {
-  chips.replaceChildren(
-    ...attachments.map((file) =>
-      h(
-        'span',
-        { class: 'chip' },
-        icon('archivo'),
-        h('span', { class: 'clip', title: file.nombre }, file.nombre),
-        iconButton('cerrar', `Quitar ${file.nombre}`, () => {
-          attachments = attachments.filter((other) => other !== file);
-          attempt('adjunto:descartar', file);
-          renderChips();
-        }, 'chip-remove'),
-      ),
-    ),
-    ...(uploading > 0 ? [h('span', { class: 'chip' }, 'Agregando…')] : []),
-  );
+  chips.replaceChildren(...verPendientes(attachments, uploading > 0, (file) => {
+    attachments = attachments.filter((other) => other !== file);
+    renderChips();
+  }));
   updateComposer();
-}
-
-export async function readFiles(files) {
-  const saved = [];
-  for (const file of files) {
-    const contenido = new Uint8Array(await file.arrayBuffer().catch(() => new ArrayBuffer(0)));
-    const result = await attempt('adjunto:guardar', { nombre: file.name || 'imagen.png', contenido });
-    if (result) saved.push(result);
-  }
-  return saved;
 }
 
 // Adjuntos que llegan desde el menú (Abrir archivo…).
@@ -128,23 +109,8 @@ fileInput.addEventListener('change', async () => {
   await addFiles(files);
 });
 
-input.addEventListener('paste', (event) => {
-  const files = [...event.clipboardData.files];
-  if (files.length === 0) return;
-  event.preventDefault();
-  addFiles(files);
-});
-
 // Se puede soltar un archivo en cualquier lugar de la pantalla de chat.
-const acceptsDrop = () => route().mode === 'chat' && ['home', 'chat'].includes(route().view);
-window.addEventListener('dragover', (event) => {
-  event.preventDefault();
-  event.dataTransfer.dropEffect = acceptsDrop() ? 'copy' : 'none';
-});
-window.addEventListener('drop', (event) => {
-  event.preventDefault();
-  if (acceptsDrop()) addFiles([...event.dataTransfer.files]);
-});
+recibirArchivos(input, () => route().mode === 'chat' && ['home', 'chat'].includes(route().view), addFiles);
 
 /* ---------- Enviar ---------- */
 
@@ -206,6 +172,7 @@ $('#btn-add').addEventListener('click', (event) =>
   openMenu(event.currentTarget, [
     { label: 'Agregar archivos o fotos', icon: 'archivo', action: () => fileInput.click() },
     { label: 'Elegir proyecto', icon: 'proyectos', action: () => openProjectMenu() },
+    ...menusDelChat(),
     'hr',
     { label: 'Administrar plugins', icon: 'plugins', action: () => navigate('plugins') },
   ]),

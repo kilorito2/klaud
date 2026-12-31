@@ -2,6 +2,7 @@
 // atiende las herramientas.
 const { app } = require('electron');
 const { Anthropic, APIConnectionError, APIError, APIUserAbortError } = require('@anthropic-ai/sdk');
+const { TIPOS } = require('./artefactos-chat');
 const datos = require('./datos');
 
 const MODELOS = [
@@ -15,19 +16,22 @@ const ESFUERZOS = [
   { id: 'medium', nombre: 'Medio' },
   { id: 'high', nombre: 'Alto' },
   { id: 'xhigh', nombre: 'Extra' },
-  { id: 'max', nombre: 'Máximo' },
+  { id: 'max', nombre: 'Máx' },
 ];
 
 // Vueltas de herramientas por respuesta, para que nunca quede girando sin fin.
 const VUELTAS = 12;
+
+// Lo que se le contesta a Claude cuando trabaja solo y quiere hacer algo que nadie autorizó.
+const ESPERA_PERMISO = 'Nadie está mirando para autorizar esto. No lo intentes de otra forma: deja una tarea en espera que diga qué querés hacer, y el usuario lo resuelve cuando vuelva.';
 
 const ARTEFACTO = {
   name: 'crear_artefacto',
   description:
     'Muestra un artefacto en un panel al lado del chat y lo guarda en la biblioteca del usuario. Úsalo para contenido ' +
     'completo que se vaya a usar, guardar o editar: páginas y herramientas interactivas, documentos, gráficos SVG o ' +
-    'archivos de código largos. No lo uses para respuestas cortas ni fragmentos de ejemplo. Para modificar uno que ya ' +
-    'existe, repite su identificador y envía el contenido completo.',
+    'archivos de código largos. No lo uses para respuestas cortas ni fragmentos de ejemplo. Para cambios chicos en uno ' +
+    'que ya existe usa editar_artefacto; para rehacerlo, repite su identificador y envía el contenido completo.',
   input_schema: {
     type: 'object',
     properties: {
@@ -35,15 +39,47 @@ const ARTEFACTO = {
       titulo: { type: 'string', description: 'Título breve para mostrar' },
       tipo: {
         type: 'string',
-        enum: ['html', 'svg', 'markdown', 'codigo'],
+        enum: TIPOS,
         description:
-          'html es una página completa en un solo archivo, con su CSS y JavaScript adentro: no tiene acceso a internet, ' +
-          'así que no puede cargar librerías, fuentes ni imágenes externas',
+          'html es una página completa en un solo archivo, con su CSS y JavaScript adentro. No tiene acceso a internet, ' +
+          'salvo para cargar librerías con <script src> desde https://cdnjs.cloudflare.com (por ejemplo, Three.js r128 en ' +
+          '/ajax/libs/three.js/r128/three.min.js); las imágenes van como SVG o data:. react es un componente con ' +
+          '«export default», con clases de Tailwind; puede importar react, recharts, lucide-react, lodash, d3, three, ' +
+          'papaparse, mathjs y chart.js. mermaid es un diagrama. Las páginas pueden guardar datos con localStorage o ' +
+          'con window.storage (get, set, delete y list, asíncronos), y consultarle a Claude con ' +
+          'await window.claude.complete(texto), que devuelve texto',
       },
       lenguaje: { type: 'string', description: 'Lenguaje de programación, solo para el tipo codigo' },
       contenido: { type: 'string', description: 'El contenido completo' },
     },
     required: ['identificador', 'titulo', 'tipo', 'contenido'],
+  },
+};
+
+const EDITAR_ARTEFACTO = {
+  name: 'editar_artefacto',
+  description:
+    'Cambia partes de un artefacto que ya existe en esta conversación, sin reescribirlo entero. Trabaja sobre su versión ' +
+    'actual, que puede incluir cambios que hizo el usuario a mano.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      identificador: { type: 'string', description: 'El identificador del artefacto' },
+      titulo: { type: 'string', description: 'Título nuevo, solo si cambia' },
+      cambios: {
+        type: 'array',
+        description: 'Se aplican en orden',
+        items: {
+          type: 'object',
+          properties: {
+            buscar: { type: 'string', description: 'Texto exacto que hay ahora; tiene que aparecer una sola vez' },
+            reemplazo: { type: 'string', description: 'Lo que va en su lugar' },
+          },
+          required: ['buscar', 'reemplazo'],
+        },
+      },
+    },
+    required: ['identificador', 'cambios'],
   },
 };
 
@@ -102,6 +138,15 @@ function limpiar(pasos) {
     .filter(({ content }) => content.length > 0);
 }
 
+// Los mensajes anteriores a una respuesta. El hilo de Claude Duet no termina nunca: se manda lo último,
+// y lo que tiene que durar vive en sus tareas y notas.
+function recortar(chat, turno) {
+  const previos = chat.mensajes.slice(0, chat.mensajes.indexOf(turno));
+  if (!chat.duet) return previos;
+  const desde = previos.findIndex(({ rol }, i) => rol === 'user' && i >= previos.length - 40);
+  return previos.slice(Math.max(0, desde));
+}
+
 function historial(mensajes, proyecto) {
   const salida = mensajes.flatMap((mensaje) => {
     if (mensaje.rol === 'assistant') return limpiar(mensaje.api);
@@ -113,7 +158,7 @@ function historial(mensajes, proyecto) {
   return salida;
 }
 
-function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonales, apodo, trabajo }) {
+function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonales, apodo, trabajo, extra }) {
   const fecha = new Date().toLocaleDateString('es', { dateStyle: 'full' });
   const partes = [
     `Eres Claude, el asistente de Anthropic, dentro de una aplicación de escritorio. Hoy es ${fecha}. Responde en el ` +
@@ -138,10 +183,11 @@ function instrucciones({ proyecto, herramientas, plugins, instruccionesPersonale
   if (typeof instruccionesPersonales === 'string' && instruccionesPersonales.trim()) {
     partes.push(`Instrucciones personales del usuario (tenelas en cuenta en todas las conversaciones):\n<instrucciones_personales>\n${instruccionesPersonales.trim().slice(0, 12_000)}\n</instrucciones_personales>`);
   }
+  if (extra) partes.push(extra);
   return partes.join('\n\n');
 }
 
-function listaHerramientas({ herramientas, plugins, conectores, buscarChats }) {
+function listaHerramientas({ herramientas, plugins, conectores, buscarChats, propias = [] }) {
   if (herramientas === 'ninguna') return [];
   const lista = [];
   // Llamadas directas: funcionan igual en todos los modelos y se puede mostrar cada una.
@@ -151,7 +197,8 @@ function listaHerramientas({ herramientas, plugins, conectores, buscarChats }) {
     lista.push({ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6, max_content_tokens: 40000, allowed_callers });
   }
   if (plugins.codigo) lista.push({ type: 'code_execution_20260120', name: 'code_execution' });
-  if (plugins.artefactos) lista.push(ARTEFACTO);
+  if (plugins.artefactos) lista.push(ARTEFACTO, EDITAR_ARTEFACTO);
+  for (const { name, description, input_schema } of propias) lista.push({ name, description, input_schema });
   if (buscarChats) lista.push(BUSCAR_CHATS);
   // Herramientas de los conectores MCP configurados (servidores locales por stdio).
   for (const tool of conectores?.herramientas() ?? []) {
@@ -166,19 +213,16 @@ function listaHerramientas({ herramientas, plugins, conectores, buscarChats }) {
 
 /* ---------- Respuesta ---------- */
 
-function atenderArtefacto(bloque, alCrearArtefacto) {
-  const resultado = { type: 'tool_result', tool_use_id: bloque.id };
-  const { identificador, titulo, tipo, contenido } = bloque.input ?? {};
-  const completo = [identificador, titulo, contenido].every((valor) => typeof valor === 'string' && valor !== '');
-  if (bloque.name !== ARTEFACTO.name || !completo || !ARTEFACTO.input_schema.properties.tipo.enum.includes(tipo)) {
-    return { ...resultado, is_error: true, content: 'Faltan datos: revisa identificador, titulo, tipo y contenido.' };
+async function atenderHerramienta(bloque, { alArtefacto, propias = [], alBuscarChats, conectores, alPedirPermiso, senal }) {
+  const propia = propias.find(({ name }) => name === bloque.name);
+  if (propia || bloque.name === ARTEFACTO.name || bloque.name === EDITAR_ARTEFACTO.name) {
+    const respuesta = { type: 'tool_result', tool_use_id: bloque.id };
+    try {
+      return { ...respuesta, content: propia ? propia.atender(bloque.input ?? {}) : alArtefacto(bloque.name, bloque.input ?? {}) };
+    } catch (error) {
+      return { ...respuesta, is_error: true, content: error.message };
+    }
   }
-  alCrearArtefacto(bloque.input);
-  return { ...resultado, content: 'El artefacto ya se muestra al usuario.' };
-}
-
-async function atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso, senal }) {
-  if (bloque.name === ARTEFACTO.name) return atenderArtefacto(bloque, alCrearArtefacto);
   if (bloque.name === BUSCAR_CHATS.name) return { type: 'tool_result', tool_use_id: bloque.id, content: alBuscarChats(bloque.input?.consulta) };
   const resultado = { type: 'tool_result', tool_use_id: bloque.id };
   const tool = conectores?.buscar(bloque.name);
@@ -193,6 +237,7 @@ async function atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, con
       throw error;
     }
     if (decision === 'denegar') return { ...resultado, is_error: true, content: 'El usuario no autorizó esta acción.' };
+    if (decision === 'espera') return { ...resultado, is_error: true, content: ESPERA_PERMISO };
     const llamada = await conectores.llamar(tool.servidor, tool.nombre, bloque.input ?? {}, senal);
     return { ...resultado, content: llamada.contenido, ...(llamada.esError && { is_error: true }) };
   } catch (error) {
@@ -206,13 +251,13 @@ async function atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, con
 }
 
 // Completa turno.api (los mensajes tal como los maneja la API) mientras llega la respuesta.
-async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso }) {
+async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambiar, alArtefacto, alBuscarChats, conectores, alPedirPermiso, propias, extra }) {
   const cliente = crearCliente(clave);
-  const previos = historial(chat.mensajes.slice(0, chat.mensajes.indexOf(turno)), proyecto);
+  const previos = historial(recortar(chat, turno), proyecto);
   let container;
 
   for (let vuelta = 0; vuelta < VUELTAS; vuelta += 1) {
-    const tools = listaHerramientas({ ...ajustes, conectores });
+    const tools = listaHerramientas({ ...ajustes, conectores, propias });
     const messages = [...previos, ...turno.api];
     const paso = { role: 'assistant', content: [] };
     turno.api.push(paso);
@@ -221,7 +266,7 @@ async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambi
         {
           model: turno.modelo,
           max_tokens: 64000,
-          system: instrucciones({ proyecto, ...ajustes }),
+          system: instrucciones({ proyecto, ...ajustes, extra }),
           messages,
           thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: turno.esfuerzo },
@@ -243,7 +288,7 @@ async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambi
         const llamadas = respuesta.content.filter((bloque) => bloque.type === 'tool_use');
         const resultados = [];
         for (const bloque of llamadas) {
-          resultados.push(await atenderHerramienta(bloque, { alCrearArtefacto, alBuscarChats, conectores, alPedirPermiso, senal }));
+          resultados.push(await atenderHerramienta(bloque, { alArtefacto, propias, alBuscarChats, conectores, alPedirPermiso, senal }));
         }
         turno.api.push({ role: 'user', content: resultados });
         alCambiar();
@@ -256,6 +301,14 @@ async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambi
     }
   }
   turno.fin = 'vueltas';
+}
+
+// Una consulta suelta, sin herramientas ni historial: la usan los artefactos.
+async function preguntar({ clave, modelo, texto, senal }) {
+  const respuesta = await crearCliente(clave).messages.create(
+    { model: modelo, max_tokens: 8192, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: texto }] }, { signal: senal },
+  );
+  return respuesta.content.filter(({ type }) => type === 'text').map(({ text }) => text).join('');
 }
 
 async function ponerTitulo(clave, texto) {
@@ -276,7 +329,7 @@ async function ponerTitulo(clave, texto) {
 // Pide la lista de modelos, que no tiene costo, para saber si la clave sirve.
 const probarClave = (clave) => crearCliente(clave).models.list({ limit: 1 });
 
-// Claude Duet: dos modelos responden a la vez al mismo pedido, para comparar enfoques.
+// Comparar modelos: dos responden a la vez al mismo pedido, para comparar enfoques.
 async function dueto({ clave, modeloA, modeloB, texto, esfuerzo, senal }) {
   const cliente = crearCliente(clave);
   const pedir = (modelo) => cliente.messages.create(
@@ -285,7 +338,7 @@ async function dueto({ clave, modeloA, modeloB, texto, esfuerzo, senal }) {
       max_tokens: 8192,
       system:
         'Eres Claude, el asistente de Anthropic, dentro de una aplicación de escritorio. Responde en el idioma del usuario. ' +
-        'Puedes usar Markdown. Estás participando en un "dúo" junto a otro modelo que responde el mismo pedido: da tu mejor ' +
+        'Puedes usar Markdown. Otro modelo responde el mismo pedido para compararlos: da tu mejor ' +
         'respuesta de forma autónoma, sin mencionar al otro modelo salvo que sea útil.',
       messages: [{ role: 'user', content: texto }],
       thinking: { type: 'disabled' },
@@ -321,6 +374,6 @@ function explicarError(error) {
 const fueCancelado = (error) => error instanceof APIUserAbortError || error?.name === 'AbortError' || error?.name === 'APIUserAbortError';
 
 module.exports = {
-  MODELOS, ESFUERZOS, ARTEFACTO, BUSCAR_CHATS, instrucciones,
+  MODELOS, ESFUERZOS, ARTEFACTO, EDITAR_ARTEFACTO, BUSCAR_CHATS, ESPERA_PERMISO, instrucciones, recortar, bloqueAdjunto, preguntar,
   responder, ponerTitulo, probarClave, explicarError, fueCancelado, dueto,
 };

@@ -1,5 +1,7 @@
 // Copia de lo guardado en el proceso principal, siempre al día, y el historial de
 // pantallas de los botones Atrás y Adelante.
+import './panel.js';
+import { fijarIdioma } from './idioma.js';
 import { toast } from './ui.js';
 
 export async function request(channel, value) {
@@ -19,6 +21,7 @@ export async function attempt(channel, value) {
 }
 
 export const data = await request('datos:todo');
+await fijarIdioma(data.ajustes.idioma ?? 'es', { marcaPropia: data.variante === 'distribuible' });
 
 const dataListeners = [];
 export const onData = (listener) => dataListeners.push(listener);
@@ -35,7 +38,10 @@ export const findProject = (id) => data.proyectos.find((project) => project.id =
 
 /* ---------- Historial de pantallas ---------- */
 
-// Una pantalla es { mode: 'chat' | 'code', view, id }.
+// Una pantalla es { mode: 'chat' | 'code', view, id }. Estas páginas existen en los dos modos y se
+// abren en el que se está usando, como en la app oficial.
+const COMPARTIDAS = new Set(['proyectos', 'proyecto', 'biblioteca', 'explorar', 'plugins', 'programadas']);
+export const enPagina = ({ view } = route()) => view !== 'home' && view !== 'chat';
 const HOME = { mode: 'chat', view: 'home' };
 const history = [HOME];
 let position = 0;
@@ -52,7 +58,9 @@ const notify = () => {
 const same = (a, b) => a.mode === b.mode && a.view === b.view && a.id === b.id;
 
 export function navigate(view, id) {
-  open({ mode: 'chat', view, id });
+  // Claude Duet es un chat: su pantalla principal es la conversación.
+  if (view === 'duet' && !id && data.duet?.activo) return open({ mode: 'chat', view: 'chat', id: data.duet.chat });
+  open({ mode: COMPARTIDAS.has(view) ? route().mode : 'chat', view, id });
 }
 
 function open(next) {
@@ -64,7 +72,7 @@ function open(next) {
 }
 
 export function openMode(mode) {
-  if (mode === route().mode) return notify();
+  if (mode === route().mode && !(mode === 'code' && enPagina())) return notify();
   if (mode === 'code') return open({ mode: 'code', view: 'home' });
   return open(history.slice(0, position).findLast((past) => past.mode === 'chat') ?? HOME);
 }

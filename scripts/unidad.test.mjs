@@ -1,11 +1,12 @@
 // Pruebas rápidas de uso, Control remoto y terminal, sin abrir la app ni usar la red.
 // Uso: npm run unidad
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
@@ -15,12 +16,18 @@ const datos = join(base, 'datos');
 mkdirSync(casa);
 mkdirSync(datos);
 Object.assign(process.env, { USERPROFILE: casa, HOME: casa, RUSTY_CLAUDE_CODE_SCRIPT: join(raiz, 'scripts', 'fake-claude-cli.mjs') });
-after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+// Un Claude Code falso que se está cerrando puede retener su carpeta un momento.
+after(async () => {
+  for (let i = 0; i < 40; i += 1) {
+    try { return rmSync(base, { recursive: true, force: true }); } catch { await new Promise((listo) => setTimeout(listo, 250)); }
+  }
+  return rmSync(base, { recursive: true, force: true });
+});
 
 // Los módulos piden `electron` solo para rutas y para saber si la app está empaquetada.
 const cargar = Module._load;
 Module._load = function cargarConDoble(nombre, ...resto) {
-  if (nombre === 'electron') return { app: { isPackaged: false, getPath: () => base, getVersion: () => '0.0.0' }, dialog: {} };
+  if (nombre === 'electron') return { app: { isPackaged: false, getPath: () => base, getVersion: () => '0.0.0' }, dialog: {}, globalShortcut: {}, BrowserWindow: { getAllWindows: () => [] } };
   return cargar.call(this, nombre, ...resto);
 };
 const pedir = createRequire(import.meta.url);
@@ -179,4 +186,605 @@ setTimeout(() => process.exit(1), 25000); fs.writeFileSync(process.argv[3], Stri
   await esperar('texto recibido', () => existsSync(salida) && readFileSync(salida, 'utf8').endsWith('"'));
   assert.equal(JSON.parse(readFileSync(salida, 'utf8')).replace(/\u001b\[20[01]~/g, ''), `\u0013${texto}\r`, 'Ctrl+S, texto intacto y Enter');
   await assert.rejects(escribirEnConsola(999_999, { texto: 'x' }), /No se pudo escribir en la terminal/);
+});
+
+describe('opciones', () => {
+  const { enSilencio } = pedir('../src/avisos.js');
+  const { crearTraductor } = pedir('../src/renderer/idiomas/motor.mjs');
+  const en = pedir('../src/renderer/idiomas/en.json');
+
+  test('las horas de silencio que cruzan la medianoche son del día en que empezaron', () => {
+    const viernes = { silencioActivo: true, silencioDesde: '22:00', silencioHasta: '08:00', silencioDias: [5] };
+    const a = (texto) => enSilencio(viernes, new Date(texto));
+    assert.equal(a('2026-10-02T21:59:00'), false); // viernes
+    assert.equal(a('2026-10-02T22:00:00'), true);
+    assert.equal(a('2026-10-03T07:59:00'), true); // madrugada del sábado
+    assert.equal(a('2026-10-03T08:00:00'), false);
+    assert.equal(a('2026-10-02T03:00:00'), false); // esa madrugada es del jueves
+    assert.equal(enSilencio({ ...viernes, silencioActivo: false }, new Date('2026-10-02T23:00:00')), false);
+  });
+
+  test('importar historiales de Claude Code suelta la app entre uno y otro', async () => {
+    const codigo = pedir('../src/codigo.js');
+    const proyecto = join(base, 'importar');
+    const historiales = join(casa, '.claude', 'projects', 'importar');
+    for (const carpeta of [proyecto, historiales, join(base, 'datos', 'codigo')]) mkdirSync(carpeta, { recursive: true });
+    const relleno = 'x'.repeat(2000);
+    for (let i = 0; i < 12; i += 1) {
+      const sessionId = `00000000-0000-4000-8000-0000000000${10 + i}`;
+      const linea = (n) => JSON.stringify({ type: 'user', sessionId, cwd: proyecto, timestamp: '2026-10-01T10:00:00Z', message: { role: 'user', content: `pedido ${n} ${relleno}` } });
+      writeFileSync(join(historiales, `${sessionId}.jsonl`), Array.from({ length: 1500 }, (_, n) => linea(n)).join('\n'));
+    }
+    codigo.iniciar({ avisar: () => {}, avisarCambio: () => {} });
+    let latidos = 0;
+    const reloj = setInterval(() => { latidos += 1; }, 5);
+    reloj.unref();
+    const ids = await codigo.importarTodasCli({ saltar: new Set(['00000000-0000-4000-8000-000000000010']) });
+    clearInterval(reloj);
+    assert.equal(ids.length, 11);
+    assert.ok(latidos >= 10, `solo hubo ${latidos} respiros`);
+    assert.equal((await codigo.importarTodasCli({ saltar: new Set(['00000000-0000-4000-8000-000000000010']) })).length, 0);
+  });
+
+  test('compara versiones', () => {
+    const { comparar } = pedir('../src/actualizador.js');
+    assert.equal(comparar('1.10.0', '1.9.9'), 1);
+    assert.equal(comparar('1.0.0-beta', '1.0.0'), -1);
+    assert.equal(comparar('v2.0.0', '2.0.0'), 0);
+    assert.throws(() => comparar('última', '1.0.0'));
+  });
+
+  test('traduce textos exactos, con huecos y con cantidades, y deja igual lo que no conoce', () => {
+    const t = crearTraductor(en);
+    assert.equal(t(' Configuración '), ' Settings ');
+    assert.equal(t('Importé 1 sesión de Claude Code.'), 'Imported 1 Claude Code session.');
+    assert.equal(t('Importé 3 sesiones de Claude Code.'), 'Imported 3 Claude Code sessions.');
+    assert.equal(t('Última ejecución: recién'), 'Last run: just now');
+    assert.equal(t('Falló la tarea: x', { patrones: false }), 'Falló la tarea: x');
+    assert.equal(t('Mi receta de pan'), 'Mi receta de pan');
+    assert.equal(crearTraductor({}, { marcaPropia: true })('Acerca de Claude'), 'Acerca de Rusty');
+  });
+
+  test('cada traducción usa solo los huecos de su texto', () => {
+    for (const [original, traducido] of Object.entries(en)) {
+      const huecos = new Set([...original.matchAll(/\{(\d+)\}/g)].map((m) => m[1]));
+      for (const [, numero] of traducido.matchAll(/\{(\d+)/g)) assert.ok(huecos.has(numero), original);
+    }
+  });
+});
+
+/* ---------- Worktrees, pull requests, navegador, Chrome y computadora ---------- */
+
+const git = (carpeta, ...args) => execFileSync('git', ['-C', carpeta, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+// Repositorio con un remoto local: nada sale de esta computadora.
+function repositorio(nombre) {
+  const carpeta = join(base, nombre);
+  const remota = join(base, `${nombre}.git`);
+  mkdirSync(join(carpeta, 'web'), { recursive: true });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remota]);
+  execFileSync('git', ['init', '-q', '-b', 'main', carpeta]);
+  for (const [clave, valor] of [['user.name', 'Prueba'], ['user.email', 'prueba@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git(carpeta, 'config', clave, valor);
+  writeFileSync(join(carpeta, 'nota.txt'), 'uno\n');
+  writeFileSync(join(carpeta, 'web', 'index.html'), 'hola\n');
+  writeFileSync(join(carpeta, '.gitignore'), '.env\nsecreto.txt\n');
+  writeFileSync(join(carpeta, '.worktreeinclude'), '.env\nnota.txt\n');
+  writeFileSync(join(carpeta, '.env'), 'CLAVE=1\n');
+  writeFileSync(join(carpeta, 'secreto.txt'), 'no copiar\n');
+  git(carpeta, 'add', '-A');
+  git(carpeta, 'commit', '-q', '-m', 'Inicio');
+  git(carpeta, 'remote', 'add', 'origin', remota);
+  git(carpeta, 'push', '-q', '-u', 'origin', 'main');
+  return carpeta;
+}
+
+describe('worktrees', () => {
+  const arboles = pedir('../src/arboles.js');
+  test('informa por qué una carpeta no sirve', async () => {
+    const suelta = join(base, 'suelta');
+    mkdirSync(suelta);
+    assert.equal((await arboles.informacion(suelta)).repo, false);
+    execFileSync('git', ['init', '-q', suelta]);
+    assert.match((await arboles.informacion(suelta)).motivo, /ningún commit/);
+  });
+  test('crea la copia con su rama, lleva solo lo pedido y no ensucia el proyecto', async () => {
+    const repo = repositorio('uno');
+    const { carpeta, arbol } = await arboles.crear({ carpeta: join(repo, 'web'), nombre: 'Arreglá el botón «Más»', prefijo: 'claude/' });
+    assert.match(arbol.rama, /^claude\/arregla-el-boton-mas-[0-9a-f]{4}$/);
+    assert.equal(carpeta, join(arbol.ruta, 'web'));
+    assert.equal(readFileSync(join(arbol.ruta, '.env'), 'utf8'), 'CLAVE=1\n');
+    assert.equal(existsSync(join(arbol.ruta, 'secreto.txt')), false);
+    assert.equal(git(repo, 'status', '--porcelain'), '');
+    assert.equal(git(arbol.ruta, 'status', '--porcelain'), '');
+  });
+  test('no borra una copia con trabajo sin confirmar, ni una rama con commits', async () => {
+    const repo = repositorio('dos');
+    const { arbol } = await arboles.crear({ carpeta: repo, nombre: 'x', prefijo: '', ubicacion: join(base, 'copias') });
+    assert.ok(arbol.ruta.startsWith(join(base, 'copias', 'dos')));
+    writeFileSync(join(arbol.ruta, 'nuevo.txt'), 'trabajo\n');
+    const intento = await arboles.quitar(arbol);
+    assert.equal(intento.quitado, false);
+    assert.match(intento.motivo, /sin confirmar/);
+    assert.ok(existsSync(join(arbol.ruta, 'nuevo.txt')));
+    git(arbol.ruta, 'add', '-A');
+    git(arbol.ruta, 'commit', '-q', '-m', 'Trabajo');
+    assert.equal((await arboles.quitar(arbol)).quitado, true);
+    assert.equal(existsSync(arbol.ruta), false);
+    assert.ok(git(repo, 'branch', '--list', arbol.rama));
+    await arboles.restaurar(arbol);
+    assert.ok(existsSync(join(arbol.ruta, 'nuevo.txt')));
+  });
+  test('sin commits propios se lleva también la rama', async () => {
+    const repo = repositorio('tres');
+    const { arbol } = await arboles.crear({ carpeta: repo, nombre: 'y', prefijo: 'claude/' });
+    assert.equal((await arboles.quitar(arbol)).quitado, true);
+    assert.equal(git(repo, 'branch', '--list', arbol.rama), '');
+  });
+  test('rechaza ramas de partida y prefijos que no sirven', async () => {
+    const repo = repositorio('cuatro');
+    await assert.rejects(arboles.crear({ carpeta: repo, nombre: 'z', base: '--orphan', prefijo: '' }), /No existe la rama/);
+    assert.equal(arboles.limpiarPrefijo(' -/mi equipo/'), 'mi-equipo/');
+  });
+});
+
+describe('pull requests', () => {
+  process.env.RUSTY_GH_SCRIPT = join(raiz, 'scripts', 'fake-gh.mjs');
+  const arboles = pedir('../src/arboles.js');
+  const pr = pedir('../src/pr.js');
+  const entregas = pedir('../src/entregas.js');
+  const estadoGh = (cambiar) => {
+    const archivo = join(casa, 'gh.json');
+    const estado = JSON.parse(readFileSync(archivo, 'utf8'));
+    if (cambiar) { cambiar(estado); writeFileSync(archivo, JSON.stringify(estado)); }
+    return estado;
+  };
+  const prefs = { prAuto: true, prCorregir: true, prUnir: true, prArchivar: true };
+  const enviados = [];
+  const archivadas = [];
+  let sesiones = [];
+  // Al empezar este grupo: el módulo de Código, que otra prueba usa, registra lo suyo.
+  before(() => entregas.iniciar({
+    sesiones: () => sesiones, guardar: () => {}, preferencias: () => prefs, ocupada: () => false, avisar: () => {},
+    enviar: async (pedido) => enviados.push(pedido), archivar: async (sesion) => { sesion.archivada = true; archivadas.push(sesion.id); },
+  }));
+  after(() => entregas.cerrar());
+  const nueva = async (nombre) => {
+    const { carpeta, arbol } = await arboles.crear({ carpeta: repositorio(nombre), nombre, prefijo: 'claude/' });
+    return { id: nombre, titulo: `Título de ${nombre}`, carpeta, arbol, mensajes: [{ rol: 'user', texto: 'cambiá la nota' }] };
+  };
+  const listo = { fin: 'listo', bloques: [{ t: 'texto', texto: 'Cambié la nota.' }] };
+
+  test('resume las comprobaciones: esperar gana a fallar, y sin datos no inventa', () => {
+    assert.equal(pr.resumirChecks([{ name: 'a', conclusion: 'FAILURE' }, { name: 'b', status: 'IN_PROGRESS' }]).estado, 'pendiente');
+    assert.equal(pr.resumirChecks([{ name: 'a', conclusion: 'FAILURE' }, { name: 'b', conclusion: 'SUCCESS' }]).estado, 'falla');
+    assert.equal(pr.resumirChecks([{ context: 'a', state: 'SUCCESS' }]).estado, 'bien');
+    assert.equal(pr.resumirChecks([]).estado, 'ninguna');
+  });
+  test('automático: abre el pull request, corrige lo que falla y archiva al unirse', async () => {
+    const sesion = await nueva('auto');
+    sesiones = [sesion];
+    await entregas.alTerminar(sesion, listo);
+    assert.equal(sesion.pr ?? null, null, 'sin cambios no hay pull request');
+    writeFileSync(join(sesion.carpeta, 'nota.txt'), 'dos\n');
+    await entregas.alTerminar(sesion, { ...listo, fin: 'error' });
+    assert.equal(sesion.pr ?? null, null, 'si la respuesta falló no se publica');
+    await entregas.alTerminar(sesion, listo);
+    assert.equal(sesion.pr.error, null);
+    assert.equal(sesion.pr.estado, 'OPEN');
+    assert.equal(sesion.pr.unir, true);
+    assert.equal(git(sesion.carpeta, 'status', '--porcelain'), '');
+    const { rama } = sesion.arbol;
+    assert.equal(estadoGh().prs[rama].cuerpo, 'Cambié la nota.');
+    assert.equal(estadoGh().prs[rama].baseRefName, 'main');
+
+    const fallado = git(sesion.carpeta, 'rev-parse', 'HEAD');
+    estadoGh((e) => { Object.assign(e.prs[rama], { statusCheckRollup: [{ name: 'pruebas', conclusion: 'FAILURE', detailsUrl: 'https://github.com/prueba/proyecto/actions/runs/123/job/4' }], arreglaEn: fallado }); });
+    await entregas.revisarTodo();
+    await entregas.revisarTodo();
+    assert.equal(enviados.length, 1, 'un solo intento por commit');
+    assert.match(enviados[0].texto, /se esperaba 2 y llegó 3/);
+    writeFileSync(join(sesion.carpeta, 'nota.txt'), 'tres\n');
+    await entregas.alTerminar(sesion, listo);
+    assert.equal(sesion.pr.comprobaciones, 'bien');
+    assert.equal(git(sesion.carpeta, 'log', '-1', '--format=%s'), 'Corregir las comprobaciones que fallaban');
+
+    estadoGh((e) => { e.prs[rama].state = 'MERGED'; });
+    await entregas.revisarTodo();
+    assert.deepEqual(archivadas, ['auto']);
+  });
+  test('a mano: muestra qué se publica y no toca la rama principal', async () => {
+    const sesion = await nueva('mano');
+    writeFileSync(join(sesion.carpeta, 'extra.txt'), 'x\n');
+    const plan = await entregas.atender(sesion, { accion: 'preparar' });
+    assert.deepEqual([plan.repositorio, plan.base, plan.pendientes], ['prueba/proyecto', 'main', ['extra.txt']]);
+    await assert.rejects(entregas.atender(sesion, { accion: 'crear', titulo: 'X' }), /No hay commits/);
+    await entregas.atender(sesion, { accion: 'crear', titulo: 'X', borrador: true, confirmar: true });
+    assert.equal(sesion.pr.borrador, true);
+    assert.equal(sesion.pr.unir, false, 'un borrador no se une solo');
+    await assert.rejects(pr.preparar(sesion.arbol.raiz, null), /rama principal/);
+  });
+  test('sin worktree nunca actúa solo', async () => {
+    const carpeta = repositorio('directa');
+    git(carpeta, 'switch', '-q', '-c', 'otra');
+    writeFileSync(join(carpeta, 'nota.txt'), 'dos\n');
+    const sesion = { id: 'directa', titulo: 'x', carpeta, mensajes: [] };
+    await entregas.alTerminar(sesion, listo);
+    assert.equal(sesion.pr, undefined);
+    assert.notEqual(git(carpeta, 'status', '--porcelain'), '');
+  });
+});
+
+describe('navegador, Chrome y computadora', () => {
+  const navegador = pedir('../src/navegador.js');
+  const chrome = pedir('../src/chrome.js');
+  const pc = pedir('../src/computadora.js');
+  test('sitios permitidos: incluye subdominios, no parecidos ni dominios enteros', () => {
+    const lista = navegador.normalizarSitios(['https://Example.com/x', '*.github.com', 'com', 'exa mple.com', 'example.com']);
+    assert.deepEqual(lista, ['example.com', 'github.com']);
+    assert.equal(navegador.enLista('docs.example.com', lista), true);
+    assert.equal(navegador.enLista('malexample.com', lista), false);
+    assert.equal(navegador.enLista('example.com.malo.net', lista), false);
+    assert.equal(navegador.esLocal('localhost'), true);
+    assert.equal(navegador.esLocal('localhost.malo.net'), false);
+    assert.equal(navegador.esLocal('127.0.0.1.malo.net'), false);
+  });
+  test('detecta la extensión de Claude y si está vieja', () => {
+    const perfil = join(base, 'chrome');
+    assert.equal(chrome.detectar([['Chrome', perfil]]).instalada, false);
+    const extension = join(perfil, 'Default', 'Extensions', 'fcoeoabgfenejglbffodgkkbkcdhcgfn');
+    mkdirSync(join(extension, '1.0.9_0'), { recursive: true });
+    assert.equal(chrome.detectar([['Chrome', perfil]]).vieja, true);
+    mkdirSync(join(extension, '1.0.40_0'));
+    assert.deepEqual(chrome.detectar([['Chrome', perfil]]).navegadores, ['Chrome']);
+    assert.equal(chrome.detectar([['Chrome', perfil]]).vieja, false);
+  });
+  test('la captura tapa lo que no se aprobó, respetando qué ventana está adelante', () => {
+    const [ancho, alto] = [4, 2];
+    const pixeles = Buffer.alloc(ancho * alto * 4, 0xee);
+    const ventanas = [{ x: 1, y: 0, ancho: 1, alto: 2, ok: false }, { x: 0, y: 0, ancho: 3, alto: 1, ok: true }];
+    const salida = pc.tapar(pixeles, ancho, alto, ventanas, (v) => v.ok);
+    const ver = Array.from({ length: 8 }, (_, i) => (salida.readUInt32LE(i * 4) === 0xeeeeeeee ? 'V' : '-')).join('');
+    assert.equal(ver, 'V-V-----');
+  });
+  test('teclas y niveles por aplicación', () => {
+    assert.deepEqual(pc.leerTeclas('ctrl+S'), [17, 83]);
+    for (const mala of ['win+r', 'alt+tab', 'ctrl+shift+esc', 'ctrl+ñ', '']) assert.throws(() => pc.leerTeclas(mala));
+    assert.deepEqual(['chrome', 'windowsterminal', 'notepad', 'bitwarden'].map(pc.nivel), ['ver', 'clic', 'todo', 'nunca']);
+    assert.equal(pc.nombrePrograma(' Notepad.EXE '), 'notepad');
+  });
+  test('el ayudante de Windows responde (solo mira)', { skip: process.platform !== 'win32' }, async () => {
+    const ventanas = await pc.pedir('ventanas');
+    assert.ok(Array.isArray(ventanas) && ventanas.every((v) => 'programa' in v && v.ancho > 0));
+    pc.cerrar();
+  });
+});
+
+/* ---------- Artefactos ---------- */
+
+const artefactosChat = pedir('../src/artefactos-chat.js');
+let numeroUso = 0;
+const respuesta = (llamadas, extra = {}) => ({
+  rol: 'assistant', ...extra,
+  api: llamadas.flatMap(([name, input, falla]) => {
+    const id = `uso${++numeroUso}`;
+    return [{ role: 'assistant', content: [{ type: 'tool_use', id, name, input }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: Boolean(falla) }] }];
+  }),
+});
+const deRusty = (identificador, contenido) => ['crear_artefacto', { identificador, titulo: 'T', tipo: 'html', contenido }];
+
+describe('artefactos de una conversación', () => {
+  test('crear, editar y rehacer dejan una versión cada uno', () => {
+    const r = artefactosChat.recorrer([
+      respuesta([deRusty('a', 'uno dos')]),
+      respuesta([['editar_artefacto', { identificador: 'a', cambios: [{ buscar: 'dos', reemplazo: '$& tres' }] }], ['editar_artefacto', { identificador: 'a', cambios: [] }, true]]),
+      respuesta([deRusty('a', 'final')]),
+    ]);
+    assert.deepEqual(r.versiones.get('a').map(({ contenido }) => contenido), ['uno dos', 'uno $& tres', 'final']);
+  });
+
+  test('una edición ambigua o que no coincide se rechaza', () => {
+    assert.throws(() => artefactosChat.reemplazar('a a', [{ buscar: 'a', reemplazo: 'b' }]), /2 veces/);
+    assert.throws(() => artefactosChat.reemplazar('a', [{ buscar: 'z', reemplazo: 'b' }]), /No encontré/);
+  });
+
+  test('si la persona lo había cambiado a mano, vale la edición guardada', () => {
+    const r = artefactosChat.recorrer([
+      respuesta([deRusty('a', 'x')]),
+      respuesta([['editar_artefacto', { identificador: 'a', cambios: [{ buscar: 'a mano', reemplazo: 'y' }] }]], { ediciones: { 0: { identificador: 'a', titulo: 'T', tipo: 'html', contenido: 'y' } } }),
+    ]);
+    assert.equal(r.actuales.get('a').contenido, 'y');
+  });
+
+  test('entiende los artefactos y archivos de claude.ai', () => {
+    const r = artefactosChat.recorrer([respuesta([
+      ['artifacts', { command: 'create', id: 'c', type: 'application/vnd.ant.react', title: 'Comp', content: 'v1' }],
+      ['artifacts', { command: 'update', id: 'c', old_str: 'v1', new_str: 'v2' }],
+      ['artifacts', { command: 'update', id: 'c', old_str: 'no está', new_str: '-' }],
+      ['create_file', { path: '/mnt/outputs/informe.md', file_text: '# Hola' }],
+      ['create_file', { path: '/home/paso.py', file_text: 'print()' }],
+      ['create_file', { path: '/src/Pieza.jsx', file_text: 'const Pieza = ({ a }) => a;\nexport default Pieza;' }],
+      ['create_file', { path: '/src/Sola.jsx', file_text: 'export default function Sola() { return 1; }' }],
+      ['str_replace', { path: '/mnt/outputs/informe.md', old_str: 'Hola', new_str: 'Chau' }],
+    ])]);
+    assert.deepEqual([...r.actuales.values()].map(({ titulo, tipo, contenido }) => [titulo, tipo, contenido]), [['Comp', 'react', 'v2'], ['informe.md', 'markdown', '# Chau'], ['Pieza.jsx', 'codigo', 'const Pieza = ({ a }) => a;\nexport default Pieza;'], ['Sola.jsx', 'react', 'export default function Sola() { return 1; }']]);
+  });
+});
+
+describe('biblioteca de artefactos', () => {
+  const almacen = pedir('../src/datos.js');
+  before(() => almacen.iniciar());
+  const chat = { id: 'chat-imp', origen: 'claude-export', modificado: 5, mensajes: [respuesta([['artifacts', { command: 'create', id: 'x', type: 'text/html', title: 'Viejo', content: '<b>1</b>' }]])] };
+
+  test('recupera los del export una sola vez y suma versiones nuevas', () => {
+    almacen.chats.set(chat.id, chat);
+    assert.equal(almacen.recuperarArtefactos(artefactosChat.recorrer), 1);
+    assert.equal(almacen.recuperarArtefactos(artefactosChat.recorrer), 0);
+    chat.mensajes.push(respuesta([['artifacts', { command: 'rewrite', id: 'x', content: '<b>2</b>' }]]));
+    assert.equal(almacen.recuperarArtefactos(artefactosChat.recorrer), 1);
+    assert.deepEqual(almacen.artefactos.get('chat-imp:x').versiones.map(({ contenido }) => contenido), ['<b>1</b>', '<b>2</b>']);
+    almacen.eliminarArtefacto('chat-imp:x');
+    assert.equal(almacen.recuperarArtefactos(artefactosChat.recorrer), 0, 'lo eliminado no vuelve');
+    almacen.chats.delete(chat.id);
+  });
+
+  test('versiones con tope, cambios a mano y datos guardados', () => {
+    const propio = { id: 'propio' };
+    for (let i = 1; i <= 35; i += 1) almacen.guardarArtefacto(propio, { identificador: 'p', titulo: 'P', tipo: 'html', contenido: `v${i}` });
+    const id = 'propio:p';
+    assert.equal(almacen.artefactos.get(id).versiones.length, 30);
+    assert.equal(almacen.cambiarArtefacto(id, { contenido: 'a mano' }).versiones.at(-1).propia, true);
+    assert.throws(() => almacen.cambiarArtefacto(id, { contenido: ' ' }), /vacío/);
+    almacen.escribirGuardado(id, { local: { k: '1' } });
+    assert.equal(almacen.leerGuardado(id).local.k, '1');
+    assert.throws(() => almacen.escribirGuardado(id, { datos: { k: 'x'.repeat(5_000_001) } }), /5 MB/);
+    almacen.eliminarArtefacto(id);
+    assert.equal(almacen.leerGuardado(id), null);
+  });
+});
+
+/* ---------- Claude Duet ---------- */
+
+describe('Claude Duet', () => {
+  const duet = pedir('../src/duet.js');
+  const enviados = [];
+  let error = null;
+  let silencio = false;
+  let conConectores = true;
+  const carpeta = join(base, 'duet');
+  const usar = (nombre, entrada) => duet.HERRAMIENTAS.find(({ name }) => name === nombre).atender(entrada);
+  before(() => {
+    mkdirSync(carpeta);
+    duet.iniciar({
+      ruta: carpeta, latido: 3_600_000, crearChat: () => 'c1', existe: () => true, borrarChat: () => {}, ocupado: () => false,
+      hayConectores: () => conConectores, enSilencio: () => silencio, avisarCambio: () => {},
+      enviar: async (mensaje) => { enviados.push(mensaje.clase); return { error }; },
+    });
+  });
+  after(() => duet.cerrar());
+  const hoyA = (horas, dias = 0) => { const f = new Date(); f.setDate(f.getDate() + dias); return f.setHours(horas, 0, 0, 0); };
+
+  test('apagado no hace nada y recién activado no interrumpe', () => {
+    assert.equal(duet.pendiente(hoyA(9, 1)), null);
+    duet.activar();
+    assert.equal(duet.pendiente(), null);
+  });
+
+  test('el resumen sale una vez por día, a su hora, y las revisiones después', async () => {
+    assert.equal(await duet.revisar(hoyA(9, 1)), 'resumen');
+    assert.equal(await duet.revisar(hoyA(10, 1)), null);
+    assert.equal(await duet.revisar(hoyA(13, 1)), 'revision');
+    duet.cambiar({ resumen: { activo: false } });
+    assert.equal(duet.pendiente(hoyA(14, 1)), null);
+  });
+
+  test('sin conectores ni tareas la revisión no gasta', async () => {
+    conConectores = false;
+    const antes = enviados.length;
+    assert.equal(await duet.revisar(hoyA(18, 1)), null);
+    assert.equal(enviados.length, antes);
+    conConectores = true;
+  });
+
+  test('las horas de silencio y la pausa se respetan', () => {
+    silencio = true;
+    assert.equal(duet.pendiente(hoyA(23, 1)), null);
+    silencio = false;
+    duet.cambiar({ pausado: true });
+    assert.equal(duet.pendiente(hoyA(23, 1)), null);
+    duet.cambiar({ pausado: false });
+    assert.equal(duet.pendiente(hoyA(23, 1)).clase, 'revision');
+  });
+
+  test('un recordatorio que falla se reintenta y mantiene su horario', async () => {
+    const cuando = hoyA(8, 3);
+    usar('duet_recordatorio', { texto: 'Regar', cuando: new Date(cuando - new Date(cuando).getTimezoneOffset() * 60_000).toISOString().slice(0, 16), repetir: 'diaria' });
+    error = 'sin red';
+    assert.equal(await duet.revisar(cuando + 1000), 'recordatorio');
+    assert.equal(duet.ver().recordatorios[0].avisado, true);
+    assert.equal(duet.ver().ultimoError, 'sin red');
+    error = null;
+    assert.equal(await duet.revisar(cuando + 31 * 60_000), 'recordatorio');
+    assert.equal(duet.ver().recordatorios[0].cuando, hoyA(8, 4));
+    assert.equal(duet.ver().recordatorios[0].avisado, undefined);
+  });
+
+  test('solo la persona da una tarea por hecha', () => {
+    usar('duet_tarea', { titulo: 'Llamar', estado: 'espera' });
+    const { id } = duet.ver().tareas[0];
+    assert.throws(() => usar('duet_tarea', { id, estado: 'hecha' }), /Solo el usuario/);
+    duet.tarea({ id, estado: 'hecha' });
+    assert.equal(duet.ver().tareas[0].estado, 'hecha');
+  });
+
+  test('el día 31 no se corre en los meses cortos', () => {
+    const dias = (n) => new Date(duet.siguiente(new Date(2027, 0, 31, 9).getTime(), 'mensual', new Date(2027, n, 15).getTime())).getDate();
+    assert.deepEqual([dias(1), dias(2), dias(3)], [28, 31, 30]);
+  });
+
+  test('NADA se reconoce solo cuando es toda la respuesta', () => {
+    assert.ok(duet.esNada(' **NADA.** '));
+    assert.ok(!duet.esNada('Nada nuevo en el correo, pero vence la factura.'));
+  });
+
+  test('apagar borra todo', () => {
+    duet.apagar();
+    assert.deepEqual([duet.ver().activo, duet.ver().tareas.length, duet.ver().recordatorios.length], [false, 0, 0]);
+  });
+});
+
+describe('plugins y ejemplos', () => {
+  const plugins = pedir('../src/plugins.js');
+  const galeria = pedir('../src/galeria.js');
+
+  test('el encabezado de una Skill se lee en una o varias líneas, con o sin comillas', () => {
+    const archivo = join(base, 'SKILL.md');
+    const leer = (texto) => { writeFileSync(archivo, texto); return plugins.encabezado(archivo); };
+    assert.deepEqual(leer('---\nname: uno\ndescription: "Hace: algo"\n---\nname: otro'), { nombre: 'uno', descripcion: 'Hace: algo' });
+    assert.equal(leer('---\r\nname: dos\r\ndescription: >-\r\n  Primera\r\n  segunda\r\nlicense: MIT\r\n---\r\n').descripcion.replace(/\s+/g, ' '), 'Primera segunda');
+    assert.deepEqual(leer('sin encabezado'), { nombre: '', descripcion: '' });
+  });
+
+  test('un cambio pedido mientras se lee el catálogo se ve apenas termina', async () => {
+    const [, despues] = await Promise.all([plugins.ver(), plugins.cambiar({ id: 'code-tests@tienda', accion: 'instalar' })]);
+    assert.ok(despues.instalados.some(({ id }) => id === 'code-tests@tienda'));
+    assert.ok(!(await plugins.buscar({ texto: 'code tests' })).plugins.some(({ id }) => id === 'code-tests@tienda'));
+  });
+
+  test('cambios que no son de un plugin se rechazan', async () => {
+    for (const id of ['--scope', 'sin-marketplace', '../x@y z', undefined]) await assert.rejects(plugins.cambiar({ id, accion: 'instalar' }), /no es válido/);
+    await assert.rejects(plugins.cambiar({ id: 'revisor@tienda', accion: 'constructor' }), /no es válido/);
+  });
+
+  test('las Skills del chat se arman con accesos: borrar o leer de más no toca las originales', () => {
+    const original = join(casa, '.claude', 'skills', 'prueba');
+    mkdirSync(original, { recursive: true });
+    writeFileSync(join(original, 'SKILL.md'), '---\nname: prueba\ndescription: d\n---\n');
+    const armada = plugins.prepararSkills(['prueba', 'no-existe']);
+    assert.deepEqual([armada.titulos, armada.nombres], [['prueba'], ['rusty:prueba']]);
+    assert.equal(plugins.prepararSkills(['prueba']).carpeta, armada.carpeta, 'se reutiliza');
+    assert.ok(armada.contiene(join(armada.carpeta, 'skills', 'prueba', 'SKILL.md')) && armada.contiene(join(original, 'SKILL.md')));
+    for (const ajeno of [join(armada.carpeta, 'skills', 'prueba', '..', '..', '.claude-plugin', 'plugin.json'), join(casa, '.claude', 'skills', 'prueba-2'), casa, undefined]) assert.ok(!armada.contiene(ajeno));
+    assert.equal(plugins.prepararSkills(['no-existe']), null);
+  });
+
+  test('a Code van solo los conectores listos que Claude Code no tiene', () => {
+    const proyecto = join(base, 'con-mcp');
+    mkdirSync(proyecto, { recursive: true });
+    writeFileSync(join(proyecto, '.mcp.json'), JSON.stringify({ mcpServers: { Otro: { url: 'https://dos.example.com/mcp/' } } }));
+    const uno = (nombre, url = null, estado = 'lista') => ({ nombre, url, estado });
+    assert.deepEqual(plugins.conectoresParaCode([uno('Libre'), uno('otro'), uno('Mismo', 'https://dos.example.com/mcp'), uno('Caido', null, 'error'), uno('rusty_navegador')], proyecto), ['Libre']);
+  });
+
+  test('cada ejemplo de Explorar tiene su página y su imagen en los dos idiomas', () => {
+    for (const id of Object.keys(galeria.TITULOS)) {
+      assert.match(galeria.abrir(id).contenido, /<html lang="es">/);
+      for (const idioma of ['es', 'en']) assert.ok(existsSync(join(raiz, 'src', 'renderer', 'assets', 'galeria', `${id}-${idioma}.jpg`)), id);
+    }
+    assert.throws(() => galeria.abrir('../main'), /no existe/);
+  });
+});
+
+describe('memoria de Claude', () => {
+  const memoria = pedir('../src/memoria.js');
+  const guardado = pedir('../src/datos.js');
+
+  test('lo principal va entero, el resto como índice, y se lee por nombre', () => {
+    guardado.iniciar?.();
+    assert.equal(memoria.contexto({ conHerramientas: true }), null);
+    const archivo = (nombre, texto) => ({ ...guardado.guardarAdjunto(nombre, Buffer.from(texto)), nombre });
+    guardado.importarProyectoOficial({
+      id: 'memo', nombre: 'Memoria de Claude', descripcion: '', instrucciones: '', creado: 1, modificado: 2,
+      archivos: [
+        archivo('areas__gato.md', '---\nname: gato\ndescription: "Un gato: Michi"\nsources: [chat]\n---\n- [stated] Come mucho [s:46e2f31d9db981b4]\n'),
+        archivo('profile.md', '---\r\nname: profile\r\ndescription: d\r\n---\r\nEstudia [s:0a]'),
+        archivo('memoria-conversaciones.md', 'Resumen general'),
+      ],
+    });
+    const texto = memoria.contexto({ conHerramientas: true });
+    assert.ok(texto.indexOf('Resumen general') < texto.indexOf('Estudia'));
+    assert.match(texto, /- areas\/gato: Un gato: Michi/);
+    assert.doesNotMatch(texto, /Come mucho|\[s:|sources/);
+    assert.doesNotMatch(memoria.contexto({ conHerramientas: false }), /indice_memoria|leer_memoria/);
+    const [{ atender }] = memoria.HERRAMIENTAS;
+    assert.match(atender({ recuerdos: ['Areas/Gato.md'] }), /Come mucho$/);
+    assert.match(atender({ recuerdos: ['../ajustes'] }), /No hay un recuerdo/);
+    assert.equal(memoria.ver().cantidad, 3);
+  });
+});
+
+describe('archivos en Code', () => {
+  const adjuntosCode = pedir('../src/adjuntos-code.js');
+  const guardado = pedir('../src/datos.js');
+  const imagen = { id: '12345678-1234-4234-8234-123456789abc', nombre: 'image.png', clase: 'imagen', tipo: 'image/png' };
+
+  test('en una sesión de Rusty la imagen viaja dentro del mensaje', () => {
+    guardado.iniciar();
+    writeFileSync(guardado.rutaAdjunto(imagen), 'datos');
+    const [validada] = adjuntosCode.validos([imagen]);
+    assert.equal(adjuntosCode.contenido('hola', []), 'hola');
+    assert.deepEqual(adjuntosCode.contenido('hola', [validada]), [
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('datos').toString('base64') } }, { type: 'text', text: 'hola' },
+    ]);
+    assert.throws(() => adjuntosCode.validos([{ ...imagen, id: '00000000-1234-4234-8234-123456789abc' }]), /ya no está disponible/);
+    assert.throws(() => adjuntosCode.validos([{ ...imagen, id: '../ajustes' }]), /no válido/);
+  });
+  test('en una terminal se escribe una mención, y al leerla vuelve a ser la imagen', () => {
+    const escrito = adjuntosCode.paraTerminal('¿qué ves?', [imagen]);
+    assert.match(escrito, /^@".+123456789abc\.png"\n¿qué ves\?$/);
+    assert.ok(existsSync(`${guardado.rutaAdjunto(imagen)}.png`));
+    const leido = adjuntosCode.deTerminal(escrito);
+    assert.equal(leido.texto, '¿qué ves?');
+    assert.deepEqual(leido.adjuntos.map(({ id, clase, tipo }) => ({ id, clase, tipo })), [{ id: imagen.id, clase: 'imagen', tipo: 'image/png' }]);
+    assert.doesNotMatch(adjuntosCode.paraTerminal('', [imagen]), /"$/, 'nunca termina en una mención');
+    const ajena = `@"C:\\otra\\adjuntos\\${imagen.id}.png"\nhola`;
+    assert.deepEqual(adjuntosCode.deTerminal(ajena), { texto: ajena });
+  });
+  test('al abrir se conserva lo que usa Code y se borra lo suelto', () => {
+    const suelta = guardado.rutaAdjunto({ id: '99999999-1234-4234-8234-123456789abc' });
+    writeFileSync(suelta, 'x');
+    mkdirSync(guardado.rutaDatos('codigo'), { recursive: true });
+    const sesion = guardado.rutaDatos('codigo', 'prueba.json');
+    writeFileSync(sesion, JSON.stringify({ id: 'prueba', mensajes: [{ rol: 'user', texto: '', adjuntos: [imagen] }] }));
+    guardado.iniciar();
+    assert.ok(existsSync(guardado.rutaAdjunto(imagen)) && existsSync(`${guardado.rutaAdjunto(imagen)}.png`));
+    assert.equal(existsSync(suelta), false);
+    rmSync(sesion);
+    guardado.iniciar();
+    assert.equal(existsSync(`${guardado.rutaAdjunto(imagen)}.png`), false);
+  });
+});
+
+describe('contexto y modelo en Code', () => {
+  const contexto = pedir('../src/contexto.js');
+  const vivas = pedir('../src/vivas.js');
+  const MODELO = 'claude-opus-5-6';
+
+  test('el límite de una terminal sale de su configuración o de cuando compactó sola', () => {
+    const ficha = { modelo: MODELO, contexto: 1000 };
+    assert.deepEqual(contexto.limiteTerminal(ficha), { limite: null, estimado: true });
+    assert.deepEqual(contexto.limiteTerminal(ficha, { modelSettings: { [MODELO]: { autoCompactWindow: 200_000 } } }), { limite: 200_000, estimado: false });
+    assert.deepEqual(contexto.limiteTerminal(ficha, { modelSettings: { otro: { autoCompactWindow: 200_000 }, [MODELO]: { autoCompactWindow: 'auto' } } }), { limite: null, estimado: true });
+    for (const compactoCon of [355_000, 366_100, 377_000]) assert.equal(contexto.limiteTerminal({ ...ficha, compactoCon }).limite, 400_000);
+    assert.equal(contexto.limiteTerminal(ficha, {}, [null, { modelo: 'otro', compactoCon: 167_000 }, { modelo: MODELO, compactoCon: 367_000 }]).limite, 400_000);
+  });
+  test('con el límite de la terminal, el espacio libre se vuelve a calcular', () => {
+    const respuesta = { totalTokens: 100_000, rawMaxTokens: 1_000_000, categories: [
+      { id: 'messages', name: 'Messages', tokens: 90_000, kind: 'used' }, { id: 'skills', name: 'Skills', tokens: 10_000, kind: 'used' },
+      { id: 'autocompact_buffer', name: 'x', tokens: 33_000, kind: 'buffer' }, { id: 'free_space', name: 'x', tokens: 867_000, kind: 'free' }] };
+    assert.equal(contexto.resumir(respuesta).libre, 867_000);
+    const real = contexto.resumir(respuesta, 400_000);
+    assert.deepEqual([real.limite, real.libre, real.compactado, real.usado[0].id], [400_000, 267_000, null, 'messages']);
+    assert.equal(contexto.resumir(respuesta, 120_000).libre, 0);
+  });
+  test('a la terminal solo se le escriben comandos conocidos', () => {
+    assert.deepEqual(vivas.comandosDe({ modelo: MODELO }), [`/model ${MODELO}`]);
+    assert.deepEqual(vivas.comandosDe({ esfuerzo: 'high' }), ['/effort high']);
+    assert.deepEqual([true, false].flatMap((ultracode) => vivas.comandosDe({ ultracode })), ['/effort ultracode', '/effort ultracode off']);
+    assert.deepEqual([400_000, 1_000_000, 0].flatMap((compactar) => vivas.comandosDe({ compactar })), ['/autocompact 400k', '/autocompact 1000k', '/autocompact auto']);
+    for (const malo of [{ modelo: 'x\n!borrar' }, { modelo: `${MODELO} hola` }, { modelo: '' }, { esfuerzo: 'high\nhola' }, { compactar: 123 }, {}]) assert.deepEqual(vivas.comandosDe(malo), []);
+  });
+  test('los modelos son los de Claude Code, sin el predeterminado', async () => {
+    const lista = await contexto.modelos();
+    assert.deepEqual(lista.filter(({ mas }) => !mas).map(({ id }) => id), [MODELO, 'claude-sonnet-5-6', 'claude-fable-5-2', 'claude-haiku-5-5']);
+    assert.deepEqual(lista.find(({ nombre }) => nombre === 'Haiku 4.5').esfuerzos, []);
+  });
 });

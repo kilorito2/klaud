@@ -2,7 +2,7 @@
 // plantillas fijas, perfil, preferencias de Code, navegador y apariencia. Todo es local y falso.
 // Uso: node scripts/e2e-opciones.mjs <carpeta-de-trabajo-nueva>
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -107,8 +107,13 @@ const sitio = http.createServer((pedido, respuesta) => {
   respuesta.end(`<title>Sitio</title><p>Página de prueba ${pedido.headers.cookie ?? 'sin cookies'}</p><script>document.body.append(' rusty=' + typeof window.rusty + ' require=' + typeof window.require)</script>`);
 });
 
+// Página con un formulario, para probar que Claude maneje el navegador del panel.
+const tienda = http.createServer((pedido, respuesta) => {
+  respuesta.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  respuesta.end(`<title>Tienda</title><h1>Alta</h1><label>Nombre <input name="n"></label><input type="password" aria-label="Clave"><button onclick="document.querySelector('p').textContent = 'Hola ' + document.querySelector('[name=n]').value + (event.isTrusted ? ' (clic real)' : '')">Guardar</button><p>Vacío</p><script>console.log('tienda lista')</script>`);
+});
 const sonda = http.createServer();
-const [apiPort, nubePort, sitioPort, debugPort] = await Promise.all([api, conector, sitio, sonda].map(escuchar));
+const [apiPort, nubePort, sitioPort, tiendaPort, debugPort] = await Promise.all([api, conector, sitio, tienda, sonda].map(escuchar));
 await new Promise((listo) => sonda.close(listo));
 
 /* ---------- Rusty ---------- */
@@ -118,7 +123,7 @@ const entorno = {
   ...process.env, RUSTY_DATA_DIR: dataDir, RUSTY_API_URL: `http://127.0.0.1:${apiPort}`, RUSTY_CLAUDE_CODE_SCRIPT: join(root, 'scripts', 'fake-claude-cli.mjs'),
   USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
   RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
-  RUSTY_ACTUALIZAR: 'simular', RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
+  RUSTY_ACTUALIZAR: 'simular', RUSTY_GH_SCRIPT: join(root, 'scripts', 'fake-gh.mjs'), LOCALAPPDATA: join(home, 'local'), RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
 };
 for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
 
@@ -126,7 +131,7 @@ let child;
 let page;
 const objetivos = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
 async function abrirApp() {
-  child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`], { cwd: root, env: entorno, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`, '--disable-features=CalculateNativeWinOcclusion'], { cwd: root, env: entorno, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   for (const canal of [child.stdout, child.stderr]) canal.on('data', (trozo) => salida.push(trozo.toString('utf8')));
   const { webSocketDebuggerUrl } = await until('ventana principal', async () => (await objetivos()).find((t) => t.type === 'page' && t.url.includes('index.html')));
   page = await Remote.open(webSocketDebuggerUrl);
@@ -151,8 +156,9 @@ try {
   await abrirApp();
   await page.ipcResultado('ajustes:clave', 'clave-de-prueba');
 
-  // Las dos partes no dependen entre sí: E2E_PARTE permite correrlas a la vez.
-  if (process.env.E2E_PARTE !== 'code') {
+  // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, conectores, idioma o marca) permite correrlas a la vez.
+  const toca = (parte) => (process.env.E2E_PARTE ? process.env.E2E_PARTE === parte : parte !== 'marca');
+  if (toca('chat')) {
     paso('Avisos: respuesta, tarea programada con falla, horas de silencio y desactivados');
     let antes = lineas('avisos.jsonl').length;
     await mandar('Cómo hago la masa del pan');
@@ -280,7 +286,7 @@ try {
     await ajustar({ fuenteInterfaz: 'predeterminada', fuenteRespuestas: 'interfaz', fuenteCodigo: '', tamanoCodigo: 12, contraste: 'sistema' });
   }
 
-  if (process.env.E2E_PARTE !== 'chat') {
+  if (toca('code')) {
     paso('Todas las secciones de Configuración se dibujan sin errores');
     const secciones = await page.eval(`(async () => {
       window.dispatchEvent(new CustomEvent('rusty-config', { detail: { seccion: 'general' } }));
@@ -310,9 +316,9 @@ try {
     await page.click('#code-send');
     await page.see('Informe de prueba terminado');
     await foto('code-archivo');
-    const { args } = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+    const { args, inicio } = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
     assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { autoMemoryEnabled: false, disableWorkflows: true, switchModelsOnFlag: false, outputStyle: 'Pirata' });
-    assert.ok(args.includes('--prompt-suggestions') && args.includes('--append-system-prompt'));
+    assert.ok(inicio.promptSuggestions && inicio.appendSystemPrompt, JSON.stringify(inicio));
     await until('sugerencia', () => page.eval(`document.querySelector('#prompt-code').placeholder.startsWith('agregá una prueba')`));
     await page.eval(`document.querySelector('#prompt-code').focus()`);
     await page.enviar('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -341,6 +347,418 @@ try {
     await page.ipcResultado('codigo:configuracion', { remotoInicio: false });
   }
 
+  if (toca('sesiones')) {
+    const git = (carpetaGit, ...args) => execFileSync('git', ['-C', carpetaGit, ...args], { encoding: 'utf8' }).trim();
+    const remota = join(work, 'remota.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remota]);
+    execFileSync('git', ['init', '-q', '-b', 'main', espacio]);
+    for (const [clave, valor] of [['user.name', 'Prueba'], ['user.email', 'prueba@example.com'], ['commit.gpgsign', 'false']]) git(espacio, 'config', clave, valor);
+    writeFileSync(join(espacio, 'nota.txt'), 'uno\n');
+    git(espacio, 'add', '-A');
+    git(espacio, 'commit', '-q', '-m', 'Inicio');
+    git(espacio, 'branch', 'desarrollo');
+    git(espacio, 'remote', 'add', 'origin', remota);
+    git(espacio, 'push', '-q', '-u', 'origin', 'main');
+
+    const nuevaSesion = async () => { await page.click('#btn-code-new'); await page.clickTexto('#code-folders .side-item', 'proyecto'); };
+    const mandar = async (texto) => { await page.fill('#prompt-code', texto); await page.click('#code-send'); };
+    const quieta = () => until('respuesta terminada', async () => (await todo()).codigo.sesiones.every(({ enCurso }) => !enCurso));
+    const tarjeta = () => page.eval(`document.querySelector('.code-viva:not([hidden])')?.innerText ?? ''`);
+    const esperarTarjeta = (texto) => until(`tarjeta «${texto}»`, async () => (await tarjeta()).includes(texto));
+    const actualId = () => page.eval('document.body.dataset.sesion');
+    const herramientas = () => (existsSync(join(home, 'herramientas.jsonl')) ? readFileSync(join(home, 'herramientas.jsonl'), 'utf8').trim().split('\n').map((linea) => JSON.parse(linea)) : []);
+
+    paso('Permisos: Claude pregunta y la respuesta llega; «en esta sesión» no vuelve a preguntar');
+    await page.click('.mode[data-mode="code"]');
+    await page.ipcResultado('codigo:preferencias', { permisos: 'manual' });
+    await nuevaSesion();
+    await mandar('permiso: echo hola');
+    await esperarTarjeta('Claude pide permiso para usar Bash');
+    await until('la lista marca que espera', () => page.eval(`Boolean(document.querySelector('.viva-punto.espera'))`));
+    await foto('permiso');
+    await page.clickTexto('.code-viva button', 'Permitir en esta sesión');
+    await page.see('Permiso: allow');
+    await quieta();
+    await mandar('permiso: echo hola');
+    await until('segunda sin preguntar', () => page.eval(`document.querySelector('#code-messages').textContent.split('Permiso: allow').length === 3`));
+    await quieta();
+    await mandar('permiso: echo chau');
+    await esperarTarjeta('echo chau');
+    await page.clickTexto('.code-viva button', 'Rechazar');
+    await page.see('Permiso: deny');
+    await quieta();
+    const primera = await actualId();
+    const panel = (cual) => page.eval(`window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden: '${cual}' } }))`);
+
+    paso('Worktree: copia aparte con su rama, elegida en «Local»');
+    await nuevaSesion();
+    const menuLocal = async (opcion) => {
+      await page.click('#code-local-opt');
+      await until(`opción «${opcion}»`, () => page.eval(`[...document.querySelectorAll('.flyout.menu:popover-open .side-item')].some((b) => b.innerText.includes('${opcion}'))`));
+      await page.clickTexto('.flyout.menu .side-item', opcion);
+    };
+    await menuLocal('Worktree');
+    await until('worktree activo', async () => (await todo()).codigo.preferencias.arbol);
+    await menuLocal('Rama de partida');
+    await foto('worktree-menu');
+    await page.clickTexto('.flyout.menu .side-item', 'desarrollo');
+    await mandar('escribe el informe de ventas');
+    await page.see('Informe de prueba terminado');
+    await quieta();
+    const conArbol = await page.ipcResultado('codigo:abrir', await actualId());
+    assert.match(conArbol.arbol.rama, /^claude\/escribe-el-informe-de-ventas-[0-9a-f]{4}$/);
+    assert.equal(conArbol.arbol.base, 'desarrollo');
+    assert.ok(existsSync(join(conArbol.carpeta, 'informe.md')) && !existsSync(join(espacio, 'informe.md')));
+    assert.equal(git(espacio, 'status', '--porcelain'), '');
+    assert.match(await page.eval(`document.querySelector('#code-local-opt').innerText`), /Worktree: claude\//);
+
+    paso('Pull request desde el panel Cambios');
+    await page.ipcResultado('codigo:preferencias', { prUnir: true });
+    await panel('panel-cambios');
+    await until('tarjeta del pull request', () => page.eval(`Boolean(document.querySelector('.pr-card button'))`));
+    await page.clickTexto('.pr-card button', 'Crear pull request');
+    await page.see('Incluir los cambios sin confirmar (1)');
+    await page.see('informe.md');
+    await foto('pr-crear');
+    await page.clickTexto('dialog[open] button', 'Publicar pull request');
+    await page.see('Comprobaciones en curso');
+    await foto('pr-abierto');
+    const gh = JSON.parse(readFileSync(join(home, 'gh.json'), 'utf8'));
+    assert.equal(gh.prs[conArbol.arbol.rama].headRefName, conArbol.arbol.rama);
+    assert.ok(git(remota, 'branch', '--list', conArbol.arbol.rama));
+    await until('unión automática', () => page.eval(`!document.querySelector('dialog[open]') && document.querySelector('.pr-card input').checked`));
+    await foto('pr-listo');
+
+    paso('Chat lateral: contesta aparte y no suma nada a la sesión');
+    const cuantos = (await page.ipcResultado('codigo:abrir', conArbol.id)).mensajes.length;
+    await panel('chat-lateral');
+    await until('chat lateral', () => page.eval(`Boolean(document.querySelector('.lateral-pie textarea'))`));
+    await page.fill('.lateral-pie textarea', '¿qué archivo cambiaste?');
+    await page.eval(`document.querySelector('.lateral-pie textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    await page.see('Respuesta lateral a: ¿qué archivo cambiaste?');
+    await foto('chat-lateral');
+    await mandar('/btw y otra cosa');
+    await page.see('Respuesta lateral a: y otra cosa');
+    assert.equal((await page.ipcResultado('codigo:abrir', conArbol.id)).mensajes.length, cuantos);
+    const aparte = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+    assert.ok(aparte.args.includes('--fork-session'), aparte.args.join(' '));
+
+    paso('Claude usa el navegador del panel: escribe, hace clic y pide permiso por sitio');
+    const tiendaUrl = `http://localhost:${tiendaPort}/`;
+    await mandar([
+      `herramienta: rusty_navegador navigate {"url":"${tiendaUrl}"}`, 'herramienta: rusty_navegador type {"ref":1,"text":"Ana"}', 'herramienta: rusty_navegador type {"ref":2,"text":"secreta"}',
+      'herramienta: rusty_navegador click {"ref":3}', 'herramienta: rusty_navegador read_page {}', 'herramienta: rusty_navegador console_messages {}', 'herramienta: rusty_navegador screenshot {}',
+      'herramienta: rusty_navegador navigate {"url":"http://sitio.invalid/"}',
+    ].join('\n'));
+    await esperarTarjeta('Claude quiere usar sitio.invalid en el navegador');
+    await foto('navegador-claude');
+    await page.clickTexto('.code-viva button', 'Rechazar');
+    await page.see('Usé las herramientas.');
+    await quieta();
+    const uso = herramientas();
+    const de = (nombre) => uso.filter((h) => h.nombre === nombre).map((h) => h.texto);
+    assert.match(de('navigate')[0], /# Alta[\s\S]*\[1\] input text "Nombre"[\s\S]*\[3\] button "Guardar"/);
+    assert.match(de('type')[1], /contraseñas/);
+    assert.match(de('read_page')[0], /Hola Ana/);
+    assert.match(de('console_messages')[0], /tienda lista/);
+    const captura = uso.find((h) => h.nombre === 'screenshot');
+    assert.ok(captura.imagen?.length > 1000 || /oculta o tapada/.test(captura.texto), captura.texto);
+    assert.match(de('navigate')[1], /no permitió usar sitio\.invalid/);
+
+    paso('Vista dividida: dos sesiones a la vez, cada una con lo suyo');
+    await panel('panel');
+    await page.eval(`[...document.querySelectorAll('.chat-row .side-item')].find((b) => b.innerText.includes('permiso: echo hola')).dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }))`);
+    const enMarco = (codigo) => page.eval(`(() => { const d = document.querySelector('#dividida iframe').contentDocument; return ${codigo}; })()`);
+    await until('la otra sesión al lado', () => enMarco(`d.querySelector('#code-messages').textContent.includes('Permiso: deny')`));
+    assert.equal(await actualId(), conArbol.id);
+    // Lo de cada mitad entra en su mitad.
+    assert.ok(await enMarco(`d.querySelector('#prompt-code').getBoundingClientRect().right <= d.defaultView.innerWidth && d.querySelector('#app').getBoundingClientRect().left === 0`));
+    await foto('dividida');
+    await enMarco(`(() => { const c = d.querySelector('#prompt-code'); c.value = 'permiso: echo tres'; c.dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('#code-send').click(); })()`);
+    await until('permiso en la otra mitad', () => enMarco(`d.querySelector('.code-viva:not([hidden])')?.innerText.includes('echo tres')`));
+    assert.equal(await page.eval(`Boolean(document.querySelector('.code-viva:not([hidden])'))`), false);
+    await enMarco(`[...d.querySelectorAll('.code-viva button')].find((b) => b.innerText.trim() === 'Permitir').click()`);
+    await until('respuesta en la otra mitad', () => enMarco(`d.querySelector('#code-messages').textContent.split('Permiso: allow').length === 4`));
+    await quieta();
+    await page.eval(`import('./dividida.js').then((m) => m.cerrarDividida())`);
+    assert.equal(await page.eval(`document.querySelector('#dividida').hidden`), true);
+    assert.equal((await page.ipcResultado('codigo:abrir', primera)).mensajes.filter(({ rol }) => rol === 'user').length, 4);
+
+    if (process.platform === 'win32') {
+      paso('Uso de la computadora: pide permiso y tapa todo lo que no se aprobó');
+      await page.ipcResultado('codigo:preferencias', { computadora: true });
+      await mandar('herramienta: rusty_computadora screenshot {}\nherramienta: rusty_computadora request_access {"apps":["programa-inexistente","bitwarden"],"reason":"probar"}\nherramienta: rusty_computadora click {"x":3,"y":3}');
+      await esperarTarjeta('Claude quiere controlar estas aplicaciones');
+      assert.match(await tarjeta(), /programa-inexistente \(control completo\)/);
+      assert.doesNotMatch(await tarjeta(), /bitwarden/);
+      await foto('computadora-permiso');
+      await page.clickTexto('.code-viva button', 'Permitir');
+      await quieta();
+      const pc = herramientas().slice(uso.length);
+      assert.match(pc[1].texto, /Bloqueadas: bitwarden/);
+      assert.match(pc[2].texto, /no está aprobada|no la toco|bloqueada/);
+      // Todo gris: ningún píxel de la pantalla sale sin permiso.
+      const colores = await page.eval(`(async () => { const i = new Image(); i.src = 'data:image/jpeg;base64,${pc[0].imagen}'; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); const p = c.getImageData(0, 0, i.width, i.height).data; let max = 0; for (let n = 0; n < p.length; n += 4) max = Math.max(max, Math.abs(p[n] - 58), Math.abs(p[n + 1] - 58), Math.abs(p[n + 2] - 58)); return max; })()`);
+      assert.ok(colores < 6, `algo quedó a la vista (${colores})`);
+    }
+
+    paso('Archivar quita la copia solo si no se pierde trabajo');
+    writeFileSync(join(conArbol.carpeta, 'suelto.txt'), 'x\n');
+    assert.match((await page.ipcResultado('codigo:cambiar', { id: conArbol.id, archivada: true })).aviso, /sin confirmar/);
+    assert.ok(existsSync(conArbol.carpeta));
+    git(conArbol.carpeta, 'add', '-A');
+    git(conArbol.carpeta, 'commit', '-q', '-m', 'Suelto');
+    await page.ipcResultado('codigo:cambiar', { id: conArbol.id, archivada: false });
+    await page.ipcResultado('codigo:cambiar', { id: conArbol.id, archivada: true });
+    assert.equal(existsSync(conArbol.carpeta), false);
+    await page.ipcResultado('codigo:cambiar', { id: conArbol.id, archivada: false });
+    await page.eval(`window.dispatchEvent(new CustomEvent('code-open', { detail: ${JSON.stringify(conArbol.id)} }))`);
+    await mandar('seguí con la nota');
+    await until('al retomarla vuelve la copia', async () => existsSync(join(conArbol.carpeta, 'suelto.txt')));
+    await until('la sesión sigue', () => page.eval(`document.querySelector('#code-messages').textContent.includes('seguí con la nota') && document.querySelector('#code-messages').textContent.includes('la página')`));
+    await quieta();
+  }
+
+  if (toca('conectores')) {
+    paso('Chat: se eligen Skills y conectores de la cuenta, y Claude recibe solo esos');
+    // Los títulos de los chats también se piden a Claude, con un solo turno: no cuentan.
+    const ultimo = () => lineasDe(join(home, 'cli-args.jsonl')).filter(({ args }) => !args.includes('--max-turns=1')).at(-1);
+    const responde = (texto) => until(`respuesta «${texto}»`, () => page.eval(`document.querySelector('#messages').textContent.includes(${JSON.stringify(texto)})`));
+    const lineasDe = (ruta) => (existsSync(ruta) ? readFileSync(ruta, 'utf8').trim().split('\n').map((linea) => JSON.parse(linea)) : []);
+    const conValor = (args, nombre) => args.find((a) => a.startsWith(`${nombre}=`))?.slice(nombre.length + 1) ?? args[args.indexOf(nombre) + 1];
+    const skill = carpeta('home', '.claude', 'skills', 'informe');
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: informe\ndescription: Arma informes\n---\nVer extra.md\n');
+    writeFileSync(join(skill, 'extra.md'), 'Detalle\n');
+    writeFileSync(join(home, 'secreto.txt'), 'no\n');
+    for (const [id, activo] of [['revisor', true], ['apagado', false]]) {
+      const base = carpeta('home', 'plugins', id, 'skills', 'mirar');
+      writeFileSync(join(base, 'SKILL.md'), `---\nname: mirar ${id}\ndescription: x\n---\n`);
+      const lista = join(carpeta('home', '.claude', 'plugins'), 'installed_plugins.json');
+      const { plugins } = existsSync(lista) ? JSON.parse(readFileSync(lista, 'utf8')) : { plugins: {} };
+      plugins[`${id}@tienda`] = [{ scope: 'user', installPath: join(home, 'plugins', id) }];
+      writeFileSync(lista, JSON.stringify({ version: 2, plugins }));
+      const ajustesCli = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'));
+      writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ ...ajustesCli, enabledPlugins: { ...ajustesCli.enabledPlugins, [`${id}@tienda`]: activo } }));
+    }
+    assert.deepEqual((await page.ipcResultado('plugins:skills')).map(({ id }) => id), ['informe', 'revisor@tienda/mirar']);
+    const abrirMenu = async (cual) => {
+      await page.eval(`document.querySelector('.menu')?.matches(':popover-open') && document.querySelector('.menu').hidePopover()`);
+      await sleep(200);
+      await page.click('#btn-add');
+      await page.clickTexto('.menu .side-item', cual);
+    };
+    const marcada = (texto) => page.eval(`[...document.querySelectorAll('.menu [role=menuitemcheckbox]')].find((n) => n.textContent.includes(${JSON.stringify(texto)}))?.getAttribute('aria-checked') ?? null`);
+    await abrirMenu('Skills');
+    await page.see('Hace falta tu suscripción para usar Skills en el chat.');
+    await ajustar({ modoAcceso: 'suscripcion' });
+    await until('suscripción lista', async () => (await todo()).suscripcion?.activa);
+    await abrirMenu('Skills');
+    await until('Skills en el menú', async () => (await marcada('informe')) === 'false');
+    await page.clickTexto('.menu .side-item', 'informe');
+    await until('Skill marcada sin cerrar el menú', async () => (await marcada('informe')) === 'true');
+    await foto('chat-skills');
+    await abrirMenu('Conectores');
+    await until('conectores de la cuenta', async () => (await marcada('Agenda')) === 'false');
+    await page.see('Falta iniciar sesión en claude.ai');
+    await page.clickTexto('.menu .side-item', 'Agenda');
+    await until('conector marcado', async () => (await marcada('Agenda')) === 'true');
+    await foto('chat-conectores');
+    await page.eval(`document.querySelector('.menu').hidePopover()`);
+    assert.deepEqual([(await todo()).ajustes.chatSkills, (await todo()).ajustes.chatConectores], [['informe'], ['Agenda']]);
+
+    await mandar('cuenta: Agenda ver_eventos');
+    await page.see('del conector «Agenda»');
+    await page.clickTexto('dialog[open] button', 'Permitir siempre');
+    await responde('Conector srv_Agenda: allow');
+    const { args, inicio } = ultimo();
+    assert.deepEqual(Object.keys(inicio.mcpServers).filter((n) => n.startsWith('claude.ai')), ['claude.ai Agenda']);
+    assert.ok(args.includes('--strict-mcp-config'), 'los demás conectores no entran');
+    assert.deepEqual(conValor(args, '--tools').split(',').filter((n) => !n.startsWith('Web')), ['ToolSearch', 'Skill', 'Read']);
+    assert.ok(!conValor(args, '--allowedTools').split(',').includes('Read'), 'leer archivos siempre pasa por Rusty');
+    assert.equal(JSON.parse(conValor(args, '--settings')).disableSkillShellExecution, true);
+    const propio = conValor(args, '--plugin-dir-no-mcp');
+    assert.deepEqual(inicio.skills, ['rusty:informe']);
+    assert.equal(readFileSync(join(propio, 'skills', 'informe', 'extra.md'), 'utf8'), 'Detalle\n');
+    assert.deepEqual((await todo()).ajustes.mcpPermisos, { 'claude.ai Agenda:ver_eventos': true });
+
+    await mandar(`leer: ${join(propio, 'skills', 'informe', 'extra.md')}\nleer: ${join(home, 'secreto.txt')}\nleer: ${join(propio, 'skills', 'informe', '..', '..', '..', '..', 'datos', 'ajustes.json')}`);
+    await responde('Lecturas: allow, deny, deny');
+    await mandar('cuenta: Correo ver_correo');
+    await responde('Sin conector Correo');
+    await ajustar({ chatSkills: [], chatConectores: [] });
+    await mandar('cuenta: Agenda ver_eventos');
+    await responde('Sin conector Agenda');
+    assert.ok(!ultimo().args.some((a) => /^--(plugin-dir|settings$|settings=)/.test(a)) && !ultimo().inicio.mcpServers && !ultimo().args.some((a) => /^--tools=.*(Skill|Read|ToolSearch)/.test(a)), 'sin nada elegido, el chat queda como antes');
+
+    paso('Code usa los conectores de Rusty, pregunta antes, y no repite los de Claude Code');
+    const falso = { command: process.execPath, args: [join(root, 'scripts', 'fake-mcp.mjs')] };
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { Repetido: { type: 'stdio', ...falso } } }));
+    await page.ipcResultado('conectores:guardar', JSON.stringify({ mcpServers: { Saludos: falso, Repetido: falso } }));
+    await until('conectores listos', async () => (await todo()).conectores.filter(({ estado }) => estado === 'lista').length === 2);
+    await page.click('.mode[data-mode="code"]');
+    await page.ipcResultado('codigo:preferencias', { permisos: 'manual' });
+    await page.click('#btn-code-new');
+    await page.clickTexto('#code-folders .side-item', 'proyecto');
+    const enCode = async (texto) => { await page.fill('#prompt-code', texto); await page.click('#code-send'); };
+    await enCode('herramienta: Saludos saludar {"nombre":"Ana"}');
+    await until('Code pide permiso para el conector', () => page.eval(`document.querySelector('.code-viva:not([hidden])')?.innerText.includes('Claude pide permiso para usar mcp__Saludos__saludar') ?? false`));
+    await page.clickTexto('.code-viva button', 'Permitir');
+    await page.see('Conector: Hola, Ana desde MCP');
+    assert.ok(!JSON.stringify(ultimo().args).includes('Repetido'), 'el que ya tiene Claude Code no se manda');
+    await page.ipcResultado('conectores:alternar', { nombre: 'Saludos', activo: false });
+    await until('sesión quieta', async () => (await todo()).codigo.sesiones.every(({ enCurso }) => !enCurso));
+    await enCode('seguí sin conectores');
+    await until('mensaje sin el conector apagado', async () => ultimo().prompt === 'seguí sin conectores' && !JSON.stringify([ultimo().args, ultimo().inicio]).includes('Saludos'));
+
+    paso('Menú «/» en Code: filtra, se maneja con el teclado y no envía hasta que esté completo');
+    await until('sesión quieta', async () => (await todo()).codigo.sesiones.every(({ enCurso }) => !enCurso));
+    const opciones = () => page.eval(`document.querySelector('.comandos').hidden ? null : [...document.querySelectorAll('.comando-nombre')].map((n) => n.firstChild.data)`);
+    const tecla = (key) => page.eval(`document.querySelector('#prompt-code').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
+    await page.fill('#prompt-code', '/');
+    await until('lista de comandos', async () => (await opciones())?.length === 4);
+    // La carpeta no es de confianza: lo que trae el proyecto no se lee. `/focus` no sirve en Rusty.
+    assert.deepEqual(await opciones(), ['/btw', '/informe', '/equipo:plan', '/context']);
+    await page.see('Muestra en qué se va el contexto');
+    await foto('barra-comandos');
+    await page.fill('#prompt-code', '/pl');
+    assert.deepEqual(await opciones(), ['/equipo:plan']);
+    await tecla('Escape');
+    assert.equal(await opciones(), null);
+    await page.fill('#prompt-code', '/i');
+    await tecla('Enter');
+    assert.equal(await page.eval(`document.querySelector('#prompt-code').value`), '/informe ');
+    assert.equal(await opciones(), null);
+    await page.fill('#prompt-code', '/informe ventas');
+    await tecla('Enter');
+    await until('el comando llega entero a Claude Code', async () => ultimo().prompt === '/informe ventas');
+    await page.fill('#prompt-code', '');
+  }
+
+  // Texto y atributos visibles de Rusty, sin lo que escribió la persona ni lo que respondió Claude.
+  const visibles = () => page.eval(`(() => {
+    const propio = '.bubble, .markdown, code, pre, script, style, [data-propio]';
+    const vistos = new Set();
+    const pasos = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let nodo = pasos.currentNode; nodo; nodo = pasos.nextNode()) {
+      const elemento = nodo.nodeType === 3 ? nodo.parentElement : nodo;
+      if (elemento.closest(propio)) continue;
+      if (nodo.nodeType === 3) vistos.add(nodo.data.trim());
+      else for (const atributo of ['title', 'aria-label', 'placeholder', 'alt']) vistos.add((nodo.getAttribute(atributo) ?? '').trim());
+    }
+    return [...vistos].filter(Boolean);
+  })()`);
+  // Pasa por todas las pantallas, menús y secciones de Configuración, y junta lo que muestran.
+  async function recorrer() {
+    const textos = new Set();
+    const juntar = async () => { await sleep(250); for (const texto of await visibles()) textos.add(texto); };
+    await juntar();
+    for (const vista of ['proyectos', 'biblioteca', 'programadas', 'plugins', 'duet', 'comparar', 'perfil']) {
+      await page.eval(`import('./store.js').then(({ navigate }) => navigate(${JSON.stringify(vista)}))`);
+      await juntar();
+    }
+    // Explorar, el catálogo de plugins y la biblioteca de Code, que son otras pantallas.
+    for (const [vista, id] of [['explorar'], ['plugins', 'directorio'], ['plugins', 'tuyos']]) {
+      await page.eval(`import('./store.js').then(({ navigate }) => navigate(${JSON.stringify(vista)}, ${JSON.stringify(id)}))`);
+      await sleep(500);
+      await juntar();
+      await foto(`${vista}${id ? `-${id}` : ''}`);
+    }
+    await page.eval(`import('./store.js').then(({ openMode, navigate }) => { openMode('code'); navigate('biblioteca'); })`);
+    for (let i = 0; i < 4; i += 1) { await page.eval(`document.querySelectorAll('.lib-tab')[${i}].click()`); await juntar(); }
+    await page.eval(`import('./store.js').then(({ openMode, navigate }) => { openMode('chat'); navigate('biblioteca'); })`);
+    for (let i = 0; i < 4; i += 1) { await page.eval(`document.querySelectorAll('.lib-tab')[${i}].click()`); await juntar(); }
+    // Claude Duet encendido, con algo en cada solapa.
+    await page.eval(`(async () => {
+      const { request, refresh, navigate } = await import('./store.js');
+      await request('duet:activar'); await request('duet:tarea', { titulo: 'Zzz', estado: 'espera' }); await request('duet:tarea', { titulo: 'Zzz', estado: 'guardada' });
+      await refresh(); navigate('duet');
+    })()`);
+    await juntar();
+    for (const solapa of ['tareas', 'creado', 'ajustes']) {
+      await page.eval(`import('./store.js').then(({ navigate }) => navigate('duet', ${JSON.stringify(solapa)}))`);
+      await juntar();
+      await foto(`duet-${solapa}`);
+    }
+    await page.eval(`import('./store.js').then(({ request }) => request('duet:apagar'))`);
+    // Los menús del botón + y el de «/» en Code.
+    for (const cual of [1, 2]) {
+      await page.eval(`document.querySelector('.side-nav .side-item[data-id="crear"]').click(); document.querySelector('#btn-add').click()`);
+      await juntar();
+      await page.eval(`[...document.querySelectorAll('.menu [aria-haspopup=menu]')][${cual - 1}]?.click()`);
+      await juntar();
+      await page.eval(`document.querySelectorAll('[popover]:popover-open').forEach((p) => p.hidePopover())`);
+      await sleep(200);
+    }
+    for (const boton of ['#btn-profile', '#btn-devices', '#opt-project', '#btn-model']) {
+      if (!(await page.eval(`Boolean(document.querySelector(${JSON.stringify(boton)}))`))) continue;
+      await page.eval(`document.querySelector(${JSON.stringify(boton)}).click()`);
+      await juntar();
+      await page.eval(`document.querySelectorAll('dialog[open]').forEach((d) => d.close()); document.querySelectorAll('[popover]:popover-open').forEach((p) => p.hidePopover())`);
+    }
+    await page.eval(`window.dispatchEvent(new CustomEvent('rusty-config', { detail: {} }))`);
+    await sleep(300);
+    const secciones = await page.eval(`document.querySelectorAll('.cfg-nav-item').length`);
+    for (let i = 0; i < secciones; i += 1) { await page.eval(`document.querySelectorAll('.cfg-nav-item')[${i}].click()`); await juntar(); if (i === 0) await foto('config'); }
+    await cerrarConfig();
+    await page.eval(`document.querySelector('.mode[data-mode="code"]').click()`);
+    await juntar();
+    await page.fill('#prompt-code', '/');
+    await until('comandos', () => page.eval(`document.querySelectorAll('.comando').length > 1`));
+    await juntar();
+    await page.fill('#prompt-code', '');
+    await foto('code');
+    await page.eval(`document.querySelector('.mode[data-mode="chat"]').click()`);
+    return [...textos];
+  }
+  const recargar = async () => {
+    await page.eval('location.reload()').catch(() => {});
+    await sleep(400);
+    await until('recarga', () => page.eval(`document.readyState === 'complete' && Boolean(document.querySelector('.side-nav .side-item'))`).catch(() => false));
+  };
+
+  if (toca('idioma')) {
+    paso('Inglés: todas las pantallas se traducen y lo que escribió la persona no se toca');
+    await page.ipcResultado('proyecto:guardar', { nombre: 'Programadas', descripcion: 'Buscar' });
+    await mandar('Configuración');
+    await page.see('La masa del pan leva una hora.');
+    await until('título del chat', async () => (await todo()).chats[0]?.titulo === 'Receta de pan');
+    await page.ipcResultado('chat:cambiar', { id: (await todo()).chats[0].id, titulo: 'Tareas programadas' });
+    await page.ipcResultado('ajustes:cambiar', { idioma: 'en' });
+    await recargar();
+    await page.see('Tareas programadas');
+    assert.equal(await page.eval('document.documentElement.lang'), 'en');
+    await foto('inicio-en');
+    const textos = await recorrer();
+    const esperados = ['Your library', 'Projects', 'Settings', 'Run at startup', 'Interface font', 'Scheduled tasks'];
+    for (const texto of esperados) assert.ok(textos.some((t) => t.includes(texto)), `falta «${texto}»`);
+    const permitidos = new Set(['Español', 'Programadas', 'Tareas programadas', 'Pirata', 'Receta de pan']);
+    const castellano = /[áéíóúñ¿¡«»]|(^|[\s(])(el|la|los|las|de|del|que|para|con|una?|sin|tu|tus|se|no hay|en|por|abrir|nuevo|nueva|buscar|todos|todas|agregar|guardar|cerrar|archivo|carpeta|sesion|sesiones|hoy)([\s.,;:)…]|$)/i;
+    const sobran = textos.filter((t) => castellano.test(t) && !permitidos.has(t));
+    assert.deepEqual(sobran, [], 'quedaron textos en español');
+    await page.eval(`import('./store.js').then(({ navigate, data }) => navigate('chat', data.chats[0].id))`);
+    await page.see('La masa del pan leva una hora.');
+    assert.equal(await page.eval(`document.querySelector('.bubble').textContent`), 'Configuración');
+    assert.equal(await page.eval(`document.querySelector('#chat-title .clip').textContent`), 'Tareas programadas');
+    const desde = lineas('avisos.jsonl').length;
+    await page.ipcResultado('sistema:avisar-prueba');
+    assert.match((await avisoNuevo(desde, 'completada')).cuerpo, /notifications look like/);
+    await page.ipcResultado('ajustes:cambiar', { idioma: 'es' });
+    await recargar();
+    await page.see('Proyectos');
+  }
+
+  if (toca('marca')) {
+    paso('Edición para distribuir: marca propia, sin cuenta de claude.ai');
+    assert.equal((await todo()).variante, 'distribuible');
+    await foto('marca-inicio');
+    const textos = await recorrer();
+    const prohibido = /claude duet|claude\.ai|suscripci[oó]n de claude|remote control|control remoto|límites? de|plan pro|^claude$|acerca de claude|ayuda de claude/i;
+    assert.deepEqual(textos.filter((t) => prohibido.test(t) && !['Control remoto', 'Control remoto de Claude Code'].includes(t) && !t.startsWith('Importá el export oficial')), [], 'quedaron marcas o funciones de la cuenta');
+    for (const id of ['btn-usage', 'btn-remote']) assert.equal(await estilo(`#${id}`, 'display'), 'none');
+    assert.equal(await page.eval(`[...document.images].filter((i) => i.getAttribute('src')?.startsWith('assets/') && !i.src.endsWith('.svg')).length`), 0);
+    for (const canal of ['suscripcion:iniciar-sesion', 'remoto:iniciar']) assert.match((await page.ipc(canal, {})).error ?? '', /clave de la API/);
+  }
+
   paso('Sin errores de consola');
   assert.deepEqual(page.problemas, []);
   bien = true;
@@ -352,6 +770,6 @@ try {
 } finally {
   for (const socket of sockets) { try { socket.close(); } catch { /* nada */ } }
   if (child) matarArbol(child);
-  for (const servidor of [api, conector, sitio]) { servidor.closeAllConnections(); servidor.close(); }
+  for (const servidor of [api, conector, sitio, tienda]) { servidor.closeAllConnections(); servidor.close(); }
   process.exitCode = bien ? 0 : 1;
 }

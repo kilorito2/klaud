@@ -1,5 +1,8 @@
 // Pantalla de un chat: los mensajes, y la respuesta de Claude mientras llega.
+import { verAdjunto } from './adjuntos.js';
+import { locale, t } from './idioma.js';
 import { openArtifact } from './artifacts.js';
+import { barraDuet, bienvenidaDuet, INTERNOS } from './duet.js';
 import { chatMenu } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
@@ -16,6 +19,14 @@ const TOOL_LABELS = {
   bash_code_execution: () => ['codigo', 'Ejecutó código'],
   code_execution: () => ['codigo', 'Ejecutó código'],
   text_editor_code_execution: ({ path }) => ['codigo', `Editó ${path ?? 'un archivo'}`],
+  duet_tarea: ({ id, titulo }) => ['listo', `${id ? 'Actualizó una tarea' : 'Anotó una tarea'}${titulo ? `: ${titulo}` : ''}`],
+  duet_recordatorio: ({ eliminar }) => ['programadas', eliminar ? 'Quitó un recordatorio' : 'Programó un recordatorio'],
+  leer_memoria: () => ['biblioteca', 'Consultó tu memoria'],
+  buscar_chats: () => ['buscar', 'Buscó en tus chats'],
+  duet_nota: ({ olvidar }) => ['nuevo', olvidar ? 'Borró una nota' : 'Guardó una nota'],
+  Skill: ({ skill }) => ['plugins', `Usó la Skill ${String(skill ?? '').replace(/^rusty:/, '')}`],
+  Read: () => ['archivo', 'Leyó un archivo de la Skill'],
+  ToolSearch: () => ['buscar', 'Buscó una herramienta en tus conectores'],
 };
 const ENDINGS = {
   detenido: 'Detuviste la respuesta.',
@@ -63,6 +74,8 @@ function groupBlocks(blocks) {
   return groups.filter((group) => group.kind === 'artifact' || group.kind === 'tool' || group.text.trim());
 }
 
+const TIPOS_ARTEFACTO = { html: 'Página · Clic para abrir', react: 'Componente · Clic para abrir', svg: 'Imagen · Clic para abrir', mermaid: 'Diagrama · Clic para abrir', markdown: 'Documento · Clic para abrir', codigo: 'Código · Clic para abrir' };
+
 const createGroup = {
   text: ({ text }) => renderMarkdown(text),
   thinking: ({ text }) =>
@@ -97,8 +110,8 @@ const createGroup = {
       h(
         'span',
         { class: 'artifact-info' },
-        h('b', { class: 'clip' }, artifact.titulo ?? 'Artefacto'),
-        h('small', {}, artifact.listo ? 'Clic para abrir' : running() ? `Escribiendo… ${artifact.largo.toLocaleString('es')} caracteres` : 'Quedó incompleto'),
+        h('b', { class: 'clip', 'data-propio': '' }, artifact.titulo ?? t('Artefacto')),
+        h('small', {}, artifact.listo ? (TIPOS_ARTEFACTO[artifact.tipo] ?? 'Clic para abrir') : running() ? `Escribiendo… ${artifact.largo.toLocaleString(locale())} caracteres` : 'Quedó incompleto'),
       ),
     ),
 };
@@ -142,7 +155,7 @@ function fillAssistant(element, message, index) {
         { class: 'actions' },
         text && copyButton,
         text && iconButton('voz', 'Leer en voz alta', () => (speechSynthesis.speaking ? speechSynthesis.cancel() : speak(text))),
-        isLast && iconButton('repetir', 'Reintentar', () => resend(index - 1)),
+        isLast && !chat.mensajes[index - 1]?.interno && iconButton('repetir', 'Reintentar', () => resend(index - 1)),
         isLast && ['max_tokens', 'vueltas'].includes(message.fin) &&
           h('button', { class: 'btn-quiet', onclick: () => sendMessage({ id: chat.id, texto: 'Continúa desde donde quedaste.' }) }, 'Continuar'),
       ),
@@ -150,19 +163,14 @@ function fillAssistant(element, message, index) {
   });
 }
 
-function createAttachment(file) {
-  if (file.clase !== 'imagen') return h('span', { class: 'chip' }, icon('archivo'), h('span', { class: 'clip', title: file.nombre }, file.nombre));
-  const image = h('img', { class: 'attached-image', alt: file.nombre, title: file.nombre });
-  request('adjunto:imagen', file).then((url) => { image.src = url; }, () => {});
-  return image;
-}
-
 function createUser(message, index) {
+  // Lo que pidió Rusty a la hora programada no lo escribió la persona: se ve como un separador.
+  if (message.interno) return h('article', { class: 'message interno' }, h('span', {}, INTERNOS[message.interno] ?? 'Automático'));
   const copyButton = iconButton('copiar', 'Copiar', () => copyText(message.texto, copyButton));
   const element = h(
     'article',
     { class: 'message user' },
-    message.adjuntos.length > 0 && h('div', { class: 'attached' }, message.adjuntos.map(createAttachment)),
+    message.adjuntos.length > 0 && h('div', { class: 'attached' }, message.adjuntos.map(verAdjunto)),
     message.texto && h('div', { class: 'bubble' }, message.texto),
     h('div', { class: 'actions' }, message.texto && copyButton, iconButton('nuevo', 'Editar', () => editMessage(element, message, index))),
   );
@@ -214,6 +222,7 @@ const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.c
 const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
 
 function render() {
+  if (list.firstElementChild?.classList.contains('duet-bienvenida')) list.replaceChildren();
   chat.mensajes.forEach((message, index) => {
     const old = list.children[index];
     if (message.rol === 'user') {
@@ -233,13 +242,17 @@ function render() {
     }
     fillAssistant(element, message, index);
   });
+  if (chat.duet && chat.mensajes.length === 0) { list.replaceChildren(bienvenidaDuet()); return; }
   while (list.children.length > chat.mensajes.length) list.lastElementChild.remove();
 }
 
 function renderTitle() {
   const visible = route().mode === 'chat' && route().view === 'chat' && chat;
-  title.hidden = !visible;
-  if (visible) title.firstElementChild.textContent = chat.temporal ? 'Incógnito' : (findChat(chat.id)?.titulo ?? chat.titulo);
+  title.hidden = !visible || Boolean(chat.duet);
+  const barra = $('#duet-bar');
+  barra.hidden = !(visible && chat.duet);
+  barra.replaceChildren(...(barra.hidden ? [] : [barraDuet('chat')]));
+  if (visible) title.firstElementChild.textContent = chat.temporal ? t('Incógnito') : (findChat(chat.id)?.titulo ?? chat.titulo);
 }
 
 title.addEventListener('click', () => {
@@ -273,11 +286,36 @@ onRoute(async ({ mode, view, id }) => {
 
 onData(renderTitle);
 
+// Claude Duet escribió primero: se vuelve a leer el hilo si se está viendo.
+window.rusty.alRecargar(async (id) => {
+  if (chat?.id !== id) return;
+  const next = await request('chat:abrir', id).catch(() => null);
+  if (!next || chat?.id !== id) return;
+  const follow = nearBottom();
+  chat = next;
+  render();
+  setConversation(chat, running());
+  if (follow) toBottom();
+});
+
+// Los artefactos que terminan mientras se mira el chat se abren solos, uno por respuesta.
+const autoabiertos = new Set();
+function abrirTerminado(id, index, message) {
+  const listo = message.bloques.filter(({ t: clase, listo: si }) => clase === 'artefacto' && si).at(-1);
+  if (!listo || route().view !== 'chat' || route().id !== id) return;
+  const marca = `${id} ${index} ${listo.identificador} ${listo.contenido.length}`;
+  if (autoabiertos.has(marca)) return;
+  autoabiertos.add(marca);
+  // En una ventana angosta el panel taparía la respuesta: queda la tarjeta para abrirlo.
+  if (window.innerWidth > 960) openArtifact(listo, { foco: false });
+}
+
 // Cola de un cuadro: por rápido que llegue el texto, se dibuja una vez por cuadro.
 let pending = false;
 window.rusty.alAvanzar((id, index, message, live) => {
   if (chat?.id !== id) return;
   chat.mensajes[index] = message;
+  abrirTerminado(id, index, message);
   const finished = chat.enCurso && !live;
   chat.enCurso = live;
   if (finished) {

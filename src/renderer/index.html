@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- El hash es del estilo que Electron le pone a <webview> (el navegador del panel de Code). -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'sha256-XNfYdUW7S7AWSxlvq47SGsGIxvvzKwvUGdsFQQ/zXf4='; frame-src artefacto:;" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'sha256-XNfYdUW7S7AWSxlvq47SGsGIxvvzKwvUGdsFQQ/zXf4='; frame-src 'self' artefacto:;" />
     <title>Rusty</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -17,12 +17,23 @@
       <symbol id="i-explorar" viewBox="0 0 20 20"><circle cx="4.9" cy="4.5" r="1.7" /><circle class="fill" cx="10" cy="3" r="1" /><path d="M9.6 10.7V7.6l3.4-2.3 3.4 5.4" /><rect x="2.7" y="10.7" width="14.6" height="6.6" rx="1" /></symbol>
       <symbol id="i-plugins" viewBox="0 0 20 20"><path d="M10.2 4.7 15.3 9.8 13.1 12.5A4.8 4.8 0 0 1 6.5 13.5 4.8 4.8 0 0 1 7.5 6.9ZM6.4 13.6 2.9 16.9M11.7 6.2 14.3 3.4M13.8 8.3 16.6 5.7" /></symbol>
       <symbol id="i-duet" viewBox="0 0 20 20"><path class="duet" d="M10 2c2.6-.2 4.9.9 6.4 2.9 1.6 2.1 2 4.7 1.2 7.2-1 3-3.6 5.4-6.7 5.8-3.3.4-6.4-1.3-7.9-4.2C1.7 11 1.9 7.9 3.5 5.5 5 3.3 7.4 2.2 10 2Z" /><path class="duet-line" d="M.4 12.9C3 13 5.5 11.8 6.8 9.7 7.9 7.9 7.7 6.5 6.9 6.5 5.7 6.5 5.1 8.5 5.3 10.2 5.5 11.7 6.7 12.3 8 11.6 9.7 10.7 11.2 9 11.5 7.6 11.7 6.7 11.3 6.2 10.8 6.3 9.8 6.5 9.2 8.2 9.4 9.9 9.7 12.3 11.5 13.2 13.3 13.2 14.7 13.2 15.2 12.2 16.3 11.8 17.5 11.4 18.3 12 19.6 10.6" /></symbol>
+      <symbol id="i-artefacto" viewBox="0 0 20 20"><path d="M7.3 13.800H4.500A1.300 1.300 0 0 1 3.200 12.500V6.700A1.300 1.300 0 0 1 4.500 5.400h4.300" /><rect x="7.900" y="3.200" width="8.900" height="12.400" rx="1.500" /></symbol>
+      <symbol id="i-diapositivas" viewBox="0 0 20 20"><path d="M2.600 3.700H17.400M4 3.700V12.300H16V3.700M10 12.300V14M6.900 17 10 14 13.100 17" /></symbol>
+      <symbol id="i-hoja" viewBox="0 0 20 20"><rect x="3" y="3.600" width="14" height="12.800" rx="1.800" /><path d="M3 7.900H17M3 12.100H17M7.500 3.600V16.400" /></symbol>
+      <symbol id="i-paleta" viewBox="0 0 20 20"><path d="M10 2.900c4.100 0 7.200 2.700 7.200 6.200 0 2.300-1.700 3.700-3.700 3.700h-1.600c-1 0-1.600.7-1.300 1.600l.3.900c.3.900-.2 1.800-1.200 1.800-3.900 0-6.900-3.100-6.900-7.100S5.900 2.900 10 2.900Z" /><g class="fill"><circle cx="6.500" cy="9.800" r="1" /><circle cx="8.200" cy="6.600" r="1" /><circle cx="11.700" cy="6.200" r="1" /><circle cx="14.200" cy="8.600" r="1" /></g></symbol>
+      <symbol id="i-barras" viewBox="0 0 20 20"><rect x="2.900" y="9.300" width="4.700" height="7.200" rx="1" /><rect x="7.600" y="3.500" width="4.800" height="13" rx="1" /><rect x="12.400" y="7" width="4.700" height="9.500" rx="1" /></symbol>
+      <symbol id="i-formas" viewBox="0 0 20 20"><circle cx="7.800" cy="7.800" r="4.900" /><path d="M12.700 8.400H15.600A1.500 1.500 0 0 1 17.100 9.900V15.600A1.500 1.500 0 0 1 15.600 17.100H9.900A1.500 1.500 0 0 1 8.400 15.600V12.700" /></symbol>
+      <symbol id="i-cubo" viewBox="0 0 20 20"><path d="M10 2.700 16.400 6.200V13.500L10 17.200 3.600 13.500V6.200ZM3.800 6.300 10 9.900 16.200 6.300M10 9.900V17" /></symbol>
+      <symbol id="i-cuadricula" viewBox="0 0 20 20"><rect x="3.400" y="3.400" width="5.300" height="5.300" rx="1" /><rect x="11.300" y="3.400" width="5.300" height="5.300" rx="1" /><rect x="3.400" y="11.300" width="5.300" height="5.300" rx="1" /><rect x="11.300" y="11.300" width="5.300" height="5.300" rx="1" /></symbol>
+      <symbol id="i-lista" viewBox="0 0 20 20"><path d="M7.200 5H17M7.200 10H17M7.200 15H17" /><g class="fill"><circle cx="3.900" cy="5" r=".9" /><circle cx="3.900" cy="10" r=".9" /><circle cx="3.900" cy="15" r=".9" /></g></symbol>
+      <symbol id="i-orden" viewBox="0 0 20 20"><path d="M3 5.200H17M5.600 10H14.400M8.200 14.800H11.800" /></symbol>
       <symbol id="i-grip" viewBox="0 0 20 20"><g class="fill"><circle cx="8.2" cy="5.8" r=".6" /><circle cx="11.8" cy="5.8" r=".6" /><circle cx="8.2" cy="10" r=".6" /><circle cx="11.8" cy="10" r=".6" /><circle cx="8.2" cy="14.2" r=".6" /><circle cx="11.8" cy="14.2" r=".6" /></g></symbol>
       <symbol id="i-mas" viewBox="0 0 20 20"><path d="M10 3.1V16.9M3.1 10H16.9" /></symbol>
       <symbol id="i-microfono" viewBox="0 0 20 20"><rect x="6.2" y="2.7" width="7.6" height="8.6" rx="3.8" /><path d="M2.9 8.7a7.1 7.1 0 0 0 14.2 0M10 15.8V17.9" /></symbol>
       <symbol id="i-voz" viewBox="0 0 20 20"><path d="M3.7 9V11M7 7V13M10 3V17M13.3 7V13M16.4 9V11" /></symbol>
       <symbol id="i-nuevo" viewBox="0 0 20 20"><path d="M9.5 4.3H5.3A1.3 1.3 0 0 0 4 5.6V13.7A1.3 1.3 0 0 0 5.3 15H13.4A1.3 1.3 0 0 0 14.7 13.7V9.5M14.6 3.6A1.350 1.350 0 0 1 16.5 5.5L10.7 11.3 8.1 11.9 8.7 9.3Z" /></symbol>
       <symbol id="i-local" viewBox="0 0 20 20"><rect x="4.9" y="4.7" width="10.2" height="7.3" rx="1" /><rect x="2.9" y="12" width="14.2" height="3" rx=".9" /></symbol>
+      <symbol id="i-pantalla" viewBox="0 0 20 20"><rect x="2.8" y="3.7" width="14.4" height="9.8" rx="1.5" /><path d="M10 13.500V16.300M7.200 16.400H12.800" /></symbol>
       <symbol id="i-espera" viewBox="0 0 20 20"><path d="M10 2.9A7.1 7.1 0 1 1 6.6 16.2L3 17 3.9 13.6A7.1 7.1 0 0 1 10 2.9Z" /><g class="fill"><circle cx="6.9" cy="10" r=".9" /><circle cx="10" cy="10" r=".9" /><circle cx="13.1" cy="10" r=".9" /></g></symbol>
       <symbol id="i-abajo" viewBox="0 0 12 12"><path d="M2.4 4.4 6 7.6 9.6 4.4" /></symbol>
       <symbol id="i-logo" viewBox="0 0 34 34"><path d="M17 17 9.5 2M17 17 19 2M17 17 27.5 5M17 17 32 15M17 17 32 20.5M17 17 29 27M17 17 23.5 30.5M17 17 16 32.5M17 17 9 30M17 17 4 25M17 17 1 17M17 17 3.5 8" /></symbol>
@@ -51,6 +62,8 @@
       <symbol id="i-flecha-izq" viewBox="0 0 20 20"><path d="M16 10H4.500M9 5 4 10 9 15" /></symbol>
       <symbol id="i-engranaje" viewBox="0 0 20 20"><path d="M8.6 2.6h2.8l.45 2.05 1.27.74 2-.56 1.4 2.42-1.52 1.43v1.46l1.52 1.43-1.4 2.42-2-.56-1.27.74L11.4 17.4H8.6l-.45-2.05-1.27-.74-2 .56-1.4-2.42 1.52-1.43v-1.46L3.48 8.43l1.4-2.42 2 .56 1.27-.74Z" /><circle cx="10" cy="10" r="2.35" /></symbol>
       <symbol id="i-usuario-mas" viewBox="0 0 20 20"><circle cx="7.8" cy="6.4" r="2.7" /><path d="M2.6 16.3v-1a4.7 4.7 0 0 1 4.7-4.7h1a4.7 4.7 0 0 1 4.7 4.7v1M15.3 9.1v4.6M13 11.4h4.6" /></symbol>
+      <symbol id="i-info" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 9.3v4M10 6.6v.1"/></symbol>
+      <symbol id="i-aviso" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2 17.6 16.4H2.4zM10 8.2v3.6M10 14v.1"/></symbol>
       <symbol id="i-ayuda" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.4" /><path d="M7.6 7.7a2.45 2.45 0 1 1 3.7 2.1c-.8.46-1.3.95-1.3 1.9" /><circle class="fill" cx="10" cy="14.3" r=".85" /></symbol>
       <symbol id="i-comentarios" viewBox="0 0 20 20"><path d="M10 3.3a6.6 6.6 0 0 1 0 13.2H7.4L3.6 18.5v-4.1A6.6 6.6 0 0 1 10 3.3Z" /></symbol>
       <symbol id="i-planes" viewBox="0 0 20 20"><path d="M7.1 5.5h9.7M7.1 10h9.7M7.1 14.5h9.7" /><path d="M2.8 5.4l1.2 1.3 2-2.3M2.8 9.9l1.2 1.3 2-2.3M2.8 14.4l1.2 1.3 2-2.3" /></symbol>
@@ -106,8 +119,8 @@
         </div>
       </div>
 
-      <button class="session-title only-code" id="code-title" type="button" aria-haspopup="menu" hidden><span class="clip">Nueva sesión</span><svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
-      <button class="session-title only-chat" id="chat-title" type="button" aria-haspopup="menu" hidden><span class="clip"></span><svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
+      <button class="session-title only-code" id="code-title" type="button" aria-haspopup="menu" hidden><span class="clip" data-propio>Nueva sesión</span><svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
+      <button class="session-title only-chat" id="chat-title" type="button" aria-haspopup="menu" hidden><span class="clip" data-propio></span><svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
 
       <div class="titlebar-end only-code">
         <button class="whats-new" type="button">Novedades</button>
@@ -201,7 +214,7 @@
 
         <footer class="side-footer">
           <button class="profile" id="btn-profile" type="button" aria-haspopup="menu" aria-expanded="false">
-            <img src="assets/avatar.png" width="20" height="20" alt="" />
+            <img width="20" height="20" alt="" />
             <span class="profile-name"></span>
             <span class="profile-plan"></span>
             <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 4.4 6 7.6 9.6 4.4" /></svg>
@@ -243,7 +256,7 @@
                 <input id="file-input" type="file" multiple hidden />
               </div>
               <div class="options">
-                <button class="option" id="opt-project" type="button" aria-haspopup="menu"><span class="clip">Proyecto o carpeta</span> <svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
+                <button class="option" id="opt-project" type="button" aria-haspopup="menu"><span class="clip" data-propio>Proyecto o carpeta</span> <svg class="chevron" aria-hidden="true"><use href="#i-abajo" /></svg></button>
                 <button class="option push" id="opt-model" type="button" aria-haspopup="menu"></button>
                 <button class="option" id="opt-tools" type="button" aria-haspopup="menu"></button>
               </div>
@@ -265,11 +278,12 @@
         </section>
 
         <section class="conversation only-chat" id="view-chat" hidden>
+          <div class="duet-bar" id="duet-bar" hidden></div>
           <div class="messages" id="messages"></div>
           <div class="dock" id="slot-chat"></div>
         </section>
 
-        <section class="page only-chat" id="view-page" hidden></section>
+        <section class="page" id="view-page" hidden></section>
 
         <section class="code-wrap only-code" id="code-view">
           <div class="code-scroll" id="code-scroll" hidden>
@@ -277,15 +291,17 @@
             <div class="dock" id="code-dock"></div>
           </div>
           <div class="home code-home" id="code-home">
-            <h1 class="greeting" id="code-greeting">¿Qué sigue, usuario?</h1>
+            <h1 class="greeting" id="code-greeting">¿Qué sigue?</h1>
             <div id="code-home-slot"></div>
           </div>
         </section>
       </main>
 
-      <aside class="artifact-panel only-chat" id="artifact-panel" aria-label="Artefacto" hidden></aside>
+      <aside class="artifact-panel" id="artifact-panel" aria-label="Artefacto" hidden></aside>
       <aside class="code-panel only-code" id="code-panel" aria-label="Panel de la sesión" hidden></aside>
+      <div class="code-navegadores" id="code-navegadores"></div>
     </div>
+    <section class="dividida-panel" id="dividida" aria-label="Vista dividida" hidden></section>
 
     <div class="flyout" id="flyout-more" popover>
       <div id="flyout-items"></div>

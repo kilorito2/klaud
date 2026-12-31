@@ -11,20 +11,23 @@ const PEDIDOS = [
   'chat:abrir', 'chat:enviar', 'chat:detener', 'chat:cambiar', 'chat:eliminar', 'permiso:responder',
   'proyecto:guardar', 'proyecto:eliminar', 'proyecto:carpeta', 'proyecto:archivos',
   'adjunto:guardar', 'adjunto:descartar', 'adjunto:imagen', 'archivo:elegir',
-  'artefacto:vista', 'artefacto:descargar', 'artefacto:eliminar',
+  'artefacto:vista', 'artefacto:abrir', 'artefacto:cambiar', 'artefacto:datos', 'artefacto:preguntar',
+  'artefacto:descargar', 'artefacto:pdf', 'artefacto:archivo', 'artefacto:eliminar',
   'conectores:estado', 'conectores:recargar', 'conectores:reiniciar', 'conectores:leer',
   'conectores:guardar', 'conectores:permisos', 'conectores:revocar',
   'codigo:todo', 'codigo:abrir', 'codigo:enviar', 'codigo:detener', 'codigo:eliminar', 'codigo:cambiar',
   'codigo:carpeta', 'codigo:preferencias', 'codigo:archivos', 'codigo:leer', 'codigo:terminal', 'codigo:cambios', 'codigo:importar',
   'codigo:importar-sesion',
   'programada:guardar', 'programada:eliminar', 'programada:alternar', 'programada:ejecutar',
-  'dueto:enviar',
+  'comparar:enviar', 'duet:activar', 'duet:cambiar', 'duet:tarea', 'duet:quitar', 'duet:apagar',
   'ventana:nueva', 'ventana:principal', 'ventana:rapida', 'rapida:cerrar',
   'sistema:info', 'sistema:copiar-id', 'sistema:abrir', 'sistema:limpiar-cache', 'sistema:reiniciar', 'sistema:devtools',
   'sistema:aceleracion', 'sistema:comentario', 'sistema:diagnostico', 'sistema:dictar', 'sistema:avisar-prueba',
   'actualizar:ver', 'actualizar:buscar', 'actualizar:instalar', 'actualizar:origen',
-  'conectores:conectar', 'conectores:cancelar', 'conectores:desconectar', 'conectores:agregar', 'conectores:quitar',
+  'plugins:ver', 'plugins:buscar', 'plugins:cambiar', 'plugins:skill', 'plugins:cuenta', 'plugins:skills', 'galeria:abrir', 'galeria:copiar',
+  'conectores:conectar', 'conectores:cancelar', 'conectores:desconectar', 'conectores:agregar', 'conectores:quitar', 'conectores:alternar',
   'perfil:ver', 'perfil:guardar', 'perfil:foto', 'perfil:exportar', 'codigo:configuracion',
+  'codigo:lateral', 'codigo:pr', 'codigo:git', 'codigo:sandbox', 'codigo:comandos', 'codigo:contexto', 'codigo:modelos', 'codigo:modelo', 'codigo:chrome', 'sistema:elegir-carpeta',
 ];
 
 contextBridge.exposeInMainWorld('rusty', {
@@ -45,11 +48,17 @@ contextBridge.exposeInMainWorld('rusty', {
   alCambiar: (atender) => ipcRenderer.on('datos:cambio', () => atender()),
   // Avance de una respuesta: id del chat, posición del mensaje, mensaje y si sigue en curso.
   alAvanzar: (atender) => ipcRenderer.on('chat:avance', (_event, ...avance) => atender(...avance)),
+  // Un chat cambió por su cuenta (Claude Duet escribió primero): hay que volver a leerlo.
+  alRecargar: (atender) => ipcRenderer.on('chat:recargar', (_event, id) => atender(id)),
   // Permiso para usar una herramienta MCP: { id, chatId, clave, servidor, herramienta, entrada }.
   alPermiso: (atender) => ipcRenderer.on('chat:permiso', (_event, ...permiso) => atender(...permiso)),
   alCerrarPermiso: (atender) => ipcRenderer.on('chat:permiso-cerrar', (_event, id) => atender(id)),
   // Avance de una sesión de código: id, sesión completa y si sigue en curso.
   alAvanceCodigo: (atender) => ipcRenderer.on('codigo:avance', (_event, ...avance) => atender(...avance)),
+  // Avance del chat lateral de una sesión: id y { mensajes, enCurso }.
+  alAvanceLateral: (atender) => ipcRenderer.on('codigo:lateral', (_event, ...avance) => atender(...avance)),
+  // Claude abre una página en el navegador del panel: id de la sesión y dirección.
+  alNavegar: (atender) => ipcRenderer.on('codigo:navegar', (_event, ...pagina) => atender(...pagina)),
   // Cambió el estado de Control remoto (servidores, sesiones activas, registro).
   alAvanceRemoto: (atender) => ipcRenderer.on('remoto:avance', (_event, estado) => atender(estado)),
   // Terminó una importación automática de datos de Claude (local o export ZIP).

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f3b43f; color: #221a10; font: 600 13px/1.4 'Segoe UI', system-ui, sans-serif }
+  main { width: min(680px, 100%); padding: 24px; border-radius: 22px; background: #2a211a; color: #f7ead6; box-shadow: 0 18px 0 #c98a1d }
+  header { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 20px }
+  h1 { flex: 1; font: 800 24px/1 'Segoe UI', sans-serif; letter-spacing: -.03em }
+  button { border: 0; font: inherit; color: inherit; cursor: pointer }
+  .tocar { padding: 10px 18px; border-radius: 99px; background: #ee5b3a; color: #fff }
+  .limpiar { padding: 10px 6px; background: none; color: #bda98d }
+  .fila { display: grid; grid-template-columns: 74px repeat(16, 1fr); gap: 5px; align-items: center; margin-top: 8px }
+  .paso { aspect-ratio: 1 / 1.35; border-radius: 6px; background: #45382d }
+  .paso:nth-child(8n+2), .paso:nth-child(8n+3), .paso:nth-child(8n+4), .paso:nth-child(8n+5) { background: #54453a }
+  .paso[aria-pressed=true] { background: var(--c) }
+  .paso.ahora { outline: 2px solid #fff }
+  input { width: 110px; accent-color: #f3b43f }
+</style>
+<main>
+  <header><h1></h1><label><span></span> <input type="range" min="70" max="160" value="104"></label><button class="limpiar"></button><button class="tocar"></button></header>
+  <div id="filas"></div>
+</main>
+<script>
+const T = (es, en) => (document.documentElement.lang === 'en' ? en : es);
+const PISTAS = [
+  [T('Bombo', 'Kick'), '#ee5b3a', '1000001010000000'], [T('Redoblante', 'Snare'), '#f3b43f', '0000100000001000'],
+  [T('Platillo', 'Hi-hat'), '#7fd1b9', '1010101010101011'], [T('Palmas', 'Clap'), '#e98bb1', '0000000000001001'], [T('Bajo', 'Bass'), '#8fa7ff', '1001001000100100'],
+];
+const $ = (s) => document.querySelector(s), tocar = $('.tocar'), tiempo = $('input');
+$('h1').textContent = T('Caja de ritmos', 'Drum machine'); $('label span').textContent = 'Tempo'; $('.limpiar').textContent = T('Borrar', 'Clear');
+const rotulo = () => { tocar.textContent = reloj ? T('Parar', 'Stop') : T('Tocar', 'Play'); };
+let audio, reloj = null, paso = 0; rotulo();
+const botones = PISTAS.map(([nombre, color, patron]) => {
+  const fila = document.createElement('div'); fila.className = 'fila'; fila.style.setProperty('--c', color); fila.append(nombre);
+  const suyos = [...patron].map((si, i) => { const b = document.createElement('button'); b.className = 'paso'; b.ariaPressed = si === '1'; b.ariaLabel = `${nombre} ${i + 1}`; b.onclick = () => { b.ariaPressed = b.ariaPressed !== 'true'; }; return b; });
+  fila.append(...suyos); $('#filas').append(fila); return suyos;
+});
+function ruido(largo, corte, volumen) {
+  const datos = audio.createBuffer(1, audio.sampleRate * largo, audio.sampleRate); datos.getChannelData(0).forEach((_, i, a) => { a[i] = Math.random() * 2 - 1; });
+  const f = audio.createBufferSource(), filtro = audio.createBiquadFilter(), v = audio.createGain();
+  f.buffer = datos; filtro.type = 'highpass'; filtro.frequency.value = corte; v.gain.setValueAtTime(volumen, audio.currentTime); v.gain.exponentialRampToValueAtTime(.001, audio.currentTime + largo);
+  f.connect(filtro).connect(v).connect(audio.destination); f.start();
+}
+function tono(de, a, largo, tipo, volumen) {
+  const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime;
+  o.type = tipo; o.frequency.setValueAtTime(de, t); o.frequency.exponentialRampToValueAtTime(a, t + largo); v.gain.setValueAtTime(volumen, t); v.gain.exponentialRampToValueAtTime(.001, t + largo);
+  o.connect(v).connect(audio.destination); o.start(); o.stop(t + largo);
+}
+const SONIDOS = [() => tono(150, 42, .35, 'sine', .9), () => { ruido(.18, 1500, .5); tono(210, 120, .12, 'triangle', .3); }, () => ruido(.05, 8000, .25), () => ruido(.14, 2500, .45), () => tono([55, 55, 65, 49][paso >> 2], 54, .24, 'sawtooth', .22)];
+function avanzar() {
+  botones.forEach((fila, p) => { fila.forEach((b, i) => b.classList.toggle('ahora', i === paso)); if (fila[paso].ariaPressed === 'true') SONIDOS[p](); });
+  paso = (paso + 1) % 16; reloj = setTimeout(avanzar, 15000 / tiempo.value);
+}
+tocar.onclick = () => {
+  if (reloj) { clearTimeout(reloj); reloj = null; paso = 0; botones.flat().forEach((b) => b.classList.remove('ahora')); }
+  else { audio ??= new AudioContext(); audio.resume(); avanzar(); }
+  rotulo();
+};
+$('.limpiar').onclick = () => botones.flat().forEach((b) => { b.ariaPressed = false; });
+</script>
+</html>

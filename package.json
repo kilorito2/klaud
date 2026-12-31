@@ -8,7 +8,9 @@
     "start": "node scripts/iniciar.mjs",
     "e2e": "node scripts/e2e.mjs",
     "unidad": "node --test scripts/unidad.test.mjs",
-    "e2e:suscripcion": "node scripts/e2e-suscripcion.mjs"
+    "e2e:suscripcion": "node scripts/e2e-suscripcion.mjs",
+    "e2e:opciones": "node scripts/e2e-opciones.mjs",
+    "instalador": "node scripts/instalador.mjs"
   },
   "devDependencies": {
     "@fontsource/atkinson-hyperlegible-next": "^6.0.1",

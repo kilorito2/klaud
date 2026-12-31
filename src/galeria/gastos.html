@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; padding: 28px 22px; background: #eef3ec; color: #17301f; font: 14px/1.5 'Segoe UI', system-ui, sans-serif }
+  main { max-width: 760px; margin: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 26px 34px }
+  h1 { font: 500 15px/1.4 'Segoe UI', sans-serif; color: #4d6a56 }
+  .total { font: 600 46px/1.1 Georgia, serif; letter-spacing: -.03em; font-variant-numeric: lining-nums }
+  .barra { display: flex; height: 14px; margin: 18px 0; border-radius: 99px; overflow: hidden; background: #d5e0d4 }
+  .cat { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid #d2ddd0 }
+  .cat i { display: inline-block; width: 10px; height: 10px; margin-right: 9px; border-radius: 3px }
+  form { display: grid; grid-template-columns: 1fr 92px; gap: 8px }
+  input, select, button { height: 40px; padding: 0 12px; border: 1px solid #bccbbb; border-radius: 10px; background: #fff; color: inherit; font: inherit; min-width: 0 }
+  form button { border: 0; background: #1f6b43; color: #fff; font-weight: 600; cursor: pointer }
+  ul { list-style: none; padding: 0; margin-top: 16px }
+  li { display: grid; grid-template-columns: 1fr auto 28px; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #d2ddd0 }
+  li small { display: block; color: #64806c } li button { width: 28px; height: 28px; padding: 0; border: 0; background: none; color: #8aa08f; cursor: pointer }
+</style>
+<main><section><h1></h1><p class="total"></p><div class="barra"></div><div id="cats"></div></section>
+<section><form><input name="que" required maxlength="40"><input name="cuanto" type="number" min="1" step="any" required><select name="cat"></select><button></button></form><ul></ul></section></main>
+<script>
+const EN = document.documentElement.lang === 'en', T = (es, en) => (EN ? en : es), $ = (s) => document.querySelector(s);
+const CATS = [[T('Comida', 'Food'), '#1f6b43'], [T('Casa', 'Home'), '#e2a63b'], [T('Transporte', 'Transport'), '#3f7fb5'], [T('Salidas', 'Going out'), '#d2654b'], [T('Otros', 'Other'), '#93a398']];
+const plata = (n) => '$' + Math.round(n).toLocaleString(EN ? 'en' : 'es');
+$('h1').textContent = T('Gastaste este mes', 'Spent this month');
+$('[name=que]').placeholder = T('¿En qué?', 'What for?'); $('[name=cuanto]').placeholder = T('Monto', 'Amount'); $('form button').textContent = T('Agregar', 'Add');
+$('select').ariaLabel = T('Categoría', 'Category'); $('select').append(...CATS.map(([n], i) => new Option(n, i)));
+let lista = JSON.parse(localStorage.getItem('gastos') ?? 'null') ?? [[T('Supermercado (ejemplo)', 'Groceries (example)'), 48200, 0], [T('Alquiler (ejemplo)', 'Rent (example)'), 95000, 1], [T('Tren (ejemplo)', 'Train (example)'), 12600, 2], [T('Cine (ejemplo)', 'Movies (example)'), 18900, 3]];
+function pintar() {
+  const total = lista.reduce((s, [, n]) => s + n, 0), por = CATS.map((_, c) => lista.reduce((s, [, n, k]) => s + (k === c ? n : 0), 0));
+  $('.total').textContent = plata(total);
+  $('.barra').replaceChildren(...por.map((n, c) => { const d = document.createElement('div'); d.style.cssText = `width:${total ? n / total * 100 : 0}%;background:${CATS[c][1]}`; return d; }));
+  $('#cats').replaceChildren(...por.map((n, c) => { const d = document.createElement('div'); d.className = 'cat'; const s = document.createElement('span'), i = document.createElement('i'); i.style.background = CATS[c][1]; s.append(i, CATS[c][0]); d.append(s, plata(n)); return d; }));
+  $('ul').replaceChildren(...lista.map(([que, n, c], k) => { const li = document.createElement('li'), s = document.createElement('span'), m = document.createElement('small'), b = document.createElement('button'); m.textContent = CATS[c][0]; s.append(que, m); b.textContent = '✕'; b.ariaLabel = T('Quitar', 'Remove'); b.onclick = () => { lista.splice(k, 1); guardar(); }; li.append(s, plata(n), b); return li; }));
+}
+const guardar = () => { localStorage.setItem('gastos', JSON.stringify(lista)); pintar(); };
+$('form').onsubmit = (e) => { e.preventDefault(); const f = e.target; lista.unshift([f.que.value.trim(), Number(f.cuanto.value), Number(f.cat.value)]); f.reset(); f.que.focus(); guardar(); };
+pintar();
+</script>
+</html>

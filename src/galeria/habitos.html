@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="%IDIOMA%">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; padding: 32px 22px; background: #fbeee6; color: #40241a; font: 15px/1.5 'Segoe UI', system-ui, sans-serif }
+  main { max-width: 640px; margin: auto } h1 { font: 600 34px/1.1 Georgia, serif; letter-spacing: -.02em } .sub { margin: 6px 0 24px; color: #94695a }
+  .fila { display: grid; grid-template-columns: minmax(90px, 1fr) repeat(7, 38px) 26px; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px solid #efd7ca }
+  .dias { border: 0; color: #94695a; font-size: 13px; text-align: center } .dias .hoy { color: #c8472b; font-weight: 700 }
+  button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer }
+  .dia { width: 38px; height: 38px; border-radius: 50%; background: #f3dbcf } .dia[aria-pressed=true] { background: #dd5a3a; color: #fff } .quitar { color: #c9a292 }
+  form { display: flex; gap: 8px; margin-top: 20px } input { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border: 1px solid #e2c3b3; border-radius: 99px; background: #fff; font: inherit } form button { padding: 0 20px; border-radius: 99px; background: #40241a; color: #fff }
+</style>
+<main><h1></h1><p class="sub"></p><div id="tabla"></div><form><input required maxlength="30"><button></button></form></main>
+<script>
+const EN = document.documentElement.lang === 'en', T = (es, en) => (EN ? en : es), $ = (s) => document.querySelector(s);
+const hoy = new Date(), lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - (hoy.getDay() + 6) % 7);
+const DIAS = Array.from({ length: 7 }, (_, i) => new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i)), clave = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+let datos = JSON.parse(localStorage.getItem('habitos') ?? 'null') ?? [T('Caminar', 'Walk'), T('Leer', 'Read'), T('Tomar agua', 'Drink water'), T('Dormir temprano', 'Sleep early')].map((nombre) => ({ nombre, hechos: [] }));
+$('h1').textContent = T('Mis hábitos', 'My habits'); $('input').placeholder = T('Agregar un hábito', 'Add a habit'); $('form button').textContent = T('Agregar', 'Add');
+const guardar = () => { localStorage.setItem('habitos', JSON.stringify(datos)); pintar(); };
+const crear = (tag, props, ...hijos) => { const e = Object.assign(document.createElement(tag), props); e.append(...hijos); return e; };
+function pintar() {
+  const hechos = datos.reduce((s, h) => s + DIAS.filter((d) => h.hechos.includes(clave(d))).length, 0);
+  $('.sub').textContent = hechos ? T(`Esta semana marcaste ${hechos}. ¡Seguí así!`, `${hechos} checked this week. Keep going!`) : T('Marcá lo que hiciste cada día de esta semana.', 'Check off what you did each day this week.');
+  $('#tabla').replaceChildren(crear('div', { className: 'fila dias' }, crear('span'), ...DIAS.map((d) => crear('span', { className: clave(d) === clave(hoy) ? 'hoy' : '' }, d.toLocaleDateString(EN ? 'en' : 'es', { weekday: 'short' }).slice(0, 2)))),
+    ...datos.map((h, i) => crear('div', { className: 'fila' }, h.nombre, ...DIAS.map((d) => { const si = h.hechos.includes(clave(d)); return crear('button', { className: 'dia', ariaPressed: si, ariaLabel: `${h.nombre} ${d.toLocaleDateString(EN ? 'en' : 'es')}`, onclick: () => { h.hechos = si ? h.hechos.filter((x) => x !== clave(d)) : [...h.hechos, clave(d)]; guardar(); } }, si ? '✓' : ''); }), crear('button', { className: 'quitar', ariaLabel: T('Quitar', 'Remove'), onclick: () => { datos.splice(i, 1); guardar(); } }, '✕'))));
+}
+$('form').onsubmit = (e) => { e.preventDefault(); datos.push({ nombre: $('input').value.trim(), hechos: [] }); e.target.reset(); guardar(); };
+pintar();
+</script>
+</html>

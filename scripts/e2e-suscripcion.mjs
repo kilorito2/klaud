@@ -181,8 +181,8 @@ try {
   const artefacto = datos.artefactos.find((a) => a.titulo === 'Prueba real');
   assert.ok(artefacto, 'El artefacto debe quedar guardado en la biblioteca');
   assert.equal(artefacto.tipo, 'html');
-  assert.ok(artefacto.contenido.includes('Hola suscripción'));
-  console.log(`   OK · artefacto «${artefacto.titulo}» (${artefacto.tipo}, ${artefacto.contenido.length} caracteres)`);
+  assert.ok(artefacto.muestra.includes('Hola suscripción'));
+  console.log(`   OK · artefacto «${artefacto.titulo}» (${artefacto.tipo})`);
 
   console.log('▶ Título automático por suscripción…');
   const titulo = await until('título automático', async () => {
