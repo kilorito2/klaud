@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+*.log
+.e2e-run-*/
+.dbg-*/
+.mini-electron/
+.electron-fresh/
+.rea-oficial/
+.rea/
+.ref-oficial/
+.audit-*/

@@ -1,0 +1,573 @@
+import './conversation.js';
+import './pages.js';
+import './chat-list.js';
+import './code.js';
+import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts.js';
+import { addAttachments, importFolder, salirDeIncognito, startDraft } from './composer.js';
+import { openDevices } from './devices.js';
+import { newProject } from './projects.js';
+import { openSearch } from './search.js';
+import { openSettings, resumenImportacion } from './settings.js';
+import { closeFlyout, setSidebarMode } from './sidebar.js';
+import { attempt, canGo, data, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
+import { $, configurarAvisosAuto, confirmDialog, createDialog, h, openMenu, showDialog, toast } from './ui.js';
+
+// Selector de modo de la barra superior (chat / código).
+const modes = document.querySelectorAll('.mode');
+
+for (const button of modes) {
+  button.addEventListener('click', () => {
+    openMode(button.dataset.mode);
+    const field = $(`#prompt-${button.dataset.mode}`);
+    if (field) field.focus();
+  });
+}
+
+// Muestra la pantalla que corresponde.
+const backButton = $('#btn-back');
+const forwardButton = $('#btn-forward');
+
+onRoute(({ mode, view }) => {
+  if (document.body.dataset.modo !== mode) {
+    for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+    document.body.dataset.modo = mode;
+    setSidebarMode(mode);
+  }
+  if (mode === 'chat') {
+    $('#view-home').hidden = view !== 'home';
+    $('#view-chat').hidden = view !== 'chat';
+    $('#view-page').hidden = view === 'home' || view === 'chat';
+  }
+  backButton.disabled = !canGo(-1);
+  forwardButton.disabled = !canGo(1);
+});
+
+backButton.addEventListener('click', () => go(-1));
+forwardButton.addEventListener('click', () => go(1));
+
+// Artefactos recientes del inicio. Hasta que haya propios se muestran tres ejemplos,
+// que dejan escrito el pedido para crear uno parecido.
+const SAMPLES = [
+  ['Tarjeta de presentación', 'Crea en un artefacto una tarjeta de presentación elegante, en blanco y negro. Pregúntame antes los datos que va a llevar.'],
+  ['Paletas de colores', 'Crea en un artefacto un muestrario con diez paletas de colores para fondos de celular, con sus códigos.'],
+  ['Calculadora de ganancias', 'Crea en un artefacto una calculadora de ganancias: precio, costo, comisiones y ventas por mes, con el resultado del primer año.'],
+];
+let homeDrawn = null;
+
+function renderHomeArtifacts() {
+  const recent = data.artefactos.slice(0, 3);
+  const signature = JSON.stringify(recent);
+  if (signature === homeDrawn) return;
+  homeDrawn = signature;
+  $('#home-artifacts').replaceChildren(
+    ...(recent.length
+      ? recent.map((artifact) => createThumbnail(artifact, true, true))
+      : SAMPLES.map(([name, text], index) =>
+          h(
+            'button',
+            { class: 'artifact sample', title: `Ejemplo: ${name}`, ariaLabel: `Ejemplo: ${name}`, onclick: () => startDraft({ text }) },
+            h('img', { src: `assets/artefacto-${index + 1}.png`, alt: '' }),
+          ),
+        )),
+  );
+}
+
+onData(renderHomeArtifacts);
+renderHomeArtifacts();
+$('#btn-see-all').addEventListener('click', () => navigate('biblioteca'));
+
+const abrirEnlace = (url) => request('sistema:abrir', { que: 'url', url }).catch((error) => toast(error.message));
+
+function abrirComentarios() {
+  const area = h('textarea', {
+    class: 'comentario-area', rows: 5, placeholder: 'Escribí tu comentario…', ariaLabel: 'Comentario', spellcheck: 'false',
+  });
+  const dialog = createDialog('Enviar comentarios', [
+    h('p', { class: 'dialog-text' }, 'Rusty es una copia local: tu comentario se guarda en un archivo de este equipo; no se envía a ningún servidor.'),
+    area,
+  ], {
+    footer: [
+      h('button', { class: 'btn-quiet', type: 'button', onclick: () => dialog.close() }, 'Cerrar'),
+      h('button', {
+        class: 'btn-light',
+        type: 'button',
+        onclick: async () => {
+          const texto = area.value.trim();
+          if (!texto) {
+            area.focus();
+            toast('Escribí un comentario antes de guardarlo.');
+            return;
+          }
+          try {
+            const { ruta } = await request('sistema:comentario', texto);
+            dialog.close();
+            toast(`Comentario guardado en ${ruta}`);
+          } catch (error) {
+            toast(error.message);
+          }
+        },
+      }, 'Guardar comentario'),
+    ],
+  });
+  showDialog(dialog);
+  area.focus();
+}
+
+// Cerrar sesión: sale de Claude Code si hay suscripción activa; si no, quita la clave de API.
+async function cerrarSesionPerfil() {
+  const sub = data.suscripcion ?? {};
+  if (sub.activa) {
+    const confirmado = await confirmDialog(
+      'Cerrar sesión',
+      'Se cerrará la sesión de Claude Code en este equipo. Afecta a las terminales que usan la misma cuenta. Después podés volver a iniciar sesión desde Configuración → Cuenta.',
+      'Cerrar sesión',
+    );
+    if (!confirmado) return;
+    try {
+      await request('suscripcion:cerrar-sesion');
+      await refresh();
+      toast('Sesión de Claude Code cerrada.');
+    } catch (error) {
+      toast(error.message);
+    }
+    return;
+  }
+  if (data.ajustes?.tieneClave) {
+    const confirmado = await confirmDialog('Cerrar sesión', 'Se borrará la clave de la API guardada en este equipo.', 'Quitar clave');
+    if (!confirmado) return;
+    try {
+      await request('ajustes:clave', null);
+      await refresh();
+      toast('Clave de la API eliminada.');
+    } catch (error) {
+      toast(error.message);
+    }
+    return;
+  }
+  toast('No hay ninguna sesión de Claude iniciada.');
+}
+
+$('#btn-profile').addEventListener('click', (event) =>
+  openMenu(event.currentTarget, [
+    { header: data.suscripcion?.email || 'Iniciá sesión en Claude Code' },
+    { label: 'Configuración', icon: 'engranaje', shortcut: 'Ctrl+,', action: () => openSettings() },
+    {
+      label: 'Crear perfil de Claude',
+      icon: 'usuario-mas',
+      action: () => {
+        openSettings(undefined, 'cuenta');
+        toast('Rusty usa un solo perfil de Claude: la cuenta de tu sesión de Claude Code.');
+      },
+    },
+    { label: 'Idioma', icon: 'web', action: () => toast('Rusty está en español por ahora.') },
+    {
+      label: 'Ayuda',
+      icon: 'ayuda',
+      submenu: [
+        { heading: 'Ayuda' },
+        { label: 'Centro de ayuda de Claude', action: () => abrirEnlace('https://support.claude.com/es/') },
+        { label: 'Documentación de Claude Code', action: () => abrirEnlace('https://docs.claude.com/en/docs/claude-code/overview') },
+        { label: 'Atajos de teclado', action: () => mostrarAtajos() },
+        { label: 'Ver registro de cambios', action: () => mostrarCambios() },
+        'hr',
+        { label: 'Volver', back: true },
+      ],
+    },
+    { label: 'Enviar comentarios', icon: 'comentarios', action: () => abrirComentarios() },
+    'hr',
+    { label: 'Ver todos los planes', icon: 'planes', action: () => abrirEnlace('https://claude.ai/upgrade') },
+    { label: 'Obtén apps y extensiones', icon: 'dispositivos', action: () => openDevices() },
+    'hr',
+    { label: 'Cerrar sesión', icon: 'salir', action: () => cerrarSesionPerfil() },
+  ], { className: 'menu-perfil' }),
+);
+
+$('#btn-devices')?.addEventListener('click', () => openDevices());
+
+// Usuario del sistema para el saludo.
+let usuario = 'usuario';
+const nombreVisible = () => (data.ajustes.nombrePerfil || '').trim() || usuario;
+const saludaPorNombre = () => data.ajustes.saludarPorNombre !== false;
+function greeting(hour) {
+  if (!saludaPorNombre()) return '¿En qué puedo ayudarte hoy?';
+  const nombre = nombreVisible();
+  if (hour < 6 || hour >= 22) return 'Es una sesión de improvisación a altas horas de la noche.';
+  if (hour < 12) return `Buenos días, ${nombre}`;
+  if (hour < 20) return `Buenas tardes, ${nombre}`;
+  return `Buenas noches, ${nombre}`;
+}
+function pintarSaludo() {
+  $('#greeting').textContent = greeting(new Date().getHours());
+  const codeGreeting = $('#code-greeting');
+  if (codeGreeting) codeGreeting.textContent = saludaPorNombre() ? `¿Qué sigue, ${nombreVisible()}?` : '¿Qué sigue?';
+  const etiqueta = document.querySelector('.profile-name');
+  if (etiqueta) etiqueta.textContent = nombreVisible();
+}
+pintarSaludo();
+
+// Tema visual: guarda si es claro u oscuro y resuelve "según el sistema".
+const esquema = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  // El modo incógnito siempre usa el panel oscuro, aunque el tema elegido sea claro.
+  if (document.body.classList.contains('temporal')) {
+    document.documentElement.dataset.tema = 'dark';
+    return;
+  }
+  const tema = data.ajustes.tema ?? 'dark';
+  const resuelto = tema === 'system' ? (esquema.matches ? 'dark' : 'light') : tema === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.tema = resuelto;
+}
+
+// Recordatorio de descanso opcional (Configuración → Bienestar).
+let relojDescanso = null;
+function programarDescanso() {
+  if (relojDescanso) {
+    clearInterval(relojDescanso);
+    relojDescanso = null;
+  }
+  const minutos = Number(data.ajustes.descansoCadaMin) || 0;
+  if (minutos <= 0) return;
+  relojDescanso = setInterval(() => {
+    toast('Ya pasó un rato: es un buen momento para tomarte un descanso.');
+  }, minutos * 60_000);
+}
+
+// Apariencia: tema, ancho de la conversación y movimiento reducido.
+function aplicarApariencia() {
+  applyTheme();
+  pintarSaludo();
+  const ancho = data.ajustes.anchoConversacion ?? 'estrecho';
+  document.body.dataset.ancho = ['estrecho', 'estandar', 'ancho'].includes(ancho) ? ancho : 'estrecho';
+  document.body.classList.toggle('movimiento-reducido', Boolean(data.ajustes.reducirMovimiento));
+  configurarAvisosAuto(data.ajustes.avisosAuto !== false);
+}
+
+onData(() => {
+  aplicarApariencia();
+  programarDescanso();
+});
+esquema.addEventListener('change', applyTheme);
+window.addEventListener('rusty-tema', applyTheme);
+aplicarApariencia();
+programarDescanso();
+
+// Botón que muestra u oculta la barra lateral. El deslizamiento está en styles.css.
+const sidebarButton = document.querySelector('#btn-sidebar');
+
+function toggleSidebar() {
+  closeFlyout();
+  const hidden = document.body.classList.toggle('sin-lateral');
+  sidebarButton.setAttribute('aria-expanded', String(!hidden));
+}
+
+sidebarButton.addEventListener('click', toggleSidebar);
+
+// Botón de panel lateral en la barra superior (modo Código).
+$('#btn-panel')?.addEventListener('click', () =>
+  window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden: 'panel' } })),
+);
+
+// Menú principal (tres rayas). Sus opciones están en src/menu.js.
+const menuButton = document.querySelector('#btn-menu');
+let menuClosedAt = -Infinity;
+let closingMenu = false;
+
+// Un clic en el botón con el menú abierto primero lo cierra: que no lo reabra.
+menuButton.addEventListener('pointerdown', () => {
+  const open = menuButton.getAttribute('aria-expanded') === 'true';
+  closingMenu = open || performance.now() - menuClosedAt < 100;
+});
+
+menuButton.addEventListener('click', async () => {
+  if (closingMenu) {
+    closingMenu = false;
+    return;
+  }
+  const { left, bottom } = menuButton.getBoundingClientRect();
+  menuButton.setAttribute('aria-expanded', 'true');
+  await window.rusty.abrirMenu({
+    x: left,
+    y: bottom + 4,
+    lateral: !document.body.classList.contains('sin-lateral'),
+    modo: route().mode,
+    volver: canGo(-1),
+    adelante: canGo(1),
+    aceleracion: data.ajustes.aceleracionHardware,
+    temporal: document.body.classList.contains('temporal'),
+  });
+  menuButton.setAttribute('aria-expanded', 'false');
+  menuClosedAt = performance.now();
+});
+
+/* ---------- Buscar dentro de la conversación ---------- */
+
+const findBar = $('#find-bar');
+const findInput = $('#find-input');
+const findStatus = $('#find-status');
+
+function contarApariciones(texto) {
+  const campo = findInput.value.trim().toLowerCase();
+  if (!campo) return 0;
+  const contenido = ($('#app')?.innerText ?? '').toLowerCase();
+  let cuenta = 0;
+  let desde = 0;
+  for (;;) {
+    const lugar = contenido.indexOf(campo, desde);
+    if (lugar < 0) return cuenta;
+    cuenta += 1;
+    desde = lugar + campo.length;
+  }
+}
+
+function actualizarFindStatus(encontrado) {
+  const total = contarApariciones();
+  if (!findInput.value.trim()) findStatus.textContent = '';
+  else if (total === 0) findStatus.textContent = 'Sin coincidencias';
+  else findStatus.textContent = encontrado === false ? 'Sin más resultados' : `${total} coincidencia${total === 1 ? '' : 's'}`;
+}
+
+function openFind() {
+  findBar.hidden = false;
+  findInput.focus();
+  findInput.select();
+  actualizarFindStatus();
+}
+
+function closeFind() {
+  findBar.hidden = true;
+  findStatus.textContent = '';
+  if (document.activeElement === findInput) $('#app')?.focus();
+}
+
+function findNext(backwards = false) {
+  if (findBar.hidden) return openFind();
+  const buscado = findInput.value.trim();
+  if (!buscado) return;
+  const encontrado = window.find(buscado, false, backwards, true, false, true, false);
+  actualizarFindStatus(encontrado);
+}
+
+findInput.addEventListener('input', () => actualizarFindStatus());
+findInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    findNext(event.shiftKey);
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeFind();
+  }
+});
+$('#find-next').addEventListener('click', () => findNext(false));
+$('#find-prev').addEventListener('click', () => findNext(true));
+$('#find-close').addEventListener('click', closeFind);
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !findBar.hidden && document.activeElement !== findInput) closeFind();
+});
+
+/* ---------- Diálogos de ayuda ---------- */
+
+function mostrarAtajos() {
+  const filas = [
+    ['Ctrl+N', 'Nueva sesión de chat'],
+    ['Ctrl+,', 'Configuración'],
+    ['Ctrl+K / Ctrl+Shift+K', 'Buscar chats, proyectos, artefactos, sesiones de código y tareas'],
+    ['Ctrl+B', 'Mostrar u ocultar la barra lateral'],
+    ['Ctrl+.', 'Panel lateral (artefacto o panel de código)'],
+    ['Ctrl+Shift+F / D / B', 'Panel de Archivos, Cambios o Navegador en modo Código'],
+    ['Ctrl+\\', 'Panel de Terminal en modo Código'],
+    ['Ctrl+F / F3 / Shift+F3', 'Buscar en la conversación'],
+    ['Ctrl+0 / Ctrl+= / Ctrl+-', 'Tamaño real, acercar y alejar'],
+    ['Ctrl+W', 'Cerrar la sesión de código abierta'],
+    ['Ctrl+Shift+T', 'Reabrir el último chat cerrado'],
+    ['Control+Alt+T', 'Abrir o cerrar la ventana rápida (configurable)'],
+    ['F11', 'Pantalla completa'],
+    ['F5', 'Recargar'],
+    ['Ctrl+Shift+I', 'Herramientas de desarrollo'],
+    ['Ctrl+Shift+N', 'Abrir en una ventana nueva'],
+  ];
+  const dialog = createDialog(
+    'Atajos de teclado',
+    h('ul', { class: 'rows shortcuts' }, ...filas.map(([tecla, accion]) => h('li', { class: 'row' }, h('kbd', {}, tecla), h('span', {}, accion)))),
+    { className: 'shortcuts-dialog' },
+  );
+  showDialog(dialog);
+}
+
+function mostrarCambios() {
+  const novedades = [
+    ['Tus terminales, en vivo', 'Escribí `claude` en cualquier terminal y la sesión se abre sola en Rusty: la seguís en vivo, le escribís, la frenás y le das permisos desde acá, en esa misma terminal.'],
+    ['Control remoto de Claude Code', 'El panel muestra las sesiones que están vivas de verdad, avisa si un servidor se corta y puede evitar que la computadora se suspenda.'],
+    ['Uso del plan', 'Los límites se consultan en el momento, sin gastar cuota, y dicen cuándo se actualizaron. Un límite que ya se restableció no muestra más su porcentaje viejo.'],
+    ['Chat más estable', 'El chat por suscripción ya no carga los conectores de tu cuenta de claude.ai, que lo hacían fallar a veces. Usa solo los que configures en Rusty.'],
+    ['Apps y extensiones', 'El botón Dispositivos abre un panel con Claude Duet, Control remoto, la extensión de Chrome, la app móvil y la ventana rápida.'],
+    ['Sesiones importadas completas', 'Las sesiones de Claude Code importadas ahora traen todo su historial: mensajes, razonamiento, herramientas y resultados. También se pueden abrir sesiones remotas en Rusty.'],
+    ['Conectores MCP en Windows', 'Los conectores configurados con npx, uvx y otros comandos .cmd ahora se inician correctamente en Windows.'],
+    ['Acceso por suscripción', 'El chat, los títulos automáticos, Claude Duet y las tareas programadas pueden funcionar con tu suscripción de Claude (plan Pro o Max) usando la sesión de Claude Code y el SDK oficial de Claude Agent, sin gastar clave de API. La clave de la API sigue disponible como alternativa en Configuración → Acceso.'],
+    ['Conectores MCP', 'Servidores locales por stdio configurados en mcp.json, con herramientas disponibles para Claude y permisos por herramienta (una vez, siempre o denegar).'],
+    ['Modo Código real', 'Sesiones con Claude Code CLI en streaming, carpeta de trabajo, permisos, modelo y esfuerzo, historial persistente e importación de sesiones existentes.'],
+    ['Panel de código', 'Archivos del proyecto con visor, cambios de Git, terminal de la carpeta y navegador integrado.'],
+    ['Tareas programadas', 'Pedidos que se ejecutan solos a la hora indicada, con repetición diaria, semanal o mensual mientras la app está abierta.'],
+    ['Ventana rápida y bandeja', 'Atajo global configurable, ventana flotante para preguntar sin abrir la app y cierre a la bandeja.'],
+    ['Claude Duet', 'Dos modelos responden en paralelo al mismo pedido para comparar enfoques.'],
+    ['Más opciones', 'Tema claro/oscuro/sistema, búsqueda en la conversación, reabrir chats cerrados, diagnóstico, atajos nuevos y menú completo.'],
+  ];
+  const dialog = createDialog(
+    'Registro de cambios',
+    [
+      h('p', { class: 'dialog-text' }, 'Rusty 0.1.0 · basado en la app oficial Claude Desktop 20.10192.1 (evidencia REA).'),
+      h('div', { class: 'changelog' }, ...novedades.map(([titulo, texto]) => h('section', {}, h('h3', {}, titulo), h('p', {}, texto)))),
+    ],
+    { className: 'changelog-dialog' },
+  );
+  showDialog(dialog);
+}
+
+$('.whats-new')?.addEventListener('click', mostrarCambios);
+
+/* ---------- Órdenes del menú y de la ventana rápida ---------- */
+
+window.rusty.alOrdenar(async (orden, valor) => {
+  const esCodigo = route().mode === 'code';
+  const alCodigo = () => window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden, valor } }));
+
+  if (orden === 'lateral') toggleSidebar();
+  else if (orden === 'modo') openMode(valor);
+  else if (orden === 'ir') go(valor);
+  else if (orden === 'buscar') openSearch();
+  else if (orden === 'configuracion') openSettings();
+  else if (orden === 'atajos') mostrarAtajos();
+  else if (orden === 'cambios') mostrarCambios();
+  else if (orden === 'avisar') toast(String(valor ?? ''));
+  else if (orden === 'crear') {
+    if (esCodigo) window.dispatchEvent(new CustomEvent('code-new'));
+    else {
+      navigate('home');
+      $('#prompt-chat').focus();
+    }
+  } else if (orden === 'salir-incognito') {
+    salirDeIncognito();
+  } else if (orden === 'proyecto-nuevo') {
+    const project = await newProject();
+    if (project) navigate('proyecto', project.id);
+  } else if (orden === 'abrir-chat') {
+    if (valor) navigate('chat', valor);
+  } else if (orden === 'abrir-archivo') {
+    if (esCodigo) return alCodigo();
+    const adjuntos = await attempt('archivo:elegir');
+    if (adjuntos?.length) {
+      navigate('home');
+      startDraft();
+      addAttachments(adjuntos);
+    }
+  } else if (orden === 'abrir-carpeta') {
+    if (esCodigo) return alCodigo();
+    const proyecto = await importFolder();
+    if (proyecto) navigate('proyecto', proyecto.id);
+  } else if (orden === 'reabrir-cerrado') {
+    try {
+      const chat = await request('datos:reabrir');
+      await refresh();
+      navigate('chat', chat.id);
+    } catch (error) {
+      toast(error.message);
+    }
+  } else if (orden === 'cerrar-code') {
+    if (esCodigo) alCodigo();
+    else toast('No hay una sesión de código abierta.');
+  } else if (orden === 'buscar-chat') openFind();
+  else if (orden === 'buscar-siguiente') findNext(false);
+  else if (orden === 'buscar-anterior') findNext(true);
+  else if (orden === 'panel') {
+    if (esCodigo) alCodigo();
+    else if (!toggleArtifactPanel()) toast('Abre un artefacto para verlo en el panel lateral.');
+  } else if (orden.startsWith('panel-')) {
+    if (esCodigo) alCodigo();
+    else toast('Estos paneles están disponibles en el modo Código.');
+  } else if (orden === 'sesion-anterior' || orden === 'sesion-siguiente') {
+    if (esCodigo) return alCodigo();
+    const chats = data.chats;
+    if (chats.length === 0) return;
+    const indice = chats.findIndex((chat) => chat.id === route().id);
+    const paso = orden === 'sesion-anterior' ? -1 : 1;
+    const siguiente = chats[(indice + paso + chats.length) % chats.length];
+    if (siguiente) navigate('chat', siguiente.id);
+  } else if (orden === 'ventana-nueva') {
+    if (esCodigo) return alCodigo();
+    request('ventana:nueva', route().view === 'chat' ? { modo: 'chat', id: route().id } : {});
+  } else if (orden === 'terminal-nueva') {
+    window.dispatchEvent(new CustomEvent('code-viva', { detail: valor }));
+  } else if (orden === 'control-remoto') {
+    openMode('code');
+    window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden: 'control-remoto' } }));
+  } else if (orden === 'uso') {
+    openSettings(undefined, 'uso');
+  } else if (orden === 'importar-claude') {
+    const resultado = await attempt('claude:importar', { elegir: true });
+    if (resultado && !resultado.cancelado) {
+      await refresh();
+      const texto = resumenImportacion(resultado);
+      if (texto) toast(texto);
+    }
+  } else if (orden === 'copiar-id') {
+    try {
+      const id = await request('sistema:copiar-id');
+      toast(`ID de instalación copiado: ${id}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  } else if (orden === 'diagnostico') {
+    try {
+      const { ruta } = await request('sistema:diagnostico');
+      toast(`Informe de diagnóstico guardado en ${ruta}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  } else if (orden === 'limpiar-cache') {
+    await request('sistema:limpiar-cache');
+  } else if (orden === 'aceleracion') {
+    await request('sistema:aceleracion', { activar: !data.ajustes.aceleracionHardware });
+  } else if (orden === 'importar-cli') {
+    const resultado = await attempt('codigo:importar');
+    if (resultado) {
+      await refresh();
+      toast(resultado.importadas
+        ? `Importé ${resultado.importadas} sesión${resultado.importadas === 1 ? '' : 'es'} de Claude Code. Están en el modo Código.`
+        : 'No encontré sesiones nuevas de Claude Code para importar.');
+    }
+  } else if (orden === 'buscar-actualizaciones') {
+    toast('Esta copia local no tiene actualizador automático: actualiza las dependencias con npm install y vuelve a abrir la app.');
+  }
+});
+
+/* ---------- Arranque ---------- */
+
+navigate('home');
+
+// Ventanas nuevas abiertas con #chat=<id> o #codigo=<id>.
+try {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash.startsWith('chat=')) navigate('chat', hash.slice(5));
+  else if (hash.startsWith('codigo=')) window.dispatchEvent(new CustomEvent('code-open', { detail: hash.slice(7) }));
+} catch {
+  // Hash inválido: se queda en el inicio.
+}
+
+request('sistema:info').then((info) => {
+  if (info?.usuario) {
+    usuario = info.usuario;
+    pintarSaludo();
+  }
+}).catch(() => {});
+
+// La ventana de Configuración puede pedir cambiar de sección o abrir los atajos
+// sin depender de imports circulares entre módulos del renderer.
+window.addEventListener('rusty-config', (evento) => openSettings(undefined, evento.detail?.seccion));
+window.addEventListener('rusty-atajos', () => mostrarAtajos());
+
+// Importación automática de Claude (migración local o ZIP del export en Descargas).
+window.rusty.alImportarClaude(async (resultado) => {
+  try { await refresh(); } catch { /* nada */ }
+  const texto = resumenImportacion(resultado);
+  if (texto) toast(texto);
+});

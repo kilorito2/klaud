@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>Rusty: pregunta rápida</title>
+    <link rel="stylesheet" href="rapida.css" />
+  </head>
+  <body>
+    <main class="quick">
+      <header class="quick-head">
+        <svg class="quick-logo" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 17 9.5 2M17 17 19 2M17 17 27.5 5M17 17 32 15M17 17 32 20.5M17 17 29 27M17 17 23.5 30.5M17 17 16 32.5M17 17 9 30M17 17 4 25M17 17 1 17M17 17 3.5 8" /></svg>
+        <span>Pregunta rápida</span>
+        <kbd>Esc para cerrar</kbd>
+      </header>
+      <textarea id="quick-text" rows="2" placeholder="Pregunta algo a Claude…" aria-label="Pregunta rápida" autofocus spellcheck="false"></textarea>
+      <footer class="quick-foot">
+        <span id="quick-status" role="alert"></span>
+        <div class="quick-actions">
+          <button id="quick-open" type="button" hidden>Abrir Rusty</button>
+          <button id="quick-send" class="primary" type="button">Enviar ↵</button>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="rapida.js"></script>
+  </body>
+</html>

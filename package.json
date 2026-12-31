@@ -1,0 +1,23 @@
+{
+  "name": "rusty",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clon local de Claude Desktop en Electron: chat por suscripción de Claude (Claude Code) o clave de API, conectores MCP, modo Código con Remote Control, uso del plan y Claude Duet",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node scripts/iniciar.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "unidad": "node --test scripts/unidad.test.mjs",
+    "e2e:suscripcion": "node scripts/e2e-suscripcion.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "adm-zip": "^0.7.2",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.5"
+  }
+}

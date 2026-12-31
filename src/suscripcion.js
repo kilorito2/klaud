@@ -1,0 +1,781 @@
+// Acceso por suscripción de Claude: usa el SDK oficial de Claude Agent (el mismo
+// motor de Claude Code) con la sesión de claude.ai iniciada con `claude auth login`.
+// No usa la clave de la API de Anthropic: el SDK/CLI maneja el OAuth y el plan.
+const { app } = require('electron');
+const { execFile, execFileSync } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const datos = require('./datos');
+const apiClaude = require('./claude');
+const { nombreApi } = require('./mcp');
+const uso = require('./uso');
+
+const SERVIDOR_PROPIO = 'rusty_app';
+const NOMBRE_ARTEFACTO = `mcp__${SERVIDOR_PROPIO}__crear_artefacto`;
+const NOMBRE_CODIGO = `mcp__${SERVIDOR_PROPIO}__ejecutar_codigo`;
+const MAX_SALIDA = 20_000;
+
+let cliCache = null;
+let estadoCache = { disponible: false, activa: false, revisado: 0, error: 'Todavía no se comprobó Claude Code.' };
+let refrescoEnCurso = null;
+let sdkPromesa = null;
+
+/* ---------- CLI y estado de la suscripción ---------- */
+
+function buscarCli() {
+  if (cliCache !== null) return cliCache;
+  let candidato = null;
+  if (!app.isPackaged && process.env.RUSTY_CLAUDE_CODE) {
+    candidato = process.env.RUSTY_CLAUDE_CODE;
+  } else if (!app.isPackaged && process.env.RUSTY_CLAUDE_CODE_SCRIPT) {
+    // CLI falsa de las pruebas end-to-end: evita consultar la cuenta real.
+    candidato = process.env.RUSTY_CLAUDE_CODE_SCRIPT;
+  } else {
+    const ruta = process.platform === 'win32'
+      ? path.join(os.homedir(), '.local', 'bin', 'claude.exe')
+      : path.join(os.homedir(), '.local', 'bin', 'claude');
+    if (fs.existsSync(ruta)) candidato = ruta;
+    else {
+      try {
+        const orden = process.platform === 'win32' ? 'where' : 'which';
+        const salida = execFileSync(orden, ['claude'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+        const primera = salida.split(/\r?\n/).map((linea) => linea.trim()).find(Boolean);
+        if (primera && fs.existsSync(primera)) candidato = primera;
+      } catch {
+        // No está en el PATH.
+      }
+    }
+  }
+  cliCache = candidato && fs.existsSync(candidato) ? candidato : null;
+  return cliCache;
+}
+
+// Entorno para el SDK: quita variables que facturarían por API en vez de usar la suscripción.
+function entorno() {
+  const env = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: `rusty/${app.getVersion()}` };
+  for (const clave of [
+    'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+    'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL', 'ANTHROPIC_FOUNDRY_BASE_URL',
+  ]) delete env[clave];
+  for (const clave of Object.keys(env)) if (typeof env[clave] !== 'string') delete env[clave];
+  return env;
+}
+
+function correrCli(args, { timeout = 20_000 } = {}) {
+  return new Promise((resolve) => {
+    const exe = buscarCli();
+    if (!exe) return resolve({ ok: false, stdout: '', stderr: 'No se encontró Claude Code.' });
+    const esScript = !app.isPackaged && exe === process.env.RUSTY_CLAUDE_CODE_SCRIPT;
+    const comando = esScript ? process.execPath : exe;
+    const argumentos = esScript ? [exe, ...args] : args;
+    const env = esScript ? { ...entorno(), ELECTRON_RUN_AS_NODE: '1' } : entorno();
+    execFile(comando, argumentos, { timeout, windowsHide: true, env, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      resolve({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || error?.message || '' });
+    });
+  });
+}
+
+async function refrescarEstado() {
+  if (refrescoEnCurso) return refrescoEnCurso;
+  refrescoEnCurso = (async () => {
+    const exe = buscarCli();
+    if (!exe) {
+      estadoCache = {
+        disponible: false, activa: false, plan: null, email: null, metodo: null, vence: null, organizacion: null,
+        revisado: Date.now(), error: 'No encontré Claude Code. Instálala y ejecuta `claude auth login`.',
+      };
+      return estadoCache;
+    }
+    const respuesta = await correrCli(['auth', 'status']);
+    let info = null;
+    const texto = respuesta.stdout.trim();
+    const inicio = texto.indexOf('{');
+    const fin = texto.lastIndexOf('}');
+    if (inicio >= 0 && fin > inicio) {
+      try { info = JSON.parse(texto.slice(inicio, fin + 1)); } catch { info = null; }
+    }
+    const venceMs = info?.loginExpiresAt ? Date.parse(info.loginExpiresAt) : NaN;
+    const tokenEntorno = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
+    const activa = Boolean(
+      (info?.loggedIn === true
+        && (info.authMethod === 'claude.ai' || info.storedClaudeAiLogin === true)
+        && (!Number.isFinite(venceMs) || venceMs > Date.now()))
+      || (tokenEntorno && (!info || info.loggedIn !== false)),
+    );
+    estadoCache = {
+      disponible: true,
+      activa,
+      metodo: info?.authMethod ?? (tokenEntorno ? 'token' : null),
+      plan: info?.planTier ?? info?.subscriptionType ?? null,
+      email: info?.email ?? null,
+      organizacion: info?.orgName ?? null,
+      vence: info?.loginExpiresAt ?? null,
+      revisado: Date.now(),
+      error: activa
+        ? null
+        : (info ? 'Claude Code no tiene una sesión activa de Claude. Ejecuta `claude auth login`.' : (respuesta.stderr.trim() || 'No se pudo consultar el estado de Claude Code.')),
+    };
+    return estadoCache;
+  })();
+  try {
+    return await refrescoEnCurso;
+  } finally {
+    refrescoEnCurso = null;
+  }
+}
+
+// Cierra la sesión de Claude Code que Rusty comparte con las terminales del usuario.
+async function cerrarSesion() {
+  const respuesta = await correrCli(['auth', 'logout']);
+  if (!respuesta.ok) {
+    throw new Error((respuesta.stderr || respuesta.stdout || '').trim() || 'No se pudo cerrar la sesión de Claude Code.');
+  }
+  uso.limpiar();
+  await refrescarEstado();
+  return estadoCache;
+}
+
+async function asegurarEstado({ maxEdad = 30_000 } = {}) {
+  if (!estadoCache.revisado || Date.now() - estadoCache.revisado > maxEdad) await refrescarEstado();
+  return estadoCache;
+}
+
+const estadoCached = () => ({ ...estadoCache });
+
+/* ---------- SDK y utilidades ---------- */
+
+function cargarSdk() {
+  if (!sdkPromesa) {
+    sdkPromesa = Promise.all([
+      import('@anthropic-ai/claude-agent-sdk'),
+      import('zod'),
+    ]).then(([sdk, moduloZod]) => ({
+      ...sdk,
+      z: moduloZod.z ?? moduloZod.default?.z ?? moduloZod.default ?? moduloZod,
+    }));
+  }
+  return sdkPromesa;
+}
+
+function modeloAlias(modelo) {
+  const id = String(modelo ?? '').toLowerCase();
+  if (id.includes('fable')) return 'fable';
+  if (id.includes('opus')) return 'opus';
+  if (id.includes('haiku')) return 'haiku';
+  return 'sonnet';
+}
+
+function carpetaSandbox() {
+  const carpeta = path.join(app.getPath('userData'), 'datos', 'chat-sandbox');
+  fs.mkdirSync(carpeta, { recursive: true });
+  return carpeta;
+}
+
+function nombreVisible(nombre) {
+  if (nombre === NOMBRE_ARTEFACTO) return 'crear_artefacto';
+  if (nombre === NOMBRE_CODIGO) return 'code_execution';
+  return nombre;
+}
+
+function mapearBloque(bloque) {
+  if (!bloque || typeof bloque !== 'object') return null;
+  if (bloque.type === 'redacted_thinking') return null;
+  if (bloque.type === 'tool_use') return { ...bloque, name: nombreVisible(bloque.name) };
+  return bloque;
+}
+
+function explicarError(error) {
+  const mensaje = String(error?.message ?? error ?? 'Error desconocido');
+  if (/claude_no_encontrada|No encontré Claude Code|No se encontró Claude Code|ENOENT|No se pudo iniciar/i.test(mensaje)) {
+    return 'No encontré Claude Code. Instálala y ejecuta `claude auth login` en una terminal para usar tu suscripción.';
+  }
+  if (/401|authentication|not logged in|logged out|OAuth|invalid token|Please run \/login|session expired|unauthorized/i.test(mensaje)) {
+    return 'Tu sesión de Claude Code no está activa o venció. Ejecuta `claude auth login` en una terminal y vuelve a intentar.';
+  }
+  if (/usage limit|rate limit|429|too many requests|limit reached|quota|out of extra usage/i.test(mensaje)) {
+    return 'Llegaste al límite de uso de tu suscripción de Claude. Espera un momento o revisa tu plan.';
+  }
+  if (/context window|prompt is too long|too long|context length/i.test(mensaje)) {
+    return 'La conversación es demasiado larga para el modelo. Inicia un chat nuevo para seguir.';
+  }
+  return `No se pudo usar la suscripción de Claude: ${mensaje}`;
+}
+
+/* ---------- Intérprete de JavaScript aislado para el chat ---------- */
+
+function ejecutarJs(codigo) {
+  const script = `
+(function () {
+  const __salida = [];
+  const __fmt = (valor) => {
+    if (typeof valor === 'string') return valor;
+    if (typeof valor === 'undefined') return 'undefined';
+    if (typeof valor === 'function') return '[función]';
+    try { const texto = JSON.stringify(valor); return texto === undefined ? String(valor) : texto; } catch (error) { return String(valor); }
+  };
+  const __console = {
+    log: (...args) => __salida.push(args.map(__fmt).join(' ')),
+    info: (...args) => __salida.push(args.map(__fmt).join(' ')),
+    warn: (...args) => __salida.push(args.map(__fmt).join(' ')),
+    error: (...args) => __salida.push(args.map(__fmt).join(' ')),
+  };
+  let __resultado;
+  (function (console) { __resultado = (function () {\n${String(codigo ?? '')}\n})(); })(__console);
+  return JSON.stringify({
+    salida: __salida,
+    resultado: __resultado === undefined ? null : __fmt(__resultado),
+    hayResultado: __resultado !== undefined,
+  });
+})()`;
+  try {
+    const contexto = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
+    const crudo = new vm.Script(script, { filename: 'calculo.js' }).runInContext(contexto, { timeout: 5000 });
+    const datosSalida = JSON.parse(String(crudo));
+    const partes = [];
+    if (datosSalida.salida.length > 0) partes.push(datosSalida.salida.join('\n'));
+    if (datosSalida.hayResultado) partes.push(`Resultado: ${datosSalida.resultado}`);
+    return (partes.join('\n') || '(sin salida)').slice(0, MAX_SALIDA);
+  } catch (error) {
+    return `Error al ejecutar el código: ${error.message}`;
+  }
+}
+
+/* ---------- Herramientas propias (MCP en proceso) y conectores ---------- */
+
+function servidorPropio(sdk, { alCrearArtefacto, plugins }) {
+  const { tool, createSdkMcpServer, z } = sdk;
+  const herramientas = [];
+  if (plugins.artefactos) {
+    herramientas.push(tool(
+      'crear_artefacto',
+      apiClaude.ARTEFACTO.description,
+      {
+        identificador: z.string().describe('Nombre corto y estable, en minúsculas y con guiones'),
+        titulo: z.string().describe('Título breve para mostrar'),
+        tipo: z.enum(['html', 'svg', 'markdown', 'codigo']).describe('Tipo de artefacto'),
+        lenguaje: z.string().optional().describe('Lenguaje de programación, solo para el tipo codigo'),
+        contenido: z.string().describe('El contenido completo'),
+      },
+      async (entrada) => {
+        const { identificador, titulo, tipo, contenido, lenguaje } = entrada ?? {};
+        const completo = [identificador, titulo, contenido].every((valor) => typeof valor === 'string' && valor !== '');
+        if (!completo || !apiClaude.ARTEFACTO.input_schema.properties.tipo.enum.includes(tipo)) {
+          return { content: [{ type: 'text', text: 'Faltan datos: revisa identificador, titulo, tipo y contenido.' }], isError: true };
+        }
+        try {
+          alCrearArtefacto({ identificador, titulo, tipo, lenguaje, contenido });
+        } catch (error) {
+          return { content: [{ type: 'text', text: `No se pudo guardar el artefacto: ${error.message}` }], isError: true };
+        }
+        return { content: [{ type: 'text', text: 'El artefacto ya se muestra al usuario.' }] };
+      },
+    ));
+  }
+  if (plugins.codigo) {
+    herramientas.push(tool(
+      'ejecutar_codigo',
+      'Ejecuta código JavaScript síncrono en un entorno aislado (sin archivos, red ni procesos) para cálculos y análisis de datos. ' +
+        'Usa console.log para mostrar resultados o deja una expresión final como resultado.',
+      { codigo: z.string().describe('Código JavaScript síncrono; puede usar console.log y valores de retorno') },
+      async ({ codigo }) => ({ content: [{ type: 'text', text: ejecutarJs(codigo) }] }),
+    ));
+  }
+  if (herramientas.length === 0) return null;
+  return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas });
+}
+
+function conectoresSdk() {
+  const config = datos.leerConfigMcp().mcpServers ?? {};
+  const salida = {};
+  for (const [nombre, servidor] of Object.entries(config)) {
+    if (servidor.disabled || nombre === SERVIDOR_PROPIO) continue;
+    if (servidor.command) {
+      salida[nombre] = {
+        type: 'stdio',
+        command: servidor.command,
+        args: servidor.args ?? [],
+        ...(servidor.env && Object.keys(servidor.env).length > 0 ? { env: servidor.env } : {}),
+        ...(typeof servidor.cwd === 'string' && servidor.cwd ? { cwd: servidor.cwd } : {}),
+      };
+    } else if (servidor.url) {
+      salida[nombre] = {
+        type: servidor.type === 'sse' ? 'sse' : 'http',
+        url: servidor.url,
+        ...(servidor.headers && Object.keys(servidor.headers).length > 0 ? { headers: servidor.headers } : {}),
+      };
+    }
+  }
+  return salida;
+}
+
+function catalogoConectores(conectores) {
+  const catalogo = new Map();
+  for (const tool of conectores?.herramientas() ?? []) {
+    const limpiar = (texto) => String(texto).replace(/[^A-Za-z0-9_-]/g, '_');
+    const info = { servidor: tool.servidor, herramienta: tool.nombre, clave: tool.clavePermiso };
+    for (const nombre of [
+      tool.apiNombre,
+      nombreApi(tool.servidor, tool.nombre),
+      `mcp__${tool.servidor}__${tool.nombre}`,
+      `mcp__${limpiar(tool.servidor)}__${limpiar(tool.nombre)}`,
+      `mcp__${limpiar(tool.servidor)}__${tool.nombre}`,
+    ]) catalogo.set(nombre, info);
+  }
+  return catalogo;
+}
+
+/* ---------- Armar el mensaje para el chat ---------- */
+
+function textoHistorial(mensajes) {
+  const piezas = [];
+  for (const mensaje of mensajes) {
+    if (mensaje.rol === 'user') {
+      const adjuntos = (mensaje.adjuntos ?? []).map((a) => `[Adjunto: ${a.nombre} (${a.clase})]`).join(' ');
+      const linea = [String(mensaje.texto ?? '').trim(), adjuntos].filter(Boolean).join(' ');
+      if (linea) piezas.push(`Usuario: ${linea}`);
+    } else {
+      const texto = (mensaje.api ?? [])
+        .filter((paso) => paso.role === 'assistant')
+        .flatMap((paso) => paso.content ?? [])
+        .filter((bloque) => bloque.type === 'text')
+        .map((bloque) => bloque.text)
+        .join('\n')
+        .trim();
+      if (texto) piezas.push(`Claude: ${texto}`);
+    }
+  }
+  return piezas.join('\n\n');
+}
+
+function bloqueAdjuntoTexto(adjunto, limite = 80_000) {
+  try {
+    const contenido = datos.leerAdjunto(adjunto);
+    if (adjunto.clase === 'texto') {
+      const texto = contenido.toString('utf8');
+      return `<archivo nombre="${adjunto.nombre}">\n${texto.length > limite ? `${texto.slice(0, limite)}\n[…recortado…]` : texto}\n</archivo>`;
+    }
+  } catch {
+    return `[El archivo «${adjunto.nombre}» ya no está disponible]`;
+  }
+  return null;
+}
+
+function construirBloquesUsuario(chat, turno, proyecto) {
+  const indiceTurno = chat.mensajes.indexOf(turno);
+  const previos = chat.mensajes.slice(0, indiceTurno);
+  const usuario = previos.at(-1);
+  const anteriores = previos.slice(0, Math.max(0, previos.length - 1));
+  const bloques = [];
+  const secciones = [];
+
+  if (proyecto?.archivos?.length) {
+    let restante = 60_000;
+    const partes = [];
+    for (const archivo of proyecto.archivos) {
+      if (restante <= 0) break;
+      const texto = bloqueAdjuntoTexto(archivo, Math.min(restante, 20_000));
+      if (!texto) continue;
+      partes.push(texto);
+      restante -= Math.min(texto.length, restante);
+    }
+    if (partes.length) secciones.push(`Archivos del proyecto:\n${partes.join('\n')}`);
+  }
+
+  let historial = textoHistorial(anteriores);
+  if (historial.length > 80_000) historial = `[…historial recortado…]\n${historial.slice(-80_000)}`;
+  if (historial) secciones.push(`Historial de la conversación:\n${historial}`);
+  if (secciones.length) bloques.push({ type: 'text', text: `<contexto>\n${secciones.join('\n\n')}\n</contexto>` });
+
+  for (const adjunto of usuario?.adjuntos ?? []) {
+    if (adjunto.clase === 'texto') {
+      const texto = bloqueAdjuntoTexto(adjunto);
+      if (texto) bloques.push({ type: 'text', text: texto });
+      continue;
+    }
+    try {
+      const contenido = datos.leerAdjunto(adjunto);
+      const source = { type: 'base64', media_type: adjunto.tipo, data: contenido.toString('base64') };
+      if (adjunto.clase === 'imagen') bloques.push({ type: 'image', source });
+      else if (adjunto.clase === 'pdf') bloques.push({ type: 'document', title: adjunto.nombre, source });
+    } catch {
+      bloques.push({ type: 'text', text: `[El archivo «${adjunto.nombre}» ya no está disponible]` });
+    }
+  }
+
+  const texto = String(usuario?.texto ?? '').trim();
+  bloques.push({
+    type: 'text',
+    text: texto || (usuario?.adjuntos?.length ? 'El usuario envió archivos adjuntos sin texto. Revísalos y responde.' : '(mensaje vacío)'),
+  });
+  return bloques;
+}
+
+/* ---------- Responder un turno del chat con la suscripción ---------- */
+
+// SOLO_LO_NUESTRO: sin `strictMcpConfig`, Claude Code suma los conectores de la cuenta de
+// claude.ai con todas sus herramientas. Con muchos conectores eso superaba el millón de tokens
+// por mensaje: gastaba cuota de más y el chat fallaba según cuáles llegaran a conectarse.
+function herramientasBuiltin(ajustes) {
+  if (ajustes.herramientas === 'ninguna') return [];
+  const lista = [];
+  if (ajustes.plugins.web) lista.push('WebSearch');
+  if (ajustes.plugins.leer) lista.push('WebFetch');
+  return lista;
+}
+
+async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alCrearArtefacto, conectores, alPedirPermiso }) {
+  if (!buscarCli()) {
+    const error = new Error('claude_no_encontrada');
+    error.code = 'CLI_NO_ENCONTRADA';
+    throw error;
+  }
+  const sdk = await cargarSdk();
+  const plugins = ajustes.herramientas === 'ninguna'
+    ? { web: false, leer: false, codigo: false, artefactos: false }
+    : ajustes.plugins;
+  const permitidas = herramientasBuiltin(ajustes);
+  const propias = [];
+  if (plugins.artefactos) propias.push(NOMBRE_ARTEFACTO);
+  if (plugins.codigo) propias.push(NOMBRE_CODIGO);
+  const allowedTools = [...permitidas, ...propias];
+  const servidor = servidorPropio(sdk, { alCrearArtefacto, plugins });
+  const externos = ajustes.herramientas === 'ninguna' ? {} : conectoresSdk();
+  const mcpServers = { ...externos, ...(servidor ? { [SERVIDOR_PROPIO]: servidor } : {}) };
+  const catalogo = catalogoConectores(conectores);
+
+  const bloques = construirBloquesUsuario(chat, turno, proyecto);
+  const mensajeUsuario = {
+    type: 'user',
+    message: { role: 'user', content: bloques },
+    parent_tool_use_id: null,
+    uuid: randomUUID(),
+    client_composed: true,
+  };
+
+  const aborter = new AbortController();
+  const alAbortar = () => aborter.abort();
+  if (senal.aborted) aborter.abort();
+  else senal.addEventListener('abort', alAbortar, { once: true });
+
+  const canUseTool = async (toolName, input, options = {}) => {
+    if (toolName.startsWith(`mcp__${SERVIDOR_PROPIO}__`)) return { behavior: 'allow', updatedInput: input ?? {} };
+    if (!toolName.startsWith('mcp__')) return { behavior: 'deny', message: 'Esa herramienta no está disponible en el chat.' };
+    let info = catalogo.get(toolName);
+    if (!info) {
+      const servidorNombre = options?.mcpServer?.name;
+      const prefijo = `mcp__${servidorNombre}__`;
+      const resto = toolName.replace(/^mcp__/, '');
+      const [servidorPorNombre, ...restoHerramienta] = resto.split('__');
+      const servidor = servidorNombre ?? servidorPorNombre;
+      const herramienta = servidorNombre && toolName.startsWith(prefijo)
+        ? toolName.slice(prefijo.length)
+        : restoHerramienta.join('__');
+      if (servidor && herramienta) info = { servidor, herramienta, clave: `${servidor}:${herramienta}` };
+    }
+    if (!info) return { behavior: 'deny', message: 'Esa herramienta no está disponible.' };
+    if (typeof alPedirPermiso !== 'function') return { behavior: 'deny', message: 'No se pueden autorizar herramientas en este contexto.' };
+    const decision = await alPedirPermiso({
+      clave: info.clave, servidor: info.servidor, herramienta: info.herramienta, entrada: input ?? {},
+    });
+    if (senal.aborted) return { behavior: 'deny', message: 'El usuario detuvo la respuesta.' };
+    if (decision === 'denegar') return { behavior: 'deny', message: 'El usuario no autorizó esta acción.' };
+    return { behavior: 'allow', updatedInput: input ?? {} };
+  };
+
+  const opciones = {
+    pathToClaudeCodeExecutable: buscarCli(),
+    systemPrompt: apiClaude.instrucciones({
+      proyecto, herramientas: ajustes.herramientas, plugins: ajustes.plugins,
+      instruccionesPersonales: ajustes.instruccionesPersonales,
+    }),
+    tools: permitidas,
+    allowedTools,
+    permissionMode: 'default',
+    settingSources: [],
+    mcpServers,
+    strictMcpConfig: true, // ver SOLO_LO_NUESTRO
+    // Rusty ya guarda el chat. Sin esto quedaría otra copia en ~/.claude/projects, incluso en
+    // incógnito, y el importador la mostraría como una sesión de Código.
+    persistSession: false,
+    model: modeloAlias(ajustes.modelo),
+    ...(ajustes.esfuerzo ? { effort: ajustes.esfuerzo } : {}),
+    maxTurns: 12,
+    includePartialMessages: true,
+    cwd: carpetaSandbox(),
+    env: entorno(),
+    abortController: aborter,
+    canUseTool,
+  };
+
+  let parcial = [];
+  let paso = null;
+  let vioResultado = false;
+  let resultadoConError = false;
+
+  const nuevoPaso = () => {
+    if (!paso) {
+      paso = { role: 'assistant', content: [] };
+      turno.api.push(paso);
+    }
+    return paso;
+  };
+  const visibleParcial = () => parcial.filter(Boolean).map(({ _json, ...resto }) => resto);
+
+  try {
+    const entrada = (async function* () { yield mensajeUsuario; })();
+    for await (const evento of sdk.query({ prompt: entrada, options: opciones })) {
+      if (senal.aborted) break;
+      if (evento.type === 'rate_limit_event') {
+        uso.registrar(evento);
+        continue;
+      }
+      if (evento.type === 'stream_event') {
+        if (evento.parent_tool_use_id) continue;
+        const ev = evento.event ?? {};
+        if (ev.type === 'message_start') {
+          parcial = [];
+        } else if (ev.type === 'content_block_start') {
+          const cb = ev.content_block ?? {};
+          if (cb.type === 'text') parcial[ev.index] = { type: 'text', text: cb.text ?? '' };
+          else if (cb.type === 'thinking') parcial[ev.index] = { type: 'thinking', thinking: cb.thinking ?? '' };
+          else if (cb.type === 'tool_use') parcial[ev.index] = { type: 'tool_use', id: cb.id, name: nombreVisible(cb.name), input: {}, _json: '' };
+          else parcial[ev.index] = null;
+          nuevoPaso().content = visibleParcial();
+          alCambiar();
+        } else if (ev.type === 'content_block_delta') {
+          const bloque = parcial[ev.index];
+          const delta = ev.delta ?? {};
+          if (!bloque) continue;
+          if (delta.type === 'text_delta' && bloque.type === 'text') bloque.text += delta.text ?? '';
+          else if (delta.type === 'thinking_delta' && bloque.type === 'thinking') bloque.thinking += delta.thinking ?? '';
+          else if (delta.type === 'input_json_delta' && bloque.type === 'tool_use') bloque._json += delta.partial_json ?? '';
+          if (paso) paso.content = visibleParcial();
+          alCambiar();
+        } else if (ev.type === 'content_block_stop') {
+          const bloque = parcial[ev.index];
+          if (bloque?.type === 'tool_use') {
+            try { bloque.input = bloque._json ? JSON.parse(bloque._json) : {}; } catch { bloque.input = {}; }
+            delete bloque._json;
+            if (paso) paso.content = visibleParcial();
+            alCambiar();
+          }
+        }
+      } else if (evento.type === 'assistant') {
+        if (evento.parent_tool_use_id) continue;
+        const contenido = (evento.message?.content ?? []).map(mapearBloque).filter(Boolean);
+        if (contenido.length === 0) continue;
+        if (paso) {
+          paso.content = contenido;
+          paso = null;
+        } else {
+          turno.api.push({ role: 'assistant', content: contenido });
+        }
+        parcial = [];
+        alCambiar();
+      } else if (evento.type === 'user') {
+        if (evento.parent_tool_use_id) continue;
+        const content = evento.message?.content;
+        if (!Array.isArray(content)) continue;
+        const resultados = content.filter((bloque) => bloque?.type === 'tool_result');
+        if (resultados.length > 0) {
+          turno.api.push({ role: 'user', content: resultados });
+          alCambiar();
+        }
+      } else if (evento.type === 'result') {
+        vioResultado = true;
+        const fallo = evento.is_error || evento.subtype !== 'success';
+        turno.fin = fallo ? 'error' : 'end_turn';
+        if (fallo) {
+          resultadoConError = true;
+          const subtipos = {
+            error_max_turns: 'La suscripción alcanzó el máximo de turnos de herramientas.',
+            error_max_budget_usd: 'La suscripción alcanzó el presupuesto máximo de esta consulta.',
+            error_during_execution: 'Claude Code no pudo completar la tarea.',
+          };
+          turno.error = (typeof evento.result === 'string' && evento.result.trim() && explicarError(evento.result.trim()))
+            || subtipos[evento.subtype]
+            || `La suscripción de Claude terminó con error (${evento.subtype ?? 'desconocido'}).`;
+        }
+      }
+    }
+  } catch (error) {
+    // Tras un resultado con error, el proceso sale con código 1: ese aviso genérico no puede
+    // tapar el motivo real, que ya quedó en turno.error.
+    if (!resultadoConError) throw error;
+  } finally {
+    senal.removeEventListener('abort', alAbortar);
+  }
+
+  if (senal.aborted) {
+    const error = new Error('El usuario detuvo la respuesta.');
+    error.name = 'AbortError';
+    throw error;
+  }
+  if (!vioResultado && !turno.fin) {
+    turno.fin = 'error';
+    turno.error = 'La suscripción de Claude terminó sin devolver un resultado. Comprueba tu sesión con `claude auth login`.';
+  }
+}
+
+/* ---------- Límites del plan en vivo ---------- */
+
+const USO_VIGENTE = 60_000;
+const ESPERA_USO = 20_000;
+let usoEnCurso = null;
+
+// Pide los límites actuales, igual que `/usage`. Abre Claude Code sin enviarle ningún
+// mensaje, así que no gasta cuota. Sin `forzar`, reutiliza una consulta de hace menos de un minuto.
+async function actualizarUso({ forzar = false } = {}) {
+  const previo = uso.ver();
+  if (!forzar && previo?.fuente === 'consulta' && Date.now() - previo.recibido < USO_VIGENTE) return previo;
+  usoEnCurso ??= consultarUso().finally(() => { usoEnCurso = null; });
+  return usoEnCurso;
+}
+
+async function consultarUso() {
+  const estado = await asegurarEstado();
+  if (!estado.activa) throw new Error('Iniciá sesión con tu suscripción en Configuración → Cuenta para ver los límites de tu plan.');
+  const sdk = await cargarSdk();
+  const aborter = new AbortController();
+  let soltar;
+  const abierta = new Promise((resolve) => { soltar = resolve; });
+  const consulta = sdk.query({
+    prompt: (async function* () { await abierta; })(),
+    options: {
+      pathToClaudeCodeExecutable: buscarCli(),
+      tools: [], mcpServers: {}, strictMcpConfig: true, settingSources: [], persistSession: false,
+      cwd: carpetaSandbox(), env: entorno(), abortController: aborter,
+    },
+  });
+  // Hay que leer la salida para que lleguen las respuestas; al cortar, termina con un error esperado.
+  let caida = null;
+  const lectura = (async () => { for await (const _evento of consulta) { /* no se envió ningún mensaje */ } })()
+    .catch((error) => { caida = error; });
+  let limite;
+  try {
+    // El SDK marca este método como experimental: si una versión futura lo cambia, se avisa.
+    const pedir = consulta.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+    if (typeof pedir !== 'function') throw new Error('Esta versión de Claude Code no permite consultar los límites del plan.');
+    const respuesta = await Promise.race([
+      pedir.call(consulta, { skipBehaviors: true }),
+      lectura.then(() => { throw caida ?? new Error('Claude Code se cerró antes de informar los límites.'); }),
+      new Promise((_resolve, reject) => {
+        limite = setTimeout(() => reject(new Error('Claude Code tardó demasiado en informar los límites.')), ESPERA_USO);
+      }),
+    ]);
+    return uso.registrarConsulta(respuesta);
+  } finally {
+    clearTimeout(limite);
+    soltar();
+    aborter.abort();
+  }
+}
+
+/* ---------- Consultas simples: título y Claude Duet ---------- */
+
+async function consultaSimple({ prompt, system, modelo, esfuerzo, maxTurns = 1, senal }) {
+  if (!buscarCli()) {
+    const error = new Error('claude_no_encontrada');
+    error.code = 'CLI_NO_ENCONTRADA';
+    throw error;
+  }
+  const sdk = await cargarSdk();
+  const aborter = new AbortController();
+  const alAbortar = () => aborter.abort();
+  if (senal?.aborted) aborter.abort();
+  else senal?.addEventListener('abort', alAbortar, { once: true });
+  let resultado = null;
+  try {
+    for await (const evento of sdk.query({
+      prompt,
+      options: {
+        pathToClaudeCodeExecutable: buscarCli(),
+        systemPrompt: system,
+        tools: [],
+        allowedTools: [],
+        permissionMode: 'dontAsk',
+        settingSources: [],
+        mcpServers: {},
+        strictMcpConfig: true,
+        persistSession: false,
+        model: modeloAlias(modelo),
+        ...(esfuerzo ? { effort: esfuerzo } : {}),
+        maxTurns,
+        includePartialMessages: false,
+        cwd: carpetaSandbox(),
+        env: entorno(),
+        abortController: aborter,
+      },
+    })) {
+      if (evento.type === 'rate_limit_event') {
+        uso.registrar(evento);
+        continue;
+      }
+      if (evento.type === 'result') {
+        if (evento.subtype === 'success' && !evento.is_error) resultado = typeof evento.result === 'string' ? evento.result : '';
+        else throw new Error(typeof evento.result === 'string' && evento.result.trim() ? evento.result : 'La consulta no terminó bien.');
+      }
+    }
+  } finally {
+    senal?.removeEventListener('abort', alAbortar);
+  }
+  if (senal?.aborted) {
+    const error = new Error('El usuario detuvo la respuesta.');
+    error.name = 'AbortError';
+    throw error;
+  }
+  return resultado ?? '';
+}
+
+async function ponerTitulo(texto) {
+  const respuesta = await consultaSimple({
+    prompt: `<mensaje>\n${texto.slice(0, 2000)}\n</mensaje>`,
+    system:
+      'Escribe un título de 2 a 6 palabras para una conversación que empieza con el mensaje que está entre etiquetas, en ' +
+      'el idioma de ese mensaje. No respondas al mensaje: devuelve solo el título, sin comillas ni punto final.',
+    modelo: 'claude-haiku-5-5',
+    esfuerzo: 'low',
+    maxTurns: 1,
+  });
+  const titulo = respuesta.trim().split('\n')[0];
+  return titulo ? titulo.slice(0, 80) : null;
+}
+
+async function dueto({ modeloA, modeloB, texto, esfuerzo, senal }) {
+  const pedir = async (modelo) => {
+    try {
+      const respuesta = await consultaSimple({
+        prompt: texto,
+        system:
+          'Eres Claude, el asistente de Anthropic, dentro de una aplicación de escritorio. Responde en el idioma del usuario. ' +
+          'Puedes usar Markdown. Estás participando en un "dúo" junto a otro modelo que responde el mismo pedido: da tu mejor ' +
+          'respuesta de forma autónoma, sin mencionar al otro modelo salvo que sea útil.',
+        modelo,
+        esfuerzo,
+        maxTurns: 1,
+        senal,
+      });
+      const limpio = respuesta.trim();
+      return limpio ? { ok: true, texto: limpio } : { ok: false, error: 'El modelo no devolvió texto.' };
+    } catch (error) {
+      if (senal?.aborted) throw error;
+      return { ok: false, error: explicarError(error) };
+    }
+  };
+  const [a, b] = await Promise.allSettled([pedir(modeloA), pedir(modeloB)]);
+  const normal = (resultado) => resultado.status === 'fulfilled'
+    ? resultado.value
+    : { ok: false, error: explicarError(resultado.reason) };
+  return { a: normal(a), b: normal(b) };
+}
+
+module.exports = {
+  SERVIDOR_PROPIO, NOMBRE_ARTEFACTO, NOMBRE_CODIGO,
+  buscarCli, refrescarEstado, asegurarEstado, estadoCached, explicarError, ejecutarJs,
+  responder, ponerTitulo, dueto, actualizarUso,
+  cerrarSesion,
+};

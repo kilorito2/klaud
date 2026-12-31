@@ -1,0 +1,358 @@
+// Pantalla de un chat: los mensajes, y la respuesta de Claude mientras llega.
+import { openArtifact } from './artifacts.js';
+import { chatMenu } from './chat-actions.js';
+import { sendMessage, setConversation, speak, speakReply } from './composer.js';
+import { escapeHtml, renderMarkdown } from './markdown.js';
+import { attempt, findChat, navigate, onData, onRoute, request, route } from './store.js';
+import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
+
+const scroller = $('#app');
+const list = $('#messages');
+const title = $('#chat-title');
+
+const TOOL_LABELS = {
+  web_search: ({ query }) => ['web', `Buscó en la web${query ? `: ${query}` : ''}`],
+  web_fetch: ({ url }) => ['web', `Leyó ${url ?? 'una página'}`],
+  bash_code_execution: () => ['codigo', 'Ejecutó código'],
+  code_execution: () => ['codigo', 'Ejecutó código'],
+  text_editor_code_execution: ({ path }) => ['codigo', `Editó ${path ?? 'un archivo'}`],
+};
+const ENDINGS = {
+  detenido: 'Detuviste la respuesta.',
+  max_tokens: 'La respuesta llegó al largo máximo.',
+  vueltas: 'Claude usó muchas herramientas seguidas y frenó acá.',
+  refusal: 'Claude no puede ayudar con este pedido. Prueba a plantearlo de otra forma o con otro modelo.',
+  model_context_window_exceeded: 'Este chat llegó al largo máximo. Empieza uno nuevo para seguir.',
+};
+
+let chat = null;
+// Lo último que se dibujó en cada elemento, para redibujar solo lo que cambió.
+const drawn = new WeakMap();
+
+/* ---------- Mensajes ---------- */
+
+const plainText = (message) =>
+  message.bloques.filter(({ t }) => t === 'texto').map(({ texto }) => texto).join('').trim();
+
+// Junta los bloques que se muestran como una sola pieza.
+function groupBlocks(blocks) {
+  const groups = [];
+  const sources = [];
+  for (const block of blocks) {
+    const last = groups.at(-1);
+    if (block.t === 'texto') {
+      const cites = block.citas.map(({ url, titulo }) => {
+        if (!sources.includes(url)) sources.push(url);
+        return `<a class="cite" href="${escapeHtml(url)}" title="${escapeHtml(titulo)}">${sources.indexOf(url) + 1}</a>`;
+      });
+      const text = block.texto + cites.join('');
+      if (last?.kind === 'text') last.text += text;
+      else groups.push({ kind: 'text', text });
+    } else if (block.t === 'pensando') {
+      if (last?.kind === 'thinking') last.text += `\n\n${block.texto}`;
+      else groups.push({ kind: 'thinking', text: block.texto });
+    } else if (block.t === 'herramienta') {
+      groups.push({ kind: 'tool', ...block, result: null });
+    } else if (block.t === 'resultado') {
+      const tool = groups.find((group) => group.id === block.para);
+      if (tool) tool.result = block;
+    } else if (block.t === 'artefacto') {
+      groups.push({ kind: 'artifact', ...block });
+    }
+  }
+  return groups.filter((group) => group.kind === 'artifact' || group.kind === 'tool' || group.text.trim());
+}
+
+const createGroup = {
+  text: ({ text }) => renderMarkdown(text),
+  thinking: ({ text }) =>
+    h('details', { class: 'step' }, h('summary', {}, icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')), renderMarkdown(text)),
+  tool: ({ nombre, entrada, result }) => {
+    const esMcp = typeof nombre === 'string' && nombre.startsWith('mcp__');
+    const [iconId, label] = esMcp
+      ? ['plugins', `Usó ${nombre.split('__').slice(2).join('__') || nombre}`]
+      : (TOOL_LABELS[nombre] ?? (() => ['plugins', nombre]))(entrada ?? {});
+    const code = entrada?.command ?? entrada?.code ?? entrada?.file_text
+      ?? (entrada && Object.keys(entrada).length ? JSON.stringify(entrada, null, 2) : '');
+    return h(
+      'details',
+      { class: 'step' },
+      h('summary', {}, icon(iconId), h('span', { class: 'clip' }, label), result?.error && h('span', { class: 'step-error' }, 'Falló')),
+      h(
+        'div',
+        { class: 'step-body' },
+        code && h('pre', {}, code),
+        result?.salida && h('pre', {}, result.salida),
+        result?.enlaces?.map(({ url, titulo }) => h('a', { class: 'clip', href: url, target: '_blank', rel: 'noreferrer' }, titulo)),
+        result?.error && h('p', {}, `No funcionó (${result.error}).`),
+        !result && h('p', {}, 'Sin resultado.'),
+      ),
+    );
+  },
+  artifact: (artifact) =>
+    h(
+      'button',
+      { class: 'artifact-card', disabled: !artifact.listo, onclick: () => openArtifact(artifact) },
+      icon(artifact.tipo === 'codigo' ? 'codigo' : 'archivo'),
+      h(
+        'span',
+        { class: 'artifact-info' },
+        h('b', { class: 'clip' }, artifact.titulo ?? 'Artefacto'),
+        h('small', {}, artifact.listo ? 'Clic para abrir' : running() ? `Escribiendo… ${artifact.largo.toLocaleString('es')} caracteres` : 'Quedó incompleto'),
+      ),
+    ),
+};
+
+const running = () => Boolean(chat?.enCurso);
+
+// Redibuja `parent` para que tenga una pieza por cada item, sin tocar las que siguen igual.
+function reconcile(parent, items, create) {
+  items.forEach((item, index) => {
+    const signature = JSON.stringify(item);
+    const old = parent.children[index];
+    if (old && drawn.get(old) === signature) return;
+    const element = create(item, index);
+    drawn.set(element, signature);
+    if (!old) return parent.append(element);
+    if (old.open) element.open = true;
+    old.replaceWith(element);
+  });
+  while (parent.children.length > items.length) parent.lastElementChild.remove();
+}
+
+function fillAssistant(element, message, index) {
+  const isLast = index === chat.mensajes.length - 1;
+  const live = isLast && running();
+  const [body, foot] = element.children;
+  const groups = groupBlocks(message.bloques);
+  reconcile(body, groups, (group) => createGroup[group.kind](group));
+
+  const text = plainText(message);
+  const working = live && groups.at(-1)?.kind !== 'text';
+  const ending = message.error ?? ENDINGS[message.fin];
+  reconcile(foot, [{ live, working, ending, isLast, text: live ? '' : text }], () => {
+    if (live) return h('div', {}, working && h('p', { class: 'working' }, icon('logo'), 'Pensando…'));
+    const copyButton = iconButton('copiar', 'Copiar', () => copyText(text, copyButton));
+    return h(
+      'div',
+      {},
+      ending && h('p', { class: `ending${message.error ? ' error' : ''}` }, ending),
+      h(
+        'div',
+        { class: 'actions' },
+        text && copyButton,
+        text && iconButton('voz', 'Leer en voz alta', () => (speechSynthesis.speaking ? speechSynthesis.cancel() : speak(text))),
+        isLast && iconButton('repetir', 'Reintentar', () => resend(index - 1)),
+        isLast && ['max_tokens', 'vueltas'].includes(message.fin) &&
+          h('button', { class: 'btn-quiet', onclick: () => sendMessage({ id: chat.id, texto: 'Continúa desde donde quedaste.' }) }, 'Continuar'),
+      ),
+    );
+  });
+}
+
+function createAttachment(file) {
+  if (file.clase !== 'imagen') return h('span', { class: 'chip' }, icon('archivo'), h('span', { class: 'clip', title: file.nombre }, file.nombre));
+  const image = h('img', { class: 'attached-image', alt: file.nombre, title: file.nombre });
+  request('adjunto:imagen', file).then((url) => { image.src = url; }, () => {});
+  return image;
+}
+
+function createUser(message, index) {
+  const copyButton = iconButton('copiar', 'Copiar', () => copyText(message.texto, copyButton));
+  const element = h(
+    'article',
+    { class: 'message user' },
+    message.adjuntos.length > 0 && h('div', { class: 'attached' }, message.adjuntos.map(createAttachment)),
+    message.texto && h('div', { class: 'bubble' }, message.texto),
+    h('div', { class: 'actions' }, message.texto && copyButton, iconButton('nuevo', 'Editar', () => editMessage(element, message, index))),
+  );
+  return element;
+}
+
+function editMessage(element, message, index) {
+  if (running()) return toast('Espera a que termine la respuesta, o detenla.');
+  const field = h('textarea', { class: 'field', value: message.texto, ariaLabel: 'Editar mensaje' });
+  const cancel = () => element.isConnected || editor.replaceWith(element);
+  const save = async () => {
+    if (!field.value.trim() && message.adjuntos.length === 0) return;
+    await sendMessage({ id: chat.id, desde: index, texto: field.value, adjuntos: message.adjuntos });
+  };
+  const editor = h(
+    'div',
+    {
+      class: 'message editing',
+      onkeydown: (event) => {
+        if (event.key === 'Escape') cancel();
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          save();
+        }
+      },
+    },
+    field,
+    h(
+      'div',
+      { class: 'dialog-foot' },
+      h('button', { class: 'btn-quiet', onclick: cancel }, 'Cancelar'),
+      h('button', { class: 'btn-light', onclick: save }, 'Enviar'),
+    ),
+  );
+  drawn.set(editor, drawn.get(element));
+  element.replaceWith(editor);
+  field.focus();
+}
+
+// Vuelve a pedir la respuesta a un mensaje.
+function resend(index) {
+  const { texto, adjuntos } = chat.mensajes[index];
+  return sendMessage({ id: chat.id, desde: index, texto, adjuntos });
+}
+
+/* ---------- Pantalla ---------- */
+
+const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+
+function render() {
+  chat.mensajes.forEach((message, index) => {
+    const old = list.children[index];
+    if (message.rol === 'user') {
+      const signature = `user ${JSON.stringify(message)}`;
+      if (old && drawn.get(old) === signature) return;
+      const element = createUser(message, index);
+      drawn.set(element, signature);
+      if (old) old.replaceWith(element);
+      else list.append(element);
+      return;
+    }
+    let element = old;
+    if (!old?.classList.contains('assistant')) {
+      element = h('article', { class: 'message assistant' }, h('div', { class: 'message-body' }), h('div', { class: 'message-foot' }));
+      if (old) old.replaceWith(element);
+      else list.append(element);
+    }
+    fillAssistant(element, message, index);
+  });
+  while (list.children.length > chat.mensajes.length) list.lastElementChild.remove();
+}
+
+function renderTitle() {
+  const visible = route().mode === 'chat' && route().view === 'chat' && chat;
+  title.hidden = !visible;
+  if (visible) title.firstElementChild.textContent = chat.temporal ? 'Incógnito' : (findChat(chat.id)?.titulo ?? chat.titulo);
+}
+
+title.addEventListener('click', () => {
+  const saved = findChat(chat.id);
+  if (saved) openMenu(title, chatMenu(saved));
+});
+
+function show(next) {
+  if (chat?.id !== next.id) list.replaceChildren();
+  chat = next;
+  render();
+  renderTitle();
+  setConversation(chat, running());
+  toBottom();
+}
+
+window.addEventListener('chat-sent', ({ detail }) => show(detail));
+
+onRoute(async ({ mode, view, id }) => {
+  if (mode !== 'chat' || view !== 'chat') return renderTitle();
+  if (chat?.id === id) return show(chat);
+  const opened = await attempt('chat:abrir', id);
+  if (route().id !== id) return;
+  if (opened) show(opened);
+  else navigate('home');
+});
+
+onData(renderTitle);
+
+// Cola de un cuadro: por rápido que llegue el texto, se dibuja una vez por cuadro.
+let pending = false;
+window.rusty.alAvanzar((id, index, message, live) => {
+  if (chat?.id !== id) return;
+  chat.mensajes[index] = message;
+  const finished = chat.enCurso && !live;
+  chat.enCurso = live;
+  if (finished) {
+    setConversation(chat, false);
+    if (route().view === 'chat') speakReply(plainText(message));
+  }
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    const follow = nearBottom();
+    render();
+    if (follow) toBottom();
+  });
+});
+
+/* ---------- Permisos de herramientas MCP ---------- */
+
+let permisoAbierto = null;
+let cerrarPermisoAbierto = null;
+const permisosEnCola = [];
+
+function mostrarPermiso(permiso) {
+  if (!permiso) return;
+  if (permisoAbierto) {
+    permisosEnCola.push(permiso);
+    return;
+  }
+  permisoAbierto = permiso;
+  let resuelto = false;
+  const responder = async (decision) => {
+    if (resuelto) return;
+    resuelto = true;
+    try {
+      await window.rusty.pedir('permiso:responder', { id: permiso.id, decision });
+    } catch {
+      // El chat pudo haberse detenido mientras se mostraba el diálogo.
+    }
+    dialog.close();
+  };
+  cerrarPermisoAbierto = () => responder('denegar');
+  const dialog = createDialog(
+    'Permiso para usar una herramienta',
+    [
+      h(
+        'p',
+        { class: 'dialog-text' },
+        'Claude quiere usar ',
+        h('b', {}, permiso.herramienta),
+        ' del conector «',
+        permiso.servidor,
+        '».',
+      ),
+      h('pre', { class: 'permiso-entrada' }, JSON.stringify(permiso.entrada ?? {}, null, 2)),
+      h('p', { class: 'hint' }, 'Revisa los datos antes de permitir. «Permitir siempre» recuerda esta herramienta en todas las conversaciones.'),
+    ],
+    {
+      className: 'permiso-dialog',
+      footer: [
+        h('button', { class: 'btn-quiet danger', onclick: () => responder('denegar') }, 'Denegar'),
+        h('button', { class: 'btn-quiet', onclick: () => responder('una') }, 'Permitir una vez'),
+        h('button', { class: 'btn-light', onclick: () => responder('siempre') }, 'Permitir siempre'),
+      ],
+    },
+  );
+  dialog.addEventListener('close', () => {
+    if (!resuelto) responder('denegar');
+    permisoAbierto = null;
+    cerrarPermisoAbierto = null;
+    const siguiente = permisosEnCola.shift();
+    if (siguiente) mostrarPermiso(siguiente);
+  });
+  showDialog(dialog);
+}
+
+window.rusty.alPermiso(mostrarPermiso);
+window.rusty.alCerrarPermiso((chatId) => {
+  for (let i = permisosEnCola.length - 1; i >= 0; i -= 1) {
+    if (permisosEnCola[i].chatId === chatId) permisosEnCola.splice(i, 1);
+  }
+  if (permisoAbierto?.chatId === chatId) cerrarPermisoAbierto?.();
+});

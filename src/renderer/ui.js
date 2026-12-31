@@ -1,0 +1,252 @@
+// Piezas compartidas de la interfaz: elementos, menús flotantes, diálogos y avisos.
+
+export const $ = (selector) => document.querySelector(selector);
+
+// Crea un elemento. `props` acepta propiedades, `class`, `data` y manejadores `onclick`…
+// Etiquetas SVG que se crean con h(): deben ir en el namespace SVG para pintarse.
+const SVG_TAGS = new Set(['svg', 'g', 'path', 'use', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'defs', 'symbol', 'text', 'tspan']);
+
+export function h(tag, props = {}, ...children) {
+  const esSvg = SVG_TAGS.has(tag);
+  const element = esSvg
+    ? document.createElementNS('http://www.w3.org/2000/svg', tag)
+    : document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null) continue;
+    if (name === 'class') {
+      if (esSvg) element.setAttribute('class', value);
+      else element.className = value;
+    }
+    else if (name === 'data') Object.assign(element.dataset, value);
+    else if (!esSvg && name in element) element[name] = value;
+    else element.setAttribute(name, value);
+  }
+  if (tag === 'button' && !props.type) element.type = 'button';
+  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+}
+
+export function icon(id, className) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) svg.setAttribute('class', className);
+  use.setAttribute('href', `#i-${id}`);
+  svg.append(use);
+  return svg;
+}
+
+export const iconButton = (id, label, onclick, className = 'icon-btn') =>
+  h('button', { class: className, title: label, ariaLabel: label, onclick }, icon(id));
+
+/* ---------- Menú flotante ---------- */
+
+const menu = $('#menu');
+let menuAnchor = null;
+let menuClosedAt = -Infinity;
+let menuCerradoPorItem = false;
+
+menu.addEventListener('toggle', (event) => {
+  if (event.newState === 'closed') {
+    menuClosedAt = performance.now();
+    menuAnchor?.setAttribute('aria-expanded', 'false');
+  }
+});
+
+// Opciones: { label, detail, icon, checked, danger, shortcut, submenu, action },
+// { heading }, { header } (texto no clicable) o 'hr'. `submenu` es otra lista; `back`
+// vuelve a la lista principal. El submenú se abre dentro del mismo menú.
+// `at` es el botón que lo abre o un punto { x, y }.
+export function openMenu(at, items, { className = '' } = {}) {
+  const isButton = at instanceof Element;
+  // El clic en su propio botón ya lo cerró: que no lo reabra.
+  if (isButton && at === menuAnchor && !menuCerradoPorItem && performance.now() - menuClosedAt < 150) return;
+  menuCerradoPorItem = false;
+  menuAnchor = isButton ? at : null;
+  if (isButton) at.setAttribute('aria-expanded', 'true');
+  menu.className = `flyout menu${className ? ` ${className}` : ''}`;
+
+  const box = isButton ? at.getBoundingClientRect() : { left: at.x, top: at.y, bottom: at.y };
+  const colocar = () => {
+    const { offsetWidth: width, offsetHeight: height } = menu;
+    const below = box.bottom + 4 + height <= innerHeight - 8;
+    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
+    menu.style.top = `${Math.max(8, below ? box.bottom + 4 : box.top - 4 - height)}px`;
+  };
+
+  const pintar = (lista) => {
+    const checkable = lista.some((item) => item && typeof item === 'object' && item.checked !== undefined);
+    menu.replaceChildren(
+      ...lista.map((item) => {
+        if (item === 'hr') return h('hr');
+        if (item.heading) return h('p', { class: 'menu-heading' }, item.heading);
+        if (item.header !== undefined) return h('p', { class: 'menu-cuenta', title: String(item.header) }, item.header);
+        return h(
+          'button',
+          {
+            class: `side-item${item.danger ? ' danger' : ''}`,
+            type: 'button',
+            role: item.checked === undefined ? 'menuitem' : 'menuitemradio',
+            'aria-checked': item.checked === undefined ? null : String(item.checked),
+            'aria-haspopup': item.submenu ? 'menu' : null,
+            onclick: () => {
+              if (item.submenu) {
+                pintar(item.submenu);
+                colocar();
+                menu.querySelector('button')?.focus({ focusVisible: false });
+                return;
+              }
+              if (item.back) {
+                pintar(items);
+                colocar();
+                menu.querySelector('button')?.focus({ focusVisible: false });
+                return;
+              }
+              // Cerró por elegir una opción: el clic en el botón que lo abrió puede reabrirlo ya.
+              menuCerradoPorItem = true;
+              menu.hidePopover();
+              item.action?.();
+            },
+          },
+          item.icon && icon(item.icon),
+          h('span', { class: 'menu-label' }, item.label, item.detail && h('small', {}, item.detail)),
+          item.shortcut && h('span', { class: 'menu-shortcut' }, item.shortcut),
+          item.submenu && h('span', { class: 'menu-chevron' }, icon('abajo')),
+          checkable && (item.checked ? icon('listo', 'menu-check') : h('span', { class: 'menu-check' })),
+        );
+      }),
+    );
+  };
+
+  pintar(items);
+  menu.showPopover();
+  colocar();
+  menu.querySelector('button')?.focus({ focusVisible: false });
+}
+
+menu.addEventListener('keydown', (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const buttons = [...menu.querySelectorAll('button')];
+  buttons.at((buttons.indexOf(document.activeElement) + step) % buttons.length).focus();
+});
+
+/* ---------- Diálogos ---------- */
+
+// Muestra un diálogo y oscurece también los botones nativos de la ventana.
+export function showDialog(dialog) {
+  if (dialog.open) return;
+  dialog.showModal();
+  window.rusty.oscurecerBarra(true);
+  dialog.addEventListener('close', () => window.rusty.oscurecerBarra(false), { once: true });
+}
+
+export function createDialog(title, body, { footer, className = '' } = {}) {
+  const dialog = h('dialog', { class: `dialog ${className}`, ariaLabel: title, closedby: 'any' });
+  dialog.append(
+    h(
+      'header',
+      { class: 'dialog-head' },
+      h('h2', {}, title),
+      iconButton('cerrar', 'Cerrar', () => dialog.close()),
+    ),
+    ...[body].flat(),
+    footer ? h('footer', { class: 'dialog-foot' }, footer) : '',
+  );
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  return dialog;
+}
+
+// Pide confirmación; devuelve true o false.
+export function confirmDialog(title, text, action) {
+  return new Promise((resolve) => {
+    let accepted = false;
+    const dialog = createDialog(title, h('p', { class: 'dialog-text' }, text), {
+      footer: [
+        h('button', { class: 'btn-quiet', autofocus: true, onclick: () => dialog.close() }, 'Cancelar'),
+        h('button', { class: 'btn-danger', onclick: () => { accepted = true; dialog.close(); } }, action),
+      ],
+    });
+    dialog.addEventListener('close', () => resolve(accepted));
+    showDialog(dialog);
+  });
+}
+
+// Formulario corto. Devuelve los valores, o null si se cancela.
+export function formDialog(title, fields, action) {
+  return new Promise((resolve) => {
+    let result = null;
+    const form = h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: (event) => {
+          event.preventDefault();
+          result = Object.fromEntries(new FormData(form));
+          dialog.close();
+        },
+      },
+      fields.map(({ name, label, value = '', long, required, placeholder }) =>
+        h(
+          'label',
+          {},
+          h('span', {}, label),
+          h(long ? 'textarea' : 'input', { class: 'field', name, value, required, placeholder, rows: long ? 4 : undefined }),
+        ),
+      ),
+      h(
+        'footer',
+        { class: 'dialog-foot' },
+        h('button', { class: 'btn-quiet', onclick: () => dialog.close() }, 'Cancelar'),
+        h('button', { class: 'btn-light', type: 'submit' }, action),
+      ),
+    );
+    const dialog = createDialog(title, form);
+    dialog.addEventListener('close', () => resolve(result));
+    showDialog(dialog);
+    form.querySelector('.field').select();
+  });
+}
+
+/* ---------- Avisos ---------- */
+
+const toastBox = $('#toast');
+let toastTimer;
+let avisosAuto = true;
+
+export function configurarAvisosAuto(activo) {
+  avisosAuto = activo !== false;
+}
+
+export function toast(text) {
+  toastBox.textContent = text;
+  // Se reabre para quedar por encima de cualquier diálogo.
+  toastBox.hidePopover();
+  toastBox.showPopover();
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  if (avisosAuto) toastTimer = setTimeout(() => toastBox.hidePopover(), 5000);
+}
+
+toastBox.addEventListener('click', () => {
+  if (!avisosAuto) toastBox.hidePopover();
+});
+
+export async function copyText(text, button) {
+  await navigator.clipboard.writeText(text);
+  const use = button.querySelector('use');
+  use.setAttribute('href', '#i-listo');
+  setTimeout(() => use.setAttribute('href', '#i-copiar'), 1500);
+}
+
+export function timeAgo(time) {
+  const minutes = Math.round((Date.now() - time) / 60000);
+  const format = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+  if (minutes < 1) return 'recién';
+  if (minutes < 60) return format.format(-minutes, 'minute');
+  if (minutes < 60 * 24) return format.format(-Math.round(minutes / 60), 'hour');
+  if (minutes < 60 * 24 * 30) return format.format(-Math.round(minutes / 60 / 24), 'day');
+  return new Date(time).toLocaleDateString('es', { dateStyle: 'medium' });
+}

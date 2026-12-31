@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Acerca de Claude</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 26px 22px 16px; background: #191919; color: #f0f0f0;
+      font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; line-height: 19px;
+      text-align: center; user-select: none; cursor: default;
+    }
+    .app-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: #d97757; }
+    .app-icon svg { width: 44px; height: 44px; }
+    h1 { margin: 14px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: 400; letter-spacing: -0.01em; }
+    .version { margin: 0; color: #b5b5b5; font-size: 13px; }
+    .nota { margin: 8px 0 0; color: #8f8f8f; font-size: 11.5px; line-height: 16px; }
+    .actualizar { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; margin-top: auto; }
+    .boton {
+      height: 30px; padding: 0 14px; border: 1px solid #4a4a4a; border-radius: 9px;
+      background: #2b2b2b; color: #f0f0f0; font: inherit; font-size: 12.5px; cursor: default;
+    }
+    .boton:hover { background: #363636; }
+    .boton:disabled { opacity: 0.6; }
+    #estado { margin: 0; min-height: 48px; max-width: 252px; color: #a5a5a5; font-size: 11.5px; line-height: 16px; }
+    .enlaces { display: flex; justify-content: center; gap: 18px; width: 100%; margin-top: 8px; padding-top: 12px; border-top: 1px solid #333333; }
+    .enlaces button { padding: 0; border: 0; background: none; color: #7aa7d9; font: inherit; font-size: 12px; cursor: default; }
+    .enlaces button:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="app-icon" aria-hidden="true">
+    <svg viewBox="0 0 34 34">
+      <path d="M17 17 9.5 2M17 17 19 2M17 17 27.5 5M17 17 32 15M17 17 32 20.5M17 17 29 27M17 17 23.5 30.5M17 17 16 32.5M17 17 9 30M17 17 4 25M17 17 1 17M17 17 3.5 8" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+    </svg>
+  </div>
+  <h1>Claude</h1>
+  <p class="version" id="version">Versión …</p>
+  <p class="nota">Copia local de Rusty. No es la aplicación oficial de Anthropic.</p>
+  <div class="actualizar">
+    <button class="boton" id="buscar" type="button">Buscar actualizaciones…</button>
+    <p id="estado" role="status"></p>
+  </div>
+  <div class="enlaces">
+    <button type="button" id="ayuda">Ayuda de Claude</button>
+    <button type="button" id="soporte">Obtener soporte</button>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    window.acerca.version().then(({ version }) => { $('version').textContent = `Versión ${version}`; });
+    $('buscar').addEventListener('click', async () => {
+      $('buscar').disabled = true;
+      $('estado').textContent = 'Buscando la última versión…';
+      await new Promise((listo) => setTimeout(listo, 500));
+      $('estado').textContent = await window.acerca.actualizaciones();
+      $('buscar').disabled = false;
+    });
+    $('ayuda').addEventListener('click', () => window.acerca.ayuda());
+    $('soporte').addEventListener('click', () => window.acerca.soporte());
+  </script>
+</body>
+</html>
