@@ -365,6 +365,7 @@ function guardarPerfil(cambios) {
     if (!/^[a-z0-9][a-z0-9._-]{1,29}$/.test(usuario)) throw new Error('El usuario lleva entre 2 y 30 letras, números, puntos o guiones.');
     perfil.usuario = usuario;
   }
+  if (cambios.deCuenta === true) perfil.deCuenta = true;
   if (typeof cambios.presentacion === 'string') perfil.presentacion = cambios.presentacion.trim().slice(0, 300);
   if (Array.isArray(cambios.artefactos)) perfil.artefactos = cambios.artefactos.filter((id) => artefactos.has(id));
   if (cambios.foto === null) perfil.foto = null;

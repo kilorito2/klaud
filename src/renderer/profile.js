@@ -14,6 +14,9 @@ export function avatar(clase = 'perfil-foto') {
     : h('span', { class: `${clase} vacia`, 'aria-hidden': 'true' }, (nombreVisible() || '?').slice(0, 1).toUpperCase());
 }
 
+// Un usuario a partir del nombre, para no empezar de cero.
+const sugerido = () => nombreVisible().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+/, '').slice(0, 30);
+
 export function abrirPerfil() {
   if (tienePerfil()) navigate('perfil');
   else editarPerfil();
@@ -23,7 +26,7 @@ export function editarPerfil() {
   const nuevo = !tienePerfil();
   const actual = perfil();
   const nombre = h('input', { class: 'field', name: 'nombre', value: data.ajustes.nombrePerfil ?? '', maxLength: 60, required: true, placeholder: 'Tu nombre' });
-  const usuario = h('input', { class: 'field', name: 'usuario', value: actual.usuario, maxLength: 30, required: true, spellcheck: false, placeholder: 'p. ej. ana.lopez' });
+  const usuario = h('input', { class: 'field', name: 'usuario', value: actual.usuario || sugerido(), maxLength: 30, required: true, spellcheck: false, placeholder: 'p. ej. ana.lopez' });
   const presentacion = h('textarea', { class: 'field', name: 'presentacion', rows: 3, value: actual.presentacion, maxLength: 300, placeholder: 'Contá en una o dos frases qué hacés.' });
   const error = h('p', { class: 'form-error', role: 'alert' });
   const foto = h('div', { class: 'perfil-foto-campo' });

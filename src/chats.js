@@ -803,6 +803,7 @@ async function ejecutarProgramada({ id, nombre, texto, proyecto, avisar, modo, m
 async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   alCambiar = cambio ?? alCambiar;
   datos.iniciar();
+  if (!variante.distribuible) perfil.copiarDeCuenta();
   datos.recuperarArtefactos(artefactosChat.recorrer);
   uso.iniciar(datos.rutaDatos(), { alCambiar: avisarCambio });
   await suscripcion.refrescarEstado();

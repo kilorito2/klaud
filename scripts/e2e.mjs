@@ -918,7 +918,7 @@ try {
     name: 'proyecto-7f', status: 'idle', bridgeSessionId: 'session_viva1', ...extra,
   }));
   const anotar = (type, content) => appendFileSync(transcripcion, `${JSON.stringify({ type, timestamp: new Date().toISOString(), sessionId: idViva, cwd: espacio, message: { role: type, content } })}\n`);
-  const enPantalla = (texto) => page.eval(`document.querySelector('#code-messages').innerText.includes(${JSON.stringify(texto)})`);
+  const enPantalla = (texto) => page.eval(`document.querySelector('#code-messages').textContent.includes(${JSON.stringify(texto)})`); // los que no se ven no se dibujan: innerText los saltea
   const tira = () => page.eval(`document.querySelector('.code-viva:not([hidden])')?.innerText ?? ''`);
   const enVivo = () => page.eval(`document.querySelector('#code-viva-opt').hidden ? '' : document.querySelector('#code-viva-opt').innerText.trim()`);
   // Con algo a medio escribir no se cambia de pantalla.
@@ -1105,6 +1105,27 @@ try {
   await page.click('.hecho-detalle:nth-of-type(2) > summary');
   await until('lo que cambió en el archivo', async () => (await tarjeta()).includes('-viejo +nuevo de dos.js +otra'), 10_000);
   await foto(page, '13b-archivos-modificados');
+  // El chat y Code comparten dónde se desplazan: el inicio queda fijo y Code vuelve a donde estaba.
+  const app = (que) => page.eval(`document.querySelector('#app').${que}`);
+  assert.ok((await app('scrollHeight')) - (await app('clientHeight')) > 200, 'La sesión tiene que pasar de una pantalla');
+  await app('scrollTop = 30');
+  await page.click('.mode[data-mode="chat"]');
+  await page.click('#side-normal [data-id="crear"]');
+  await until('inicio', () => page.eval(`!document.querySelector('#view-home').hidden`));
+  await sleep(450);
+  assert.deepEqual(await page.eval(`(() => { const a = document.querySelector('#app'); a.scrollTop = 500; const r = document.querySelector('#view-home .artifacts').getBoundingClientRect(); return [a.scrollTop, a.scrollHeight - a.clientHeight, r.height > 100 && r.bottom <= innerHeight]; })()`), [0, 0, true], 'El inicio no se desplaza y entra entero');
+  await foto(page, '13v-inicio-fijo');
+  anotar('assistant', [{ type: 'text', text: 'Algo nuevo mientras se mira el chat.' }]);
+  await sleep(1500);
+  await page.click('.mode[data-mode="code"]');
+  await until('la sesión de vuelta', () => enPantalla('Algo nuevo mientras se mira el chat.'));
+  await sleep(300);
+  assert.equal(await app('scrollTop'), 30, 'Code sigue donde estaba');
+  await app('scrollTop = 1e6');
+  await page.click('.mode[data-mode="chat"]');
+  await page.click('.mode[data-mode="code"]');
+  await sleep(300);
+  assert.ok((await app('scrollHeight')) - (await app('clientHeight')) - (await app('scrollTop')) < 3, 'Si estaba al final, vuelve al final');
   // Un menú abierto en la terminal (/model): se avisa y no se escribe, para no elegir una opción.
   registrar({ status: 'waiting', waitingFor: 'dialog open', name: 'Saludo inicial' });
   await until('menú abierto avisado', async () => (await tira()).includes('un menú con opciones'), 10_000);

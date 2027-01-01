@@ -420,8 +420,38 @@ svg .fill {
 
 .home {
   width: min(656px, 100% - 24px);
+  height: 100%;
   margin: 0 auto;
-  padding: calc((100vh - var(--titlebar)) * 0.39) 0 32px;
+  padding-bottom: 24px;
+  overflow: clip;
+  overflow-clip-margin: 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* El inicio no se desplaza: el aire de arriba cede hasta que entra todo. */
+.home::before {
+  flex: 0 1 calc((100vh - var(--titlebar)) * var(--alto-inicio, 0.39));
+  min-height: 20px;
+  content: '';
+}
+
+.home > * {
+  flex: none;
+  width: 100%;
+}
+
+.home > .artifacts {
+  width: auto;
+}
+
+@media (max-height: 640px) {
+  .home > .artifacts { display: none; }
+}
+
+/* Ventana bajísima: ahí sí hace falta poder bajar. */
+@media (max-height: 420px) {
+  .home { height: auto; min-height: 100%; overflow: visible; }
 }
 
 .greeting {
@@ -555,7 +585,7 @@ svg .fill {
 }
 
 .artifacts {
-  margin: 59px 8px 0;
+  margin: clamp(24px, 7vh, 59px) 8px 0;
 }
 
 .artifact-row {
@@ -7170,7 +7200,7 @@ body.temporal #app {
 }
 
 body.temporal .home {
-  padding-top: calc((100vh - var(--titlebar)) * 0.327);
+  --alto-inicio: 0.327;
 }
 
 body.temporal .home > .greeting:not(.incognito-heading),

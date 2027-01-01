@@ -3,6 +3,8 @@
 // cuenta de Anthropic y solo se crea allá.
 const { app, dialog } = require('electron');
 const fs = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { armarPagina } = require('./artefactos');
 const datos = require('./datos');
@@ -13,6 +15,20 @@ const escapar = (texto) => String(texto ?? '').replace(/[&<>"']/g, (c) => `&#${c
 function ver() {
   const perfil = datos.verPerfil();
   return { ...perfil, artefactos: perfil.artefactos.filter((id) => datos.artefactos.has(id)) };
+}
+
+// El nombre de la cuenta de Claude, que Claude Code ya guarda en esta computadora. Se copia una sola
+// vez y solo donde no hay nada: lo que la persona escriba o borre después, queda.
+function copiarDeCuenta() {
+  const perfil = datos.verPerfil();
+  if (perfil.deCuenta) return;
+  let cuenta;
+  try { cuenta = JSON.parse(readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')).oauthAccount; } catch { return; }
+  const [nombre, apodo] = [cuenta?.fullName, cuenta?.displayName].map((valor) => (typeof valor === 'string' ? valor.trim() : ''));
+  if (!nombre && !apodo) return;
+  const ajustes = datos.verAjustes();
+  datos.cambiarAjustes({ ...(!ajustes.nombrePerfil && { nombrePerfil: nombre || apodo }), ...(!ajustes.apodo && { apodo: apodo || nombre }) });
+  datos.guardarPerfil({ deCuenta: true });
 }
 
 async function elegirFoto(win) {
@@ -62,4 +78,4 @@ async function exportar(win) {
   return destino;
 }
 
-module.exports = { ver, elegirFoto, exportar, guardar: (cambios) => datos.guardarPerfil({ ...cambios, foto: cambios?.foto === null ? null : undefined }), pagina };
+module.exports = { copiarDeCuenta, ver, elegirFoto, exportar, guardar: (cambios) => datos.guardarPerfil({ ...cambios, foto: cambios?.foto === null ? null : undefined }), pagina };

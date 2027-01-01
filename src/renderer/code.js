@@ -14,7 +14,7 @@ import { tarjetaPr } from './pr.js';
 import { carpetaEn, conexionDe, conexiones, dialogoConexion, dialogoConexiones, elegirCarpetaRemota, esRemota, rutaDe, verCarpeta } from './maquinas.js';
 import { openRemote } from './remote.js';
 import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, reiniciarTerminal } from './terminal.js';
-import { attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
+import { alSalir, attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
 import { agrupar, carpetaDe, claveCarpeta, CUMPLE, estadoDe, filtrar, hayFiltro, VACIO } from './filtro-sesiones.js';
@@ -286,7 +286,21 @@ function renderViva(viva) {
 function nearBottom() {
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
 }
-const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+const toBottom = () => { if (enCode()) scroller.scrollTop = scroller.scrollHeight; };
+
+// El chat y Code se desplazan en el mismo lugar: cada sesión recuerda por dónde iba.
+const lugares = new Map(); // id de la sesión → altura, o null si estaba al final
+let aLaVistaId = null; // la que se está viendo ahora
+function guardarLugar() {
+  if (aLaVistaId) lugares.set(aLaVistaId, nearBottom() ? null : scroller.scrollTop);
+  aLaVistaId = null;
+}
+function volverAlLugar(id) {
+  aLaVistaId = id;
+  const lugar = lugares.get(id) ?? null;
+  if (lugar === null) toBottom(); else scroller.scrollTop = lugar;
+}
+alSalir(guardarLugar);
 
 function textoPlano(sesion) {
   return sesion.mensajes
@@ -518,9 +532,9 @@ function aLaVista(mensaje, entero = false) {
 }
 
 let mensajesNuevos = alSumarse(2);
-function renderMensajes() {
+function renderMensajes({ seguir = true } = {}) {
   if (!actual) return;
-  const cerca = nearBottom();
+  const cerca = seguir && nearBottom();
   const otra = vistaPintada !== `${actualId} ${vista()}`;
   // Al cambiar de sesión o de vista, los pasos vuelven a como van.
   if (otra) { pasosAbiertos.clear(); mensajesNuevos = alSumarse(2); }
@@ -563,6 +577,8 @@ function renderMensajes() {
 
 function showSesion(sesion, { scroll = false } = {}) {
   const sesionPrevia = actualId;
+  const entra = enCode() && aLaVistaId !== sesion.id;
+  if (entra) guardarLugar();
   actual = sesion;
   actualId = sesion.id;
   document.body.dataset.sesion = sesion.id;
@@ -570,14 +586,16 @@ function showSesion(sesion, { scroll = false } = {}) {
   if (box.parentElement !== dockEl) dockEl.append(box);
   homeEl.hidden = true;
   scrollEl.hidden = false;
-  renderMensajes();
+  renderMensajes({ seguir: !entra });
   updateComposer();
   renderSesiones();
+  if (entra) volverAlLugar(sesion.id);
   if (scroll && (sesionPrevia !== sesion.id || data.ajustes.bajarAlEnviar !== false)) requestAnimationFrame(toBottom);
   if (panelAbierto && (sesionPrevia !== sesion.id || !panelTipo)) dibujarPanel();
 }
 
 function showHome() {
+  guardarLugar();
   actual = null;
   actualId = null;
   delete document.body.dataset.sesion;
@@ -1636,7 +1654,11 @@ onRoute(() => {
     }
     const id = pendingOpen ?? actualId;
     pendingOpen = null;
-    if (id && (data.codigo?.sesiones ?? []).some((sesion) => sesion.id === id)) abrirSesion(id);
+    if (id && (data.codigo?.sesiones ?? []).some((sesion) => sesion.id === id)) {
+      // Ya está dibujada: aparece en su lugar, sin esperar a que se vuelva a leer.
+      if (id === actualId) queueMicrotask(() => { if (enCode() && id === actualId) volverAlLugar(id); });
+      abrirSesion(id);
+    }
     else showHome();
     updateComposer();
   } else {

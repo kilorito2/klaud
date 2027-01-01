@@ -55,7 +55,14 @@ export const onRoute = (listener) => routeListeners.push(listener);
 export const route = () => history[position];
 export const canGo = (step) => history[position + step] !== undefined;
 
+// Antes de cambiar de pantalla, mientras todavía se ve la anterior.
+const alSalirDe = [];
+export const alSalir = (listener) => alSalirDe.push(listener);
+let vista = HOME;
+
 const notify = () => {
+  for (const listener of alSalirDe) listener(vista);
+  vista = route();
   for (const listener of routeListeners) listener(route());
 };
 

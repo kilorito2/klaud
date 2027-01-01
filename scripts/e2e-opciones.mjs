@@ -27,6 +27,7 @@ carpeta('home', '.claude', 'output-styles');
 writeFileSync(join(home, '.claude', 'output-styles', 'Pirata.md'), '---\nname: Pirata\n---\nHablá como pirata.\n');
 writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', propio: { conservar: true } }));
 carpeta('datos-app', 'datos');
+writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { fullName: 'Otro Nombre', displayName: 'Anita' } }));
 writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api', nombrePerfil: 'Ana' }));
 writeFileSync(join(dataDir, 'datos', 'codigo.json'), JSON.stringify({ preferencias: { modelo: '', esfuerzo: '', permisos: 'auto' }, carpetas: [espacio] }));
 const servidor = carpeta('servidor'); // «la otra máquina» de las sesiones por SSH
@@ -281,6 +282,8 @@ try {
     await page.see('Receta de pan');
     await until('resultado de la búsqueda', async () => (await page.text()).includes('leva una hora'));
     assert.ok(pedidosApi.at(-1).tools.some(({ name }) => name === 'buscar_chats'));
+    // El apodo salió de la cuenta al abrir; el nombre ya estaba puesto y no se pisó.
+    assert.deepEqual([(await todo()).ajustes.apodo, (await todo()).ajustes.nombrePerfil], ['Anita', 'Ana']);
     await ajustar({ buscarChats: false, apodo: 'Capitana', trabajo: 'Diseño' });
     await mandar('Hola de nuevo');
     await until('pedido sin búsqueda', async () => pedidosApi.some((p) => p.stream && JSON.stringify(p.messages).includes('Hola de nuevo')));
@@ -348,6 +351,8 @@ try {
     await page.click('#btn-profile');
     await page.clickTexto('.menu-perfil button', 'Crear perfil de Claude');
     await page.see('Artefactos para mostrar');
+    // Lo que falta sale de la cuenta de Claude; lo que ya estaba escrito no se toca.
+    assert.deepEqual(await page.eval(`['nombre', 'usuario'].map((n) => document.querySelector('.perfil-form [name="' + n + '"]').value)`), ['Ana', 'ana']);
     await page.fill('.perfil-form [name="nombre"]', 'Ana López');
     await page.fill('.perfil-form [name="usuario"]', 'ana.lopez');
     await page.fill('.perfil-form [name="presentacion"]', 'Diseño <b>pan</b>');

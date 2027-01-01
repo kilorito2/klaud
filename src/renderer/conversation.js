@@ -7,7 +7,7 @@ import { bienvenidaDuet, INTERNOS } from './duet.js';
 import { chatMenu, menuCompartir } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
-import { attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
+import { alSalir, attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 import { entrar } from './movimiento.js';
 import { pintarVelocidad, velocimetro } from './velocimetro.js';
@@ -236,7 +236,12 @@ function resend(index) {
 /* ---------- Pantalla ---------- */
 
 const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
-const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+const aLaVista = () => route().mode === 'chat' && route().view === 'chat' && route().id === chat?.id;
+const toBottom = () => { if (aLaVista()) scroller.scrollTop = scroller.scrollHeight; };
+
+// Code se desplaza en el mismo lugar: al volver, el chat sigue por donde iba.
+const lugares = new Map(); // id del chat → altura, o null si estaba al final
+alSalir(({ mode, view, id }) => { if (mode === 'chat' && view === 'chat') lugares.set(id, nearBottom() ? null : scroller.scrollTop); });
 
 const pastilla = velocimetro();
 $('#opt-tools').after(pastilla);
@@ -292,6 +297,13 @@ function show(next) {
   toBottom();
 }
 
+// La pantalla recién cambia cuando se enteran todos.
+const mostrarEnSuLugar = (next) => queueMicrotask(() => {
+  show(next);
+  const lugar = lugares.get(next.id) ?? null;
+  if (lugar !== null && aLaVista()) scroller.scrollTop = lugar;
+});
+
 window.addEventListener('chat-sent', ({ detail }) => {
   const lugar = chat?.id === detail.id && data.ajustes.bajarAlEnviar === false ? scroller.scrollTop : null;
   show(detail);
@@ -300,10 +312,10 @@ window.addEventListener('chat-sent', ({ detail }) => {
 
 onRoute(async ({ mode, view, id }) => {
   if (mode !== 'chat' || view !== 'chat') return renderTitle();
-  if (chat?.id === id) return show(chat);
+  if (chat?.id === id) return mostrarEnSuLugar(chat);
   const opened = await attempt('chat:abrir', id);
   if (route().id !== id) return;
-  if (opened) show(opened);
+  if (opened) mostrarEnSuLugar(opened);
   else navigate('home');
 });
 
