@@ -479,8 +479,9 @@ svg .fill {
   width: 34px;
   height: 34px;
   margin-right: 4px;
+  fill: var(--marca);
   stroke: var(--marca);
-  stroke-width: 2.6;
+  stroke-width: 1.2;
   vertical-align: -5px;
 }
 

@@ -44,7 +44,7 @@ export async function fijarIdioma(id, { marcaPropia = false } = {}) {
   document.documentElement.lang = id;
   if (marcaPropia) {
     document.documentElement.dataset.marca = 'propia';
-    for (const trazo of document.querySelectorAll('#i-logo path, svg.logo path, .quick-logo path')) trazo.setAttribute('d', LOGO);
+    for (const trazo of document.querySelectorAll('#i-logo path')) trazo.setAttribute('d', LOGO);
   }
   if (id === 'es' && !marcaPropia) return;
   const diccionario = id === 'en' ? (await import('./idiomas/en.json', { with: { type: 'json' } })).default : {};

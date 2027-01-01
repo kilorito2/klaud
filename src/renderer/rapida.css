@@ -61,9 +61,9 @@ body {
 .quick-logo {
   width: 16px;
   height: 16px;
-  fill: none;
+  fill: var(--marca);
   stroke: var(--marca);
-  stroke-width: 2.6;
+  stroke-width: 1.2;
 }
 
 .quick-head kbd {
