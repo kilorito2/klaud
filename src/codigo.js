@@ -217,10 +217,26 @@ function verFicha(sesion) {
   return { ...ficha, limite: Number.isFinite(limite) ? limite : null, estimado: false };
 }
 
+// Mensajes que Claude todavía no leyó porque está trabajando. De los escritos en la terminal, Claude Code
+// anota que están pero no siempre qué dicen; de los mandados desde Rusty el texto ya se sabe.
+const porLeer = new Map(); // id → [{ texto, adjuntos, hora }]
+const anotarEspera = (id, mensaje) => porLeer.set(id, [...(porLeer.get(id) ?? []), { ...mensaje, hora: Date.now() }]);
+function verEspera(sesion) {
+  if (vivas.get(sesion.id)?.estado !== 'busy') { porLeer.delete(sesion.id); return []; }
+  const cola = sesion.cola ?? [];
+  const enviados = porLeer.get(sesion.id) ?? [];
+  const leidos = enviados.length ? sesion.mensajes.filter(({ rol, hora }) => rol === 'user' && hora >= enviados[0].hora - 1000).length : 0;
+  const conocidos = cola.filter(({ texto }) => texto).map(({ texto }) => ({ texto }));
+  const propios = enviados.slice(leidos).filter(({ texto }) => !conocidos.some((uno) => uno.texto === texto)).map(({ texto, adjuntos }) => ({ texto, adjuntos }));
+  const sinTexto = cola.length - conocidos.length - propios.length;
+  return [...conocidos, ...propios, ...(sinTexto > 0 ? [{ cuantos: sinTexto }] : [])];
+}
+
 function verSesion(sesion) {
   return {
     ...resumen(sesion),
     viva: verViva(sesion),
+    enEspera: verEspera(sesion),
     permiso: verPermiso(sesion.id),
     pr: sesion.pr ?? null,
     creado: sesion.creado,
@@ -677,13 +693,8 @@ function procesarEvento(sesion, turno, evento, estado) {
       if (bloque.type !== 'tool_result') continue;
       const destino = [...turno.bloques, ...(turno._parcial ?? [])].find((b) => b?.t === 'herramienta' && b.id === bloque.tool_use_id);
       if (!destino) continue;
-      const texto = typeof bloque.content === 'string'
-        ? bloque.content
-        : Array.isArray(bloque.content)
-          ? bloque.content.map((parte) => parte?.type === 'text' ? parte.text : `[${parte?.type ?? 'contenido'}]`).join('\n')
-          : '';
       destino.resultado = {
-        salida: texto.slice(0, 20_000),
+        ...adjuntosCode.deResultado(bloque.content, `${evento.session_id}:${bloque.tool_use_id}`),
         ...(bloque.is_error && { error: 'La herramienta falló' }),
       };
       if (bloque === primero) destino.hecho = cambiosTurno.deUnPaso(evento.tool_use_result);
@@ -990,7 +1001,7 @@ async function eliminar(id) {
   computadora.olvidar(id);
   await consola.cerrar(id); // Con la carpeta en uso, Windows no deja borrar el worktree.
   fs.rmSync(ruta('codigo', `${id}.json`), { force: true });
-  for (const mensaje of sesion?.mensajes ?? []) (mensaje.adjuntos ?? []).forEach(datosRusty.eliminarAdjunto);
+  for (const mensaje of sesion?.mensajes ?? []) adjuntosCode.archivosDe(mensaje).forEach(datosRusty.eliminarAdjunto);
   if (!sesion?.arbol) return { aviso: null };
   await curso?.fin; // Windows no deja borrar una carpeta en uso.
   return { aviso: await quitarArbol(sesion).catch((error) => error.message) };
@@ -1042,7 +1053,7 @@ async function bifurcar(id) {
   });
   const ahora = Date.now();
   const plana = JSON.parse(JSON.stringify(sesionPlana(sesion)));
-  for (const mensaje of plana.mensajes) if (mensaje.adjuntos) mensaje.adjuntos = mensaje.adjuntos.map(datosRusty.copiarAdjunto);
+  plana.mensajes.forEach(adjuntosCode.copiarArchivos);
   for (const clave of ['pr', 'sugerencia', 'archivoCli', 'cliNuevo']) delete plana[clave];
   const copia = { ...plana, id: randomUUID(), titulo, cliId: sessionId, ...(remota && { porBifurcar: true }), importada: false, fijado: false, archivada: false, noLeido: false, creado: ahora, modificado: ahora };
   sesiones.set(copia.id, copia);
@@ -1193,6 +1204,8 @@ function textoDeContenido(contenido) {
 
 const MAX_TRANSCRIPCION = 16 * 1024 * 1024;
 const MAX_MENSAJES_IMPORTADOS = 160;
+// Sube cuando se lee algo nuevo de las transcripciones: las ya importadas se vuelven a leer.
+const LECTURA = 2;
 
 // Los historiales de Claude Code pueden pesar cientos de MB: se lee el archivo completo
 // hasta 16 MB y, si es más grande, solo su cola (descartando la primera línea partida).
@@ -1268,8 +1281,24 @@ function anotarComando(ficha, comando, salida) {
   if (/^Ultracode (on|off)/.test(salida)) ficha.ultracode = /^Ultracode on/.test(salida);
 }
 
+// La fila de mensajes por leer. Los avisos internos (tareas que terminan) no son mensajes de la persona.
+function anotarCola(ficha, { operation, content }) {
+  ficha.cola ??= [];
+  const texto = typeof content === 'string' ? content.trim() : '';
+  if (operation === 'enqueue') ficha.cola.push({ texto: texto.slice(0, 20_000), interno: /^<[a-z-]+>/.test(texto) });
+  else if (operation === 'dequeue') ficha.cola.shift();
+  else if (operation === 'popAll') ficha.cola = [];
+  else if (operation === 'remove') {
+    const cual = ficha.cola.findIndex((uno) => uno.texto === texto);
+    const sinTexto = ficha.cola.findIndex((uno) => !uno.texto);
+    if (cual >= 0 || sinTexto >= 0) ficha.cola.splice(cual >= 0 ? cual : sinTexto, 1);
+  }
+}
+
 // Convierte el JSONL de una sesión de Claude Code en los mismos mensajes/bloques que usa
 // Rusty: texto, razonamiento, herramientas con su entrada y el resultado de cada una.
+const origenDe = ({ sessionId, uuid, timestamp }) => `${sessionId}:${uuid ?? timestamp}`;
+
 function leerTranscripcion(rutaArchivo, ficha = {}) {
   let texto;
   try {
@@ -1311,6 +1340,14 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
       if (postTokens > 0) Object.assign(ficha, { contexto: postTokens, aprox: true });
       cerrar();
       mensajes.push({ rol: 'nota', clase: 'compactado' });
+      continue;
+    }
+    if (objeto?.type === 'queue-operation') { anotarCola(ficha, objeto); continue; }
+    // Lo que la persona manda mientras Claude trabaja no queda como un mensaje común: va en este aviso.
+    const enMedio = objeto?.type === 'attachment' && !objeto.isSidechain && objeto.attachment?.type === 'queued_command' ? objeto.attachment : null;
+    if (enMedio && enMedio.commandMode === 'prompt' && !enMedio.isMeta && (enMedio.origin?.kind ?? 'human') === 'human') {
+      const mensaje = adjuntosCode.mensajeDe(enMedio.prompt, origenDe(objeto));
+      if (mensaje) { cerrar(); mensajes.push({ rol: 'user', hora: Date.parse(enMedio.timestamp ?? objeto.timestamp) || undefined, enMedio: true, ...mensaje }); }
       continue;
     }
     if (!objeto || (objeto.type !== 'user' && objeto.type !== 'assistant')) continue;
@@ -1363,25 +1400,19 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
     for (const resultado of resultados) {
       const destino = buscarHerramienta(resultado.tool_use_id);
       if (!destino) continue;
-      const salida = typeof resultado.content === 'string'
-        ? resultado.content
-        : Array.isArray(resultado.content)
-          ? resultado.content.map((parte) => parte?.type === 'text' ? parte.text : `[${parte?.type ?? 'contenido'}]`).join('\n')
-          : '';
       destino.resultado = {
-        salida: salida.slice(0, 20_000),
+        ...adjuntosCode.deResultado(resultado.content, `${objeto.sessionId}:${resultado.tool_use_id}`),
         ...(resultado.is_error && { error: 'La herramienta falló' }),
       };
     }
     if (resultados.length > 0) continue; // El resultado ya quedó pegado a su herramienta.
-    const partesTexto = contenido.filter((bloque) => bloque?.type === 'text' && typeof bloque.text === 'string' && bloque.text.trim());
-    if (partesTexto.length === 0) continue;
-    const limpio = partesTexto.map((bloque) => bloque.text).join('\n').trim();
-    if (!limpio) continue;
+    const mensaje = adjuntosCode.mensajeDe(contenido, origenDe(objeto));
+    if (!mensaje) continue;
     cerrar();
-    mensajes.push({ rol: 'user', hora: Date.parse(objeto.timestamp) || undefined, ...adjuntosCode.deTerminal(limpio) });
+    mensajes.push({ rol: 'user', hora: Date.parse(objeto.timestamp) || undefined, ...mensaje });
   }
   cerrar();
+  if (ficha.cola) ficha.cola = ficha.cola.filter(({ interno }) => !interno);
   return mensajes.slice(-MAX_MENSAJES_IMPORTADOS);
 }
 
@@ -1430,7 +1461,7 @@ function crearSesionImportada(datos, rutaArchivo, mtime, mensajes = null) {
     importada: true,
     archivoCli: rutaArchivo ?? null,
     cliMtime: rutaArchivo ? Math.round(mtime) : 0,
-    conCambios: true,
+    lectura: LECTURA,
     mensajes: mensajes ?? (rutaArchivo ? cambiosTurno.anotar(leerTranscripcion(rutaArchivo), rutaArchivo) : []),
   };
   sesiones.set(sesion.id, sesion);
@@ -1445,12 +1476,14 @@ function sincronizarTranscripcion(sesion, { forzar = false } = {}) {
   try {
     const stat = fs.statSync(sesion.archivoCli);
     const mtime = Math.round(stat.mtimeMs);
-    if (!forzar && mtime === sesion.cliMtime && sesion.conCambios) return false;
+    if (!forzar && mtime === sesion.cliMtime && sesion.lectura === LECTURA) return false;
     const ficha = {};
     const mensajes = leerTranscripcion(sesion.archivoCli, ficha);
     if (mensajes.length === 0 && sesion.mensajes.length > 0) return false;
     sesion.mensajes = cambiosTurno.anotar(mensajes, sesion.archivoCli);
-    sesion.conCambios = true;
+    sesion.lectura = LECTURA;
+    sesion.cola = ficha.cola ?? [];
+    delete ficha.cola;
     if (ficha.modelo) sesion.ficha = ficha;
     sesion.cliMtime = mtime;
     sesion.modificado = Math.max(sesion.modificado ?? 0, mtime);
@@ -1698,7 +1731,7 @@ module.exports = {
   terminal, conexiones,
   responder, lateral, pr, infoGit, estadoSandbox,
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, sinNube, soltarViva,
-  iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
+  anotarEspera, iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, diffArchivo, cambiosGit,
   importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
   aplicarTitulosOficiales,

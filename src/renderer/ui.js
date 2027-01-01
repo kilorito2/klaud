@@ -59,7 +59,8 @@ menu.addEventListener('toggle', (event) => {
 // { heading }, { header } (texto no clicable) o 'hr'. `submenu` es otra lista; `back`
 // vuelve a la lista principal. El submenú se abre dentro del mismo menú.
 // `at` es el botón que lo abre o un punto { x, y }.
-export function openMenu(at, items, { className = '' } = {}) {
+// `derecha`: se alinea con el borde derecho del botón. `ancho`: ancho mínimo.
+export function openMenu(at, items, { className = '', derecha = false, ancho = 0 } = {}) {
   const isButton = at instanceof Element;
   // El clic en su propio botón ya lo cerró: que no lo reabra.
   if (isButton && at === menuAnchor && !menuCerradoPorItem && performance.now() - menuClosedAt < 150) return;
@@ -67,14 +68,19 @@ export function openMenu(at, items, { className = '' } = {}) {
   menuAnchor = isButton ? at : null;
   if (isButton) at.setAttribute('aria-expanded', 'true');
   menu.className = `flyout menu${className ? ` ${className}` : ''}`;
+  menu.style.minWidth = ancho ? `${Math.max(ancho, 130)}px` : '';
+  // Con un diálogo abierto, lo que queda afuera no responde: el menú va adentro. Y dentro de una
+  // ventanita flotante, para no cerrarla al abrirse.
+  const lugar = (isButton && at.closest('.flotante:popover-open, dialog[open]')) || document.body;
+  if (menu.parentNode !== lugar && !menu.matches(':popover-open')) lugar.append(menu);
 
   const box = isButton ? at.getBoundingClientRect() : { left: at.x, top: at.y, bottom: at.y };
   const colocar = () => {
     const { offsetWidth: width, offsetHeight: height } = menu;
     const below = box.bottom + 4 + height <= innerHeight - 8;
-    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
+    menu.style.left = `${Math.max(8, Math.min(derecha ? box.right - width : box.left, innerWidth - width - 8))}px`;
     menu.style.top = `${Math.max(8, below ? box.bottom + 4 : box.top - 4 - height)}px`;
-    menu.style.transformOrigin = below ? 'top left' : 'bottom left'; // Sale de donde se tocó.
+    menu.style.transformOrigin = `${below ? 'top' : 'bottom'} ${derecha ? 'right' : 'left'}`; // Sale de donde se tocó.
   };
 
   // Un submenú puede ser una función: se vuelve a llamar cada vez que cambia algo.
@@ -126,7 +132,7 @@ export function openMenu(at, items, { className = '' } = {}) {
             },
           },
           item.icon && icon(item.icon),
-          h('span', { class: 'menu-label', 'data-propio': item.propio ? '' : null }, item.label, item.detail && h('small', { 'data-propio': item.detallePropio ? '' : null }, item.detail)),
+          h('span', { class: 'menu-label', 'data-propio': item.propio ? '' : null, ...(item.fuente && { data: { fuente: item.fuente } }) }, item.label, item.detail && h('small', { 'data-propio': item.detallePropio ? '' : null }, item.detail)),
           (item.shortcut || item.tecla) && h('span', { class: 'menu-shortcut' }, item.shortcut ?? NOMBRE_TECLA[item.tecla] ?? item.tecla),
           item.submenu && h('span', { class: 'menu-chevron' }, icon('abajo')),
           checkable && (item.checked ? icon('listo', 'menu-check') : h('span', { class: 'menu-check' })),
@@ -139,9 +145,12 @@ export function openMenu(at, items, { className = '' } = {}) {
     const palabras = (menu.querySelector('.menu-buscar')?.value ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     for (const fila of menu.querySelectorAll('[role=menuitemcheckbox], [data-filtra]')) fila.hidden = !palabras.every((p) => fila.textContent.toLowerCase().includes(p));
   }
+  // Cada fuente se muestra con su propia letra.
+  const ponerFuentes = () => { for (const nombre of menu.querySelectorAll('[data-fuente]')) nombre.style.fontFamily = `"${nombre.dataset.fuente.replace(/["\\]/g, '')}", var(--fuente-interfaz)`; };
   const repintar = () => {
     const [arriba, busqueda, enfocado] = [menu.scrollTop, menu.querySelector('.menu-buscar')?.value ?? '', [...menu.children].indexOf(document.activeElement)];
     pintar(abierto);
+    ponerFuentes();
     const campo = menu.querySelector('.menu-buscar');
     if (campo && busqueda) { campo.value = busqueda; filtrar(); }
     colocar();
@@ -150,9 +159,12 @@ export function openMenu(at, items, { className = '' } = {}) {
   };
 
   pintar(items);
+  ponerFuentes();
   menu.showPopover();
   colocar();
-  (menu.querySelector('.menu-buscar') ?? menu.querySelector('button'))?.focus({ focusVisible: false });
+  const elegida = className.includes('menu-lista') && menu.querySelector('[aria-checked=true]');
+  (menu.querySelector('.menu-buscar') ?? (elegida || menu.querySelector('button')))?.focus({ focusVisible: false });
+  if (elegida) menu.scrollTop = elegida.offsetTop - menu.clientHeight / 2;
 }
 
 const NOMBRE_TECLA = { Backspace: 'Retroceso' };

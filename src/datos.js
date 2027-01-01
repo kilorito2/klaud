@@ -225,8 +225,10 @@ function limpiarAdjuntos() {
     const sesiones = fs.existsSync(ruta('codigo')) ? fs.readdirSync(ruta('codigo')) : [];
     for (const nombre of sesiones) {
       const texto = fs.readFileSync(ruta('codigo', nombre), 'utf8');
-      if (!texto.includes('"adjuntos"')) continue;
-      for (const { adjuntos = [] } of JSON.parse(texto).mensajes ?? []) for (const { id } of adjuntos) enUso.add(id);
+      if (!/"(?:adjuntos|imagenes)"/.test(texto)) continue;
+      for (const { adjuntos = [], bloques = [] } of JSON.parse(texto).mensajes ?? []) {
+        for (const { id } of [...adjuntos, ...bloques.flatMap((bloque) => bloque.resultado?.imagenes ?? [])]) enUso.add(id);
+      }
     }
   } catch { return; }
   for (const nombre of guardados) {

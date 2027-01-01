@@ -100,7 +100,9 @@ function enviar({ id, texto, adjuntos }) {
     // Con un permiso o un menú abierto, el texto elegiría una opción en vez de ser un mensaje.
     if (pregunta(actual)) throw new Error('Esa terminal espera una respuesta (un permiso, una pregunta o un menú). Respondela primero.');
     await escribirEnConsola(actual.pid, { texto: adjuntosCode.paraTerminal(limpio, adjuntos), tecla: 'enter', apartar: true });
-    return { sesion: codigo.abrir(id), enCola: actual.estado === 'busy' };
+    const enCola = actual.estado === 'busy';
+    if (enCola) codigo.anotarEspera(id, { texto: limpio, adjuntos });
+    return { sesion: codigo.abrir(id), enCola };
   });
 }
 

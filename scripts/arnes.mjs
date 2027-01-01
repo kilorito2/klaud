@@ -92,6 +92,12 @@ export class Remote {
     const hecho = await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
     if (!hecho) throw new Error(`No existe el selector: ${selector}`);
   }
+  // Con el mouse de verdad: para lo que depende de apretar y soltar, no solo del clic.
+  async apretar(selector) {
+    const punto = await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!punto) throw new Error(`No existe el selector: ${selector}`);
+    for (const type of ['mousePressed', 'mouseReleased']) await this.enviar('Input.dispatchMouseEvent', { type, ...punto, button: 'left', clickCount: 1 });
+  }
   async clickTexto(selector, texto) {
     const hecho = await this.eval(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) => n.textContent.includes(${JSON.stringify(texto)})); if (!el) return false; el.click(); return true; })()`);
     if (!hecho) throw new Error(`No existe ${selector} con texto «${texto}»`);

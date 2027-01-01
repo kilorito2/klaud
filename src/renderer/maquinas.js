@@ -1,6 +1,7 @@
 // Máquinas a las que se entra por SSH para trabajar en Code: agregarlas, editarlas y elegir una carpeta.
 import { t } from './idioma.js';
 import { attempt, data, refresh, request } from './store.js';
+import { conSugerencias } from './controles.js';
 import { cerrarTerminal, mostrarTerminal } from './terminal.js';
 import { confirmDialog, createDialog, h, icon, showDialog, toast } from './ui.js';
 
@@ -28,9 +29,9 @@ export function dialogoConexion(previa = null) {
     const puerto = campo('puerto', 'Puerto', { placeholder: '22', inputMode: 'numeric', maxLength: 5 });
     const clave = campo('clave', 'Archivo de clave', { placeholder: 'Opcional: usa las de tu carpeta .ssh', maxLength: 500 });
     const carpeta = campo('carpeta', 'Carpeta en esa máquina', { placeholder: '~/proyecto', maxLength: 500 });
-    const lista = h('datalist', { id: 'ssh-conocidas' });
-    destino.entrada.setAttribute('list', 'ssh-conocidas');
-    request('codigo:conexiones').then(({ conocidas }) => lista.replaceChildren(...conocidas.map((una) => h('option', { value: una })))).catch(() => {});
+    const lugarDestino = h('span');
+    destino.entrada.replaceWith(lugarDestino);
+    lugarDestino.replaceWith(conSugerencias(destino.entrada, 'Ver los servidores de tu configuración de SSH', async () => (await request('codigo:conexiones')).conocidas));
     const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
     const consola = h('div', { class: 'ssh-terminal', hidden: true });
     const confirmar = h('button', { class: 'btn-quiet', type: 'button', hidden: true }, 'Abrir una terminal para confirmarla');
@@ -55,7 +56,7 @@ export function dialogoConexion(previa = null) {
       guardar.textContent = t('Probar y guardar');
     } },
     h('p', { class: 'dialog-text' }, 'Claude trabaja dentro de esa máquina, con Linux o macOS. Ahí tiene que estar Claude Code con su propia sesión iniciada. Rusty entra con tus claves SSH y no guarda contraseñas.'),
-    destino.fila, h('div', { class: 'ssh-fila' }, nombre.fila, puerto.fila), carpeta.fila, clave.fila, lista, error, confirmar, consola,
+    destino.fila, h('div', { class: 'ssh-fila' }, nombre.fila, puerto.fila), carpeta.fila, clave.fila, error, confirmar, consola,
     h('footer', { class: 'dialog-foot' }, h('button', { class: 'btn-quiet', onclick: () => dialogo.close() }, 'Cancelar'), guardar));
     confirmar.addEventListener('click', async () => {
       confirmar.hidden = true;

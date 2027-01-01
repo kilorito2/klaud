@@ -392,6 +392,34 @@ try {
     await until('fondo quitado', async () => (await todo()).ajustes.fondo === 'ninguno' && !(await fondoPuesto()));
     assert.equal(await page.eval(`document.querySelectorAll('.fondo-propio').length`), 0);
     assert.ok(existsSync(archivo('Mi Vídeo.webm')), 'El original no se toca');
+    // Listas y selector de color propios: la ventanita del navegador no se abre más.
+    await page.apretar('.cfg-pane select[aria-label="Ancho de la conversación"]');
+    await until('lista propia abierta', () => page.eval(`document.querySelector('#menu').matches(':popover-open')`));
+    assert.deepEqual(await page.eval(`[...document.querySelectorAll('#menu button')].map((b) => b.innerText.trim() + (b.getAttribute('aria-checked') === 'true' ? '*' : ''))`), ['Estrecho*', 'Mediano', 'Ancho']);
+    await foto('lista-propia');
+    await page.clickTexto('#menu button', 'Mediano');
+    await until('ancho elegido en la lista', async () => (await todo()).ajustes.anchoConversacion === 'estandar');
+    await ajustar({ anchoConversacion: 'estrecho' });
+    await page.eval(`document.querySelector('.color-boton').scrollIntoView({ block: 'center' })`);
+    await page.click('.color-boton');
+    await until('selector de color', () => page.eval(`document.querySelector('.color-caja')?.matches(':popover-open')`));
+    await foto('color-propio');
+    await page.click('.color-ficha[title="#8ec5ff"]');
+    await until('color guardado', async () => (await todo()).ajustes.colorLetra === '#8ec5ff');
+    assert.equal(await estilo('body', 'color'), 'rgb(142, 197, 255)');
+    await page.eval(`(() => { const c = document.querySelector('.color-codigo'); c.value = 'FF8800'; for (const t of ['input', 'change']) c.dispatchEvent(new Event(t, { bubbles: true })); })()`);
+    await until('color escrito', async () => (await todo()).ajustes.colorLetra === '#ff8800');
+    const colores = ['#000000', '#ffffff', '#ff8800', '#1f7a6b', '#ededed', '#0000ff', '#8ec5ff'];
+    assert.deepEqual(await page.eval(`import('./controles.js').then(({ aHex, aHsv }) => ${JSON.stringify(colores)}.map((c) => aHex(aHsv(c))))`), colores);
+    await page.apretar('.color-campo');
+    await until('color del cuadro', async () => /^#[0-9a-f]{6}$/.test((await todo()).ajustes.colorLetra) && (await todo()).ajustes.colorLetra !== '#ff8800');
+    await page.eval(`document.querySelector('.color-caja').hidePopover()`);
+    await page.eval(`document.querySelector('.cfg-pane .sugerir').scrollIntoView({ block: 'center' })`);
+    await page.click('.cfg-pane .sugerir');
+    await until('fuentes instaladas', () => page.eval(`document.querySelectorAll('#menu [data-fuente]').length > 20`));
+    await foto('fuentes-propias');
+    await page.eval(`document.querySelector('#menu').hidePopover()`);
+    await ajustar({ colorLetra: '' });
     // Estilos de letra.
     await page.click('.letra-bloques');
     await until('letra de bloques', async () => (await estilo('body', 'fontFamily')).startsWith('"Rusty Bloques"'));

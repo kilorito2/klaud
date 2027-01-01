@@ -2,6 +2,7 @@ import './conversation.js';
 import './pages.js';
 import './chat-list.js';
 import './code.js';
+import './controles.js';
 import { cerrarDividida, ordenDividida } from './dividida.js';
 import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts.js';
 import { verArtefactos } from './library.js';

@@ -118,7 +118,8 @@ function clasificar(objeto, { empieza, resultado }) {
   if (id) { resultado(id, objeto.toolUseResult); return; }
   if (objeto.isSidechain) return;
   const texto = (typeof contenido === 'string' ? contenido : (contenido ?? []).map((bloque) => bloque?.text ?? '').join('')).trim();
-  if (texto && !/^<local-command-std(?:out|err)>/.test(texto)) empieza();
+  const archivos = Array.isArray(contenido) && contenido.some((bloque) => ['image', 'document'].includes(bloque?.type));
+  if ((texto || archivos) && !/^<local-command-std(?:out|err)>/.test(texto)) empieza();
 }
 
 const lectores = new Map(); // archivo → { pos, actual, porHerramienta }
@@ -148,7 +149,7 @@ function anotar(mensajes, archivo) {
   let ultimo = null;
   const cerrar = () => { if (ultimo && respuesta?.cambios) ultimo.cambios = structuredClone(respuesta.cambios); respuesta = null; ultimo = null; };
   for (const mensaje of mensajes) {
-    if (mensaje.rol === 'user') cerrar();
+    if (mensaje.rol === 'user' && !mensaje.enMedio) cerrar(); // lo que se manda a mitad del trabajo no corta la respuesta
     if (mensaje.rol !== 'assistant') continue;
     ultimo = mensaje;
     for (const bloque of mensaje.bloques) {

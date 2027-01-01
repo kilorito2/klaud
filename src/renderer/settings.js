@@ -11,6 +11,7 @@ import { paneAtajos } from './atajos.js';
 import { colorear, TEMAS_CODIGO } from './colores.js';
 import { abrirCredenciales } from './credenciales.js';
 import { abrirImportarEditor } from './importar-editor.js';
+import { conSugerencias, elegirColor } from './controles.js';
 import { FONDOS, muestraFondo, muestraPropia, previaFondo, seMueve } from './fondo.js';
 import { confirmDialog, copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 import { entrar, salida } from './movimiento.js';
@@ -487,22 +488,21 @@ function paneUso() {
 
 // Las fuentes instaladas se piden al abrir la lista: el sistema exige que sea por una acción de la persona.
 let fuentes = [];
-async function listarFuentes({ target }) {
-  target.setAttribute('list', 'fuentes-instaladas'); // `list` es de solo lectura como propiedad
-  if (fuentes.length || !window.queryLocalFonts) return;
-  try { fuentes = [...new Set((await window.queryLocalFonts()).map(({ family }) => family))]; } catch { return; }
-  document.querySelector('#fuentes-instaladas')?.replaceChildren(...fuentes.map((nombre) => h('option', { value: nombre })));
+async function listarFuentes() {
+  if (!fuentes.length && window.queryLocalFonts) fuentes = [...new Set((await window.queryLocalFonts()).map(({ family }) => family))];
+  return fuentes;
 }
+const conFuentes = (campo) => conSugerencias(campo, 'Ver las fuentes instaladas', listarFuentes, { fuentes: true });
 
 function filaFuenteInterfaz() {
   const actual = data.ajustes.fuenteInterfaz ?? 'predeterminada';
   const instalada = /^instalada:(.+)$/.exec(actual)?.[1] ?? '';
   return [
     fila('Fuente de la interfaz', 'Atkinson y OpenDyslexic facilitan la lectura.', selector([...FUENTES, ...(instalada ? [[actual, instalada]] : [])], actual, (valor) => cambiar({ fuenteInterfaz: valor }), { etiqueta: 'Fuente de la interfaz' })),
-    fila('Otra fuente instalada', 'Escribí el nombre o elegila de la lista. Vacío vuelve a la predeterminada.', h('input', {
-      class: 'cfg-input', type: 'text', value: instalada, maxLength: 60, spellcheck: false, ariaLabel: 'Otra fuente instalada', onfocus: listarFuentes,
+    fila('Otra fuente instalada', 'Escribí el nombre o elegila de la lista. Vacío vuelve a la predeterminada.', conFuentes(h('input', {
+      class: 'cfg-input', type: 'text', value: instalada, maxLength: 60, spellcheck: false, ariaLabel: 'Otra fuente instalada',
       onchange: (evento) => cambiar({ fuenteInterfaz: evento.target.value.trim() ? `instalada:${evento.target.value.trim()}` : 'predeterminada' }),
-    })),
+    }))),
   ];
 }
 
@@ -566,6 +566,13 @@ function bloqueFondo() {
   ];
 }
 
+function botonColor(titulo, valor, acciones) {
+  const muestra = h('span', { class: 'color-muestra' });
+  muestra.style.background = valor;
+  const abrir = h('button', { class: 'color-boton', 'aria-haspopup': 'dialog', ariaLabel: titulo, onclick: () => elegirColor(abrir, { valor, titulo, ...acciones }) }, muestra, h('span', { 'data-propio': '' }, valor.toUpperCase()));
+  return abrir;
+}
+
 function bloqueLetra() {
   const { ajustes } = data;
   const igual = (cambios) => Object.entries({ ...LETRA_BASE, ...cambios }).every(([clave, valor]) => (ajustes[clave] ?? LETRA_BASE[clave]) === valor);
@@ -582,7 +589,7 @@ function bloqueLetra() {
     fila('Espacio entre líneas', null, selector([['1.4', 'Apretado'], ['1.6', 'Normal'], ['1.8', 'Amplio'], ['2', 'Muy amplio']], String(ajustes.interlineado ?? 1.6), (valor) => cambiar({ interlineado: Number(valor) }), { etiqueta: 'Espacio entre líneas' })),
     fila('Color de la letra', ajustes.colorLetra ? null : 'Ahora usa el color del tema.', h('span', { class: 'cfg-color' },
       ajustes.colorLetra && boton('Usar el del tema', () => cambiar({ colorLetra: '' })),
-      h('input', { type: 'color', value: color, ariaLabel: 'Color de la letra', onchange: ({ target }) => cambiar({ colorLetra: target.value }) }))),
+      botonColor('Color de la letra', color, { alMover: (hex) => { if (hex !== color || ajustes.colorLetra) document.documentElement.style.setProperty('--texto', hex); }, alElegir: (hex) => cambiar({ colorLetra: hex }) }))),
     filaAjuste('sombraLetra', 'Sombra en la letra', 'Ayuda a leer sobre un fondo de pantalla.'),
   ];
 }
@@ -606,15 +613,14 @@ function paneApariencia() {
     ...bloqueFondo(),
     ...bloqueLetra(),
     tituloGrupo('Código'),
-    fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', h('input', {
-      class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código', onfocus: listarFuentes,
+    fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', conFuentes(h('input', {
+      class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código',
       onchange: (evento) => cambiar({ fuenteCodigo: evento.target.value }),
-    })),
+    }))),
     fila('Tamaño de fuente del código', null, selector([10, 11, 12, 13, 14, 16, 18, 20].map((n) => [String(n), `${n} px`]), String(ajustes.tamanoCodigo ?? 12), (valor) => cambiar({ tamanoCodigo: Number(valor) }), { etiqueta: 'Tamaño de fuente del código' })),
     fila('Tema de código claro', 'Se usa con el tema claro.', selector(TEMAS_CODIGO.claro, ajustes.temaCodigoClaro ?? 'claude', (valor) => cambiar({ temaCodigoClaro: valor }), { etiqueta: 'Tema de código claro' })),
     fila('Tema de código oscuro', 'Se usa con el tema oscuro.', selector(TEMAS_CODIGO.oscuro, ajustes.temaCodigoOscuro ?? 'claude', (valor) => cambiar({ temaCodigoOscuro: valor }), { etiqueta: 'Tema de código oscuro' })),
     h('div', { class: 'cfg-muestra', 'data-propio': '' }, ...MUESTRAS.map(([lenguaje, texto]) => h('div', { class: 'code' }, h('pre', {}, h('code', {}, colorear(texto, lenguaje)))))),
-    h('datalist', { id: 'fuentes-instaladas' }, fuentes.map((nombre) => h('option', { value: nombre }))),
     tituloGrupo('Accesibilidad'),
     filaLista('contraste', 'Contraste', 'Aumentado oscurece o aclara los textos secundarios y los bordes.', [['sistema', 'Automático'], ['aumentado', 'Aumentado']]),
     fila('Movimiento', 'Reduce las animaciones y transiciones de la interfaz.', selector(

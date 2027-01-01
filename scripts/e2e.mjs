@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import AdmZip from 'adm-zip';
 import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
@@ -444,6 +445,31 @@ try {
   await until('formulario anterior cerrado', async () => page.eval(`!document.querySelector('.tarea-dialog')`));
   await page.click('#view-page .lib-crear');
   await page.clickTexto('#menu button', 'Configurar manualmente');
+  await until('formulario de tarea', () => page.eval(`Boolean(document.querySelector('.tarea-dialog[open]'))`));
+  await sleep(250);
+  // Calendario y horas propios, con el mouse en el icono del campo.
+  const enIcono = async (selector) => {
+    const p = await page.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.right - 14, y: r.y + r.height / 2 }; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.enviar('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
+  };
+  const fechaPuesta = () => page.eval(`document.querySelector('.tarea-dialog input[type=datetime-local]').value`);
+  const fechaInicial = await fechaPuesta();
+  await enIcono('.tarea-dialog input[type=datetime-local]');
+  await until('calendario propio', () => page.eval(`document.querySelectorAll('.cal-caja .cal-dia').length === 42`));
+  await sleep(250);
+  await foto(page, '13w-calendario');
+  assert.ok(await page.eval(`(() => { const r = document.querySelector('.cal-caja').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), 'El calendario entra en la ventana');
+  await page.click('.cal-caja [aria-label="Mes siguiente"]');
+  const dia15 = await page.eval(`(() => { const d = [...document.querySelectorAll('.cal-dia:not(.otro)')][14]; d.click(); return d.dataset.dia; })()`);
+  assert.equal(await fechaPuesta(), `${dia15}T${fechaInicial.slice(11)}`);
+  await enIcono('.cal-pie input[type=time]');
+  await until('lista de horas', () => page.eval(`document.querySelector('#menu').matches(':popover-open') && document.querySelectorAll('#menu button').length >= 48`));
+  await sleep(250);
+  await foto(page, '13w-horas');
+  await page.clickTexto('#menu button', '09:30');
+  assert.equal(await fechaPuesta(), `${dia15}T09:30`);
+  assert.ok(await page.eval(`document.querySelector('.cal-caja').matches(':popover-open')`), 'El calendario sigue abierto');
+  await page.eval(`(() => { const c = document.querySelector('.tarea-dialog input[type=datetime-local]'); c.value = ${JSON.stringify(fechaInicial)}; c.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.cal-caja')?.hidePopover(); })()`);
   await until('diálogo de tarea', async () => page.eval(`Boolean(document.querySelector('.tarea-dialog[open]'))`));
   const cuando = new Date(Date.now() + 3600_000).toISOString();
   await page.eval(`(() => {
@@ -909,6 +935,39 @@ try {
   anotar('user', 'hola desde la terminal');
   registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('mensaje de la terminal en vivo', async () => (await enPantalla('hola desde la terminal')) && (await enPantalla('Trabajando…')), 10_000);
+  // Imágenes pegadas en la terminal y mensajes mandados mientras Claude trabaja.
+  const pixel = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(join(root, 'src', 'renderer', 'assets', 'avatar.png')).toString('base64') } };
+  const fotos = () => page.eval(`[...document.querySelectorAll('#code-messages .message.user')].map((m) => [m.innerText.trim().split('\\n')[0], m.querySelectorAll('img').length, [...m.querySelectorAll('img')].every((i) => i.complete && i.naturalWidth > 0)].join('|'))`);
+  anotar('user', [pixel, { type: 'text', text: 'mirá esta imagen' }]);
+  anotar('assistant', [{ type: 'text', text: 'La veo.' }]);
+  // Las capturas que mira Claude: miniaturas junto al paso, y en grande al tocarlas.
+  for (let i = 0; i < 4; i += 1) {
+    anotar('assistant', [{ type: 'tool_use', id: `foto${i}`, name: 'Read', input: { file_path: `captura${i}.png` } }]);
+    anotar('user', [{ type: 'tool_result', tool_use_id: `foto${i}`, content: [pixel] }]);
+  }
+  const miniaturas = () => page.eval(`(() => { const f = [...document.querySelectorAll('.paso-fotos')].at(-1); return f ? [f.innerText.trim(), ...[...f.querySelectorAll('img')].map((i) => i.complete && i.naturalWidth > 0)].join() : ''; })()`);
+  await until('capturas en miniatura', async () => (await miniaturas()) === '+1,true,true,true', 10_000);
+  await foto(page, '13x-miniaturas');
+  await page.click('.paso-fotos button');
+  await until('imagen en grande', () => page.eval(`document.querySelector('.visor-imagen[open] img')?.naturalWidth > 0`));
+  assert.equal(await page.eval(`[...document.querySelectorAll('.step.paso')].at(-1).open`), false, 'Tocar la imagen no abre los pasos');
+  await page.eval(`document.querySelector('.visor-imagen').close()`);
+  const encolar = (prompt, extra) => appendFileSync(transcripcion, `${JSON.stringify({ type: 'attachment', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: idViva, attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt, ...extra } })}\n`);
+  const cola = (operation, content) => appendFileSync(transcripcion, `${JSON.stringify({ type: 'queue-operation', operation, content, timestamp: new Date().toISOString(), sessionId: idViva })}\n`);
+  const esperando = () => page.eval(`[...document.querySelectorAll('.en-espera')].map((x) => x.innerText.trim().replace(/\\s+/g, ' ')).join('|')`);
+  cola('enqueue', '<task-notification> tarea');
+  cola('enqueue', 'después seguí con esto');
+  cola('enqueue');
+  await until('mensajes en espera', async () => (await esperando()) === 'después seguí con esto En espera|Un mensaje en espera en la terminal. Aparece acá cuando Claude lo lee.', 10_000);
+  await foto(page, '13x-en-espera');
+  cola('remove', 'otra cosa mientras trabajás');
+  cola('remove', 'después seguí con esto');
+  encolar([pixel, pixel, { type: 'text', text: 'otra cosa mientras trabajás' }]);
+  encolar('aviso interno', { commandMode: 'task-notification', origin: { kind: 'task-notification' } });
+  await until('imágenes y mensajes de la terminal', async () => JSON.stringify(await fotos()) === JSON.stringify(['hola desde la terminal|0|true', 'mirá esta imagen|1|true', 'otra cosa mientras trabajás|2|true']), 10_000);
+  assert.equal(await enPantalla('aviso interno'), false);
+  assert.equal(await esperando(), '');
+  await foto(page, '13x-imagenes');
   // El icono de la fila dice cómo está la sesión, y todos comparten el mismo centro.
   const marcaViva = () => page.eval(`[...document.querySelectorAll('#code-list .chat-row')].find((f) => f.innerText.includes('Saludo inicial'))?.querySelector('.marca-fila')?.title`);
   await until('marca: trabajando', async () => (await marcaViva()) === 'Trabajando', 10_000);

@@ -1,6 +1,6 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
 import { escucharPermiso } from './voz-permiso.js';
-import { readFiles, recibirArchivos, verAdjunto, verPendientes } from './adjuntos.js';
+import { readFiles, recibirArchivos, miniaturas, verAdjunto, verPendientes } from './adjuntos.js';
 import { atajoDe, textoAtajo } from './atajos.js';
 import { conectarComandos } from './comandos.js';
 import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
@@ -322,6 +322,7 @@ const detalleHerramienta = (bloque) => {
     bloque.nombre && h('small', { class: 'tool-name' }, bloque.nombre),
     entrada && h('pre', {}, entrada),
     bloque.resultado?.salida && h('pre', {}, bloque.resultado.salida),
+    bloque.resultado?.imagenes && h('div', { class: 'paso-imagenes' }, bloque.resultado.imagenes.map(verAdjunto)),
     bloque.resultado?.error && h('p', {}, bloque.resultado.error),
   ];
 };
@@ -379,12 +380,13 @@ function grupoPasos(bloques, id, vivo) {
   const razonamiento = (bloque, n) => plegable(`${id}:r${n}`, 'paso', false, [h('span', { class: 'clip' }, 'Razonamiento'), icon('abajo', 'paso-flecha')], () => [renderMarkdown(bloque.texto)]);
   const fallo = (cuantos) => cuantos > 0 && h('span', { class: 'step-error' }, cuantos === 1 ? 'Falló' : `Fallaron ${cuantos}`);
   const lineas = (hechos) => { const [mas, menos] = [hechos.reduce((n, x) => n + x.mas, 0), hechos.reduce((n, x) => n + x.menos, 0)]; return mas + menos > 0 && lineasCambiadas({ mas, menos }); };
-  const unPaso = (bloque) => plegable(bloque.id, 'paso', false, [renglon(bloque), bloque.hecho && lineas([bloque.hecho]), fallo(bloque.resultado?.error ? 1 : 0), icon('abajo', 'paso-flecha')].filter(Boolean), () => detalleHerramienta(bloque));
+  const fotos = (pasos) => miniaturas(pasos.flatMap((bloque) => bloque.resultado?.imagenes ?? []).filter(({ clase }) => clase === 'imagen'));
+  const unPaso = (bloque) => plegable(bloque.id, 'paso', false, [renglon(bloque), bloque.hecho && lineas([bloque.hecho]), fallo(bloque.resultado?.error ? 1 : 0), icon('abajo', 'paso-flecha'), fotos([bloque])].filter(Boolean), () => detalleHerramienta(bloque));
   const adentro = () => bloques.map((bloque, n) => (bloque.t === 'pensando' ? razonamiento(bloque, n) : unPaso(bloque)));
   if (pendientes.length) {
     const clase = claseDe(pendientes.at(-1));
     const cuantos = pendientes.filter((bloque) => claseDe(bloque) === clase).length;
-    return plegable(`${id}:grupo`, 'paso vivo', false, [puntos(), h('span', { class: 'clip', 'data-propio': '' }, contar(clase, cuantos, true)), tiempoVivo(), flecha].filter(Boolean), adentro);
+    return plegable(`${id}:grupo`, 'paso vivo', false, [puntos(), h('span', { class: 'clip', 'data-propio': '' }, contar(clase, cuantos, true)), tiempoVivo(), flecha, fotos(herramientas)].filter(Boolean), adentro);
   }
   if (bloques.length === 1) return adentro()[0];
   // Un solo paso con su razonamiento: el renglón es el del paso.
@@ -392,7 +394,7 @@ function grupoPasos(bloques, id, vivo) {
   const texto = herramientas.length === 0 ? h('span', { class: 'clip' }, 'Razonamiento')
     : herramientas.length === 1 ? renglon(unico)
       : h('span', { class: 'clip', 'data-propio': '' }, frasePasos(herramientas));
-  return plegable(`${id}:grupo`, 'paso', false, [texto, lineas(herramientas.flatMap((bloque) => bloque.hecho ?? [])), fallo(herramientas.filter((bloque) => bloque.resultado?.error).length), flecha].filter(Boolean), adentro);
+  return plegable(`${id}:grupo`, 'paso', false, [texto, lineas(herramientas.flatMap((bloque) => bloque.hecho ?? [])), fallo(herramientas.filter((bloque) => bloque.resultado?.error).length), flecha, fotos(herramientas)].filter(Boolean), adentro);
 }
 
 // En la vista detallada, cada paso por separado y abierto.
@@ -545,6 +547,13 @@ function renderMensajes() {
   });
   // En una terminal, el mensaje aparece antes de que empiece la respuesta.
   if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(trabajando());
+  // Lo mandado mientras trabaja: se ve enseguida, aunque Claude todavía no lo leyó.
+  for (const { texto, adjuntos: archivos = [], cuantos } of actual.enEspera ?? []) {
+    nodos.push(h('article', { class: 'message user en-espera' },
+      archivos.length > 0 && h('div', { class: 'attached' }, archivos.map(verAdjunto)),
+      texto && h('div', { class: 'bubble' }, texto),
+      h('p', { class: 'espera-nota' }, icon('espera'), cuantos ? (cuantos === 1 ? 'Un mensaje en espera en la terminal. Aparece acá cuando Claude lo lee.' : `${cuantos} mensajes en espera en la terminal. Aparecen acá cuando Claude los lee.`) : 'En espera')));
+  }
   messagesEl.replaceChildren(...nodos);
   mensajesNuevos(actual.mensajes.map((_, i) => [i, nodos[i]]), { y: 10, duracion: 240 });
   if (otra) entrar(messagesEl, { y: 0, duracion: 160 });
