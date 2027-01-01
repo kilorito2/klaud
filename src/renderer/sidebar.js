@@ -6,6 +6,7 @@ import { PLANTILLAS, usarPlantilla } from './plantillas.js';
 import { attempt, data, navigate, onData, onRoute, route } from './store.js';
 import { newProject } from './projects.js';
 import { openMenu } from './ui.js';
+import { abrirEnNavegador } from './web-claude.js';
 
 const LABELS = {
   proyectos: 'Proyectos',
@@ -182,6 +183,9 @@ function openItem(id) {
     $('#prompt-chat').focus();
     return;
   }
+  // El Duet de esta computadora sigue a mano si ya se empezó a usar.
+  const enLaWeb = { explorar: '/explore', duet: data.duet?.activo ? null : '/duet' }[id];
+  if (enLaWeb && data.claudeNavegador) return abrirEnNavegador(enLaWeb);
   navigate(id);
 }
 

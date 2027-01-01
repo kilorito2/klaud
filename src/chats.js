@@ -182,6 +182,7 @@ function verTodo() {
     memoria: memoria.ver(),
     variante: variante.nombre,
     claudeWeb: variante.cuentaWeb ? webClaude.BASE : null,
+    claudeNavegador: !variante.cuentaWeb && !variante.distribuible ? webClaude.BASE : null,
     actualizacion: actualizador.ver(),
     perfil: perfil.ver(),
   };

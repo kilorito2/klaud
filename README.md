@@ -7,7 +7,7 @@
 **Your Claude, your way.**
 A desktop app for Windows that looks the way you want.
 
-[**▶ Watch the full video**](docs/readme/klaud.mp4) · [**Download the alpha**](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.2) · [Technical docs](docs/TECHNICAL.md)
+[**▶ Watch the full video**](docs/readme/klaud.mp4) · [**Download the alpha**](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.3) · [Technical docs](docs/TECHNICAL.md)
 
 </div>
 
@@ -57,7 +57,7 @@ And when things get awkward…
 
 ## Download
 
-**[Get v0.1.0-alpha.2 for Windows](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.2)**
+**[Get v0.1.0-alpha.3 for Windows](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.3)**
 
 It works with your **Claude subscription** (Pro or Max), through [Claude Code](https://claude.com/claude-code) installed and signed in on your PC. An **Anthropic API key** works too, billed separately.
 

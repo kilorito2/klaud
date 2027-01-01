@@ -2242,6 +2242,7 @@
  "Se abre en claude.ai/code, en tu navegador": "Opens at claude.ai/code in your browser",
  "Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.": "Your browser will open so you can sign in and choose what it can access.",
  "Se abren en claude.ai/code, en tu navegador": "They open at claude.ai/code in your browser",
+ "Se abrió en tu navegador.": "Opened in your browser.",
  "Se abrió Claude Code en una terminal. Está en vivo en Código, en Recientes.": "Claude Code was opened in a terminal. It's live in Code, under Recents.",
  "Se abrió una ventana para iniciar sesión en Claude Code. Completá el inicio y pulsá «Comprobar de nuevo».": "A window opened to sign in to Claude Code. Finish signing in and press “Check again”.",
  "Se aplican a las sesiones de Code de Klaud desde el próximo mensaje. Las de tus terminales usan ~/.claude/CLAUDE.md.": "Applied to Klaud's Code sessions from the next message on. The ones in your terminals use ~/.claude/CLAUDE.md.",

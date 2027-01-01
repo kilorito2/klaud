@@ -5,7 +5,7 @@ import { locale, t } from './idioma.js';
 import { PLANTILLAS } from './plantillas.js';
 import { ponerEnBarra } from './sidebar.js';
 import { attempt, data, forget, navigate, onData, onRoute, refresh, request, route } from './store.js';
-import { hayWebClaude, paginaClaude } from './web-claude.js';
+import { abrirEnNavegador, hayWebClaude, paginaClaude } from './web-claude.js';
 import { $, confirmDialog, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 
 // Cómo se ve en el hilo cada mensaje que mandó Klaud a la hora programada.
@@ -52,6 +52,7 @@ export function bienvenidaDuet(id) {
 /* ---------- El de la cuenta ---------- */
 
 async function verDuet(duetVista) {
+  if (duetVista === 'cuenta' && data.claudeNavegador) return abrirEnNavegador('/duet');
   if ((await attempt('ajustes:cambiar', { duetVista })) === undefined) return;
   await refresh();
   navigate('duet');

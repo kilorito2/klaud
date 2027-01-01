@@ -1,7 +1,7 @@
 // Páginas de claude.ai dentro de Klaud. Viven fuera de la pantalla que las muestra, que solo les deja el
 // lugar: moverlas en la página las recargaría. Qué direcciones se permiten lo decide src/web-claude.js.
 import { attempt, data, onRoute } from './store.js';
-import { $, h, iconButton } from './ui.js';
+import { $, h, iconButton, toast } from './ui.js';
 
 const marcos = $('#web-claude');
 const abiertas = new Map(); // ruta → { marco, zona, nota, url, error, ajeno, cargando }
@@ -36,6 +36,13 @@ onRoute(() => { const vista = abiertas.get(actual); if (vista) vista.usada = Dat
 new MutationObserver(revisar).observe($('#view-page'), { childList: true });
 
 const abrirFuera = (url) => attempt('sistema:abrir', { que: 'url', url });
+
+// La descarga pública no muestra claude.ai adentro: la abre en el navegador, donde ya está la sesión.
+export async function abrirEnNavegador(ruta) {
+  if (!data.claudeNavegador) return false;
+  if ((await attempt('sistema:abrir', { que: 'url', url: `${data.claudeNavegador}${ruta}` })) !== undefined) toast('Se abrió en tu navegador.');
+  return true;
+}
 
 function pintar(ruta) {
   const vista = abiertas.get(ruta);

@@ -676,7 +676,9 @@ try {
   })()`);
   await until('cuadro de sesión quieto', async () => (await cuadro()).flecha);
   const vacio = await cuadro();
-  assert.deepEqual({ ...vacio, uso: Boolean(vacio.uso) }, { alto: 44, texto: vacio.texto, flecha: true, apagada: true, unaLinea: true, mascota: false, fichas: 0, uso: true }, JSON.stringify(vacio));
+  // Con la pantalla de Windows al 150 % los bordes se redondean y mide 43,3.
+  assert.ok(Math.abs(vacio.alto - 44) <= 1, JSON.stringify(vacio));
+  assert.deepEqual({ ...vacio, uso: Boolean(vacio.uso) }, { alto: vacio.alto, texto: vacio.texto, flecha: true, apagada: true, unaLinea: true, mascota: false, fichas: 0, uso: true }, JSON.stringify(vacio));
   const pegar = (campo) => page.eval(`(async () => {
     const lienzo = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); lienzo.getContext('2d').fillRect(0, 0, 20, 30);
     const datos = new DataTransfer(); datos.items.add(new File([await new Promise((r) => lienzo.toBlob(r))], 'image.png', { type: 'image/png' }));
