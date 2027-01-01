@@ -167,9 +167,9 @@ function bloquesVisibles(turno) {
 // Lo que se le da a una terminal recién abierta para conectarse a Remote Control.
 const ESPERA_NUBE = Number(process.env.RUSTY_ESPERA_NUBE) || 20_000;
 
-const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido, permisos: modo, proyecto }) => ({
+const resumen = ({ id, titulo, carpeta, creado, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido, permisos: modo, proyecto }) => ({
   noLeido: Boolean(noLeido), permisos: modo ?? null, proyecto: datosRusty.proyectos.has(proyecto) ? proyecto : null,
-  id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
+  id, titulo, carpeta, creado: creado ?? modificado, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
   enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id), sinNube: sinNube(id),
   cliId: cliId ?? null, esperando: permisos.has(id),
   arbol: arbol ? { rama: arbol.rama, raiz: arbol.raiz, base: arbol.base, quitado: Boolean(arbol.quitado) } : null,

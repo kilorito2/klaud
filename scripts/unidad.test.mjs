@@ -889,6 +889,60 @@ describe('archivos que cambió cada respuesta', () => {
   });
 });
 
+describe('fondo de pantalla', () => {
+  const { rango } = pedir('../src/fondo.js');
+  test('un video se sirve por partes', () => {
+    assert.equal(rango(null, 100), null);
+    assert.deepEqual(rango('bytes=0-', 100), { desde: 0, hasta: 99 });
+    assert.deepEqual(rango('bytes=10-19', 100), { desde: 10, hasta: 19 });
+    assert.deepEqual(rango('bytes=90-500', 100), { desde: 90, hasta: 99 });
+    assert.deepEqual(rango('bytes=-20', 100), { desde: 80, hasta: 99 });
+    assert.deepEqual(rango('bytes=100-', 100), { invalido: true });
+  });
+});
+
+describe('filtro de sesiones', async () => {
+  const f = await import('../src/renderer/filtro-sesiones.js');
+  const ahora = new Date(2027, 0, 15, 12).getTime();
+  const hace = (dias) => ahora - dias * 86_400_000;
+  const sesion = (titulo, extra) => ({ id: titulo, titulo, carpeta: 'C:\\Uno', modificado: ahora, creado: ahora, ...extra });
+  const lista = [
+    sesion('Árbol', { viva: true }), sesion('beta', { viva: true, enCurso: true, modificado: hace(1) }), sesion('caida', { viva: true, sinNube: true, modificado: hace(3) }),
+    sesion('vieja', { modificado: hace(40), carpeta: 'c:/uno/' }), sesion('otra', { modificado: hace(20), carpeta: 'C:\\Dos', noLeido: true }), sesion('rama', { carpeta: 'C:\\wt\\x', arbol: { raiz: 'C:\\Dos' }, fijado: true, modificado: hace(6) }),
+  ];
+  const opciones = { estado: (s) => f.estadoDe(s, null), ahora };
+  const ver = (filtro, mas) => f.filtrar(lista, { ...f.VACIO, ...filtro }, { ...opciones, ...mas }).map(({ id }) => id).join();
+
+  test('estados: «activas» son todas las abiertas y se pueden combinar', () => {
+    assert.equal(ver({}), 'rama,Árbol,beta,caida,otra,vieja');
+    assert.equal(ver({ estados: ['activas'] }), 'Árbol,beta,caida');
+    assert.equal(ver({ estados: ['trabajando', 'sin-nube'] }), 'beta,caida');
+    assert.equal(ver({ estados: ['cerradas'] }), 'rama,otra,vieja');
+    assert.equal(ver({ estados: ['sinleer'] }), 'otra');
+    assert.equal(f.estadoDe({}, { estado: 'busy' }), 'trabajando');
+  });
+
+  test('carpeta, actividad, nombre y orden', () => {
+    assert.equal(ver({ carpetas: [f.claveCarpeta('C:\\uno')] }), 'Árbol,beta,caida,vieja');
+    assert.equal(ver({ carpetas: [f.claveCarpeta('C:\\Dos')] }), 'rama,otra', 'Un worktree va con su proyecto');
+    assert.equal(ver({ actividad: 'hoy' }), 'Árbol');
+    assert.equal(ver({ actividad: 'semana' }), 'rama,Árbol,beta,caida');
+    assert.equal(ver({ texto: ' arbol ' }), 'Árbol');
+    assert.equal(ver({ estados: ['activas'], actividad: 'hoy', texto: 'beta' }), '');
+    assert.equal(ver({}, { orden: 'nombre' }), 'rama,Árbol,beta,caida,otra,vieja');
+    assert.ok(!f.hayFiltro({ ...f.VACIO, texto: '  ' }) && f.hayFiltro({ ...f.VACIO, actividad: 'hoy' }));
+    assert.notEqual(f.claveCarpeta('/srv/App'), f.claveCarpeta('/srv/app'));
+  });
+
+  test('grupos en orden y sin repetir', () => {
+    const grupos = (por) => f.agrupar(f.filtrar(lista, f.VACIO, opciones), por, opciones).map(({ clave, sesiones }) => `${clave}:${sesiones.map(({ id }) => id)}`);
+    assert.deepEqual(grupos('fecha'), ['hoy:Árbol', 'ayer:beta', 'semana:rama,caida', 'mes:otra', 'antes:vieja']);
+    assert.deepEqual(grupos('estado'), ['trabajando:beta', 'activa:Árbol', 'sin-nube:caida', 'cerrada:rama,otra,vieja']);
+    assert.deepEqual(grupos('carpeta'), ['c:\\dos:rama,otra', 'c:\\uno:Árbol,beta,caida,vieja']);
+    assert.equal(grupos('nada').length, 1);
+  });
+});
+
 describe('tokens por segundo', () => {
   const velocidad = pedir('../src/velocidad.js');
 

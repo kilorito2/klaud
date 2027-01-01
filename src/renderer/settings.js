@@ -11,7 +11,8 @@ import { paneAtajos } from './atajos.js';
 import { colorear, TEMAS_CODIGO } from './colores.js';
 import { abrirCredenciales } from './credenciales.js';
 import { abrirImportarEditor } from './importar-editor.js';
-import { copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
+import { FONDOS, muestraFondo, muestraPropia, previaFondo, seMueve } from './fondo.js';
+import { confirmDialog, copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 import { entrar, salida } from './movimiento.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -40,7 +41,7 @@ const SECCIONES = [
   { id: 'cuenta', label: 'Cuenta', grupo: 1, palabras: 'perfil foto apodo trabajo idioma nombre acceso suscripcion clave api iniciar sesion comprobar id instalacion anthropic' },
   { id: 'facturacion', label: 'Facturación', grupo: 1, palabras: 'plan pro factura pago suscripcion api consola' },
   { id: 'uso', label: 'Uso', grupo: 1, palabras: 'limites uso plan 5 horas semanal sesion actual todos los modelos creditos' },
-  { id: 'apariencia', label: 'Apariencia', grupo: 2, palabras: 'tema claro oscuro sistema ancho conversacion fuente letra tamaño codigo contraste dislexia desplazarse atajos tecla idioma accesibilidad movimiento reducir' },
+  { id: 'apariencia', label: 'Apariencia', grupo: 2, palabras: 'tema fondo pantalla wallpaper imagen video gif estilo minecraft bloques color sombra claro oscuro sistema ancho conversacion fuente letra tamaño codigo contraste dislexia desplazarse atajos tecla idioma accesibilidad movimiento reducir' },
   { id: 'tuclaude', label: 'Tu Claude', grupo: 2, palabras: 'instrucciones personales memoria buscar chats personalizacion' },
   { id: 'capacidades', label: 'Capacidades', grupo: 2, palabras: 'artefactos graficos diagramas busqueda web leer paginas ejecutar codigo plugins voz leer respuestas dictado aprobar credenciales contraseña token clave sitio diseño' },
   { id: 'notificaciones', label: 'Notificaciones', grupo: 2, palabras: 'avisos notificaciones banners insignia sonido parpadeo permisos preguntas tarea completada tareas programadas' },
@@ -56,14 +57,24 @@ const MODOS_CODIGO = [
   ['manual', 'Preguntar'], ['dontAsk', 'No preguntar'], ['bypassPermissions', 'Sin permisos'],
 ];
 const TRABAJOS = ['Ingeniería de software', 'Producto', 'Diseño', 'Ciencia de datos', 'Marketing', 'Ventas', 'Finanzas', 'Operaciones', 'Recursos humanos', 'Legal', 'Educación', 'Estudiante', 'Investigación', 'Creación de contenido', 'Otro'];
-const FUENTES = [['predeterminada', 'Predeterminada'], ['sistema', 'Del sistema'], ['atkinson', 'Atkinson Hyperlegible Next'], ['dislexia', 'OpenDyslexic']];
+const FUENTES = [['predeterminada', 'Predeterminada'], ['sistema', 'Del sistema'], ['atkinson', 'Atkinson Hyperlegible Next'], ['dislexia', 'OpenDyslexic'], ['bloques', 'Bloques'], ['consola', 'Consola'], ['mano', 'Escrita a mano']];
+// Estilos de letra listos. Lo que un estilo no nombra queda en lo de siempre (LETRA_BASE).
+const LETRA_BASE = { fuenteInterfaz: 'predeterminada', fuenteRespuestas: 'interfaz', tamanoLetra: 15, espaciadoLetra: 0, interlineado: 1.6, sombraLetra: false, colorLetra: '' };
+const LETRAS = [
+  ['clasica', 'Clásica', {}],
+  ['bloques', 'Bloques', { fuenteInterfaz: 'bloques', tamanoLetra: 18, sombraLetra: true }],
+  ['libro', 'Libro', { fuenteRespuestas: 'serif', tamanoLetra: 17, interlineado: 1.8 }],
+  ['consola', 'Consola', { fuenteInterfaz: 'consola', tamanoLetra: 14, colorLetra: '#9fe3a8' }],
+  ['mano', 'A mano', { fuenteInterfaz: 'mano', tamanoLetra: 15, interlineado: 1.8 }],
+  ['facil', 'Fácil de leer', { fuenteInterfaz: 'atkinson', tamanoLetra: 18, espaciadoLetra: 2, interlineado: 1.8 }],
+];
 const NIVELES = [['no', 'Desactivado'], ['insignia', 'Solo insignia'], ['banner', 'Banners']];
 const DIAS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo']];
 export const IDIOMAS = [['es', 'Español'], ['en', 'English']];
 // Palabras para buscar una sección cuando Rusty está en inglés.
 const EN_INGLES = {
   cuenta: 'profile photo name nickname work language access subscription api key sign in', uso: 'usage limits plan weekly session', facturacion: 'billing payment invoices',
-  apariencia: 'theme dark light font size width contrast dyslexia motion zoom shortcuts', tuclaude: 'instructions memory search chats', capacidades: 'artifacts charts web search tools voice dictation code',
+  apariencia: 'theme wallpaper background image video letters style color shadow dark light font size width contrast dyslexia motion zoom shortcuts', tuclaude: 'instructions memory search chats', capacidades: 'artifacts charts web search tools voice dictation code',
   notificaciones: 'notifications sound banner quiet hours', privacidad: 'privacy data folder logs import export', bienestar: 'break reminder quiet hours',
   plugins: 'connectors mcp tools', code: 'model effort permissions memory style browser cookies archive settings.json sandbox isolation worktree branch prefix pull request github chrome extension computer use allowed sites denied apps', aplicacion: 'startup tray shortcuts updates downloads version hardware storage',
 };
@@ -500,6 +511,82 @@ const MUESTRAS = [
   ['diff', '-  const veces = 2;\n+  const veces = 3;\n   return saludo;'],
 ];
 
+/* ---------- Fondo de pantalla y estilo de letra ---------- */
+
+let fondosPropios = null;
+async function cargarFondos() {
+  fondosPropios = (await attempt('fondo:ver')) ?? [];
+  if (seccionActual === 'apariencia') renderPane();
+}
+
+// Control deslizante: se ve mientras se arrastra y se guarda al soltar.
+function deslizador(clave, titulo, descripcion, { min, max, paso = 1, unidad, previa }) {
+  const valor = data.ajustes[clave];
+  const cifra = h('output', { class: 'cfg-cifra' }, `${valor}${unidad}`);
+  return fila(titulo, descripcion, h('span', { class: 'cfg-desliza' },
+    h('input', { type: 'range', min, max, step: paso, value: valor, ariaLabel: titulo,
+      oninput: ({ target }) => { cifra.textContent = `${target.value}${unidad}`; previa(`${target.value}${unidad}`); },
+      onchange: ({ target }) => cambiar({ [clave]: Number(target.value) }) }), cifra));
+}
+
+function bloqueFondo() {
+  const { ajustes } = data;
+  const actual = ajustes.fondo ?? 'ninguno';
+  if (!fondosPropios) { fondosPropios = []; cargarFondos(); }
+  const ficha = (id, nombre, muestra, { movil, propio } = {}) => h('button', { class: 'fondo-ficha', 'aria-pressed': String(actual === id), onclick: () => cambiar({ fondo: id }) },
+    muestra, movil && h('span', { class: 'fondo-movil', title: 'Con movimiento' }, icon('play')), h('span', { class: 'clip', 'data-propio': propio ? '' : null }, nombre));
+  const esPropio = actual.startsWith('propio:');
+  return [
+    tituloGrupo('Fondo de pantalla'),
+    h('div', { class: 'fondo-lista', role: 'group', 'aria-label': 'Fondo de pantalla' },
+      ficha('ninguno', 'Ninguno', h('span', { class: 'fondo-muestra' })),
+      ...FONDOS.map(([id, nombre, movil]) => ficha(id, nombre, muestraFondo(id), { movil })),
+      ...fondosPropios.map((uno) => h('div', { class: 'fondo-propio' },
+        ficha(`propio:${uno.id}`, uno.nombre, muestraPropia(uno), { movil: seMueve(uno.id), propio: true }),
+        iconButton('cerrar', `Quitar ${uno.nombre}`, async () => {
+          if (!(await confirmDialog('¿Quitar este fondo?', 'Se borra la copia que guardó Rusty. Tu archivo original no se toca.', 'Quitar'))) return;
+          await attempt('fondo:quitar', uno.id);
+          await refresh();
+          await cargarFondos();
+        }, 'fondo-quitar'))),
+      h('button', { class: 'fondo-ficha', onclick: async () => {
+        const elegido = await attempt('fondo:agregar');
+        if (!elegido || elegido.cancelado) return;
+        await refresh();
+        await cargarFondos();
+      } }, h('span', { class: 'fondo-muestra fondo-elegir' }, icon('mas')), h('span', { class: 'clip' }, 'Elegir archivo…'))),
+    h('p', { class: 'cfg-row-desc fondo-nota' }, 'Imagen, GIF o video (PNG, JPG, WebP, AVIF, GIF, MP4 o WebM). Rusty guarda una copia en esta computadora.'),
+    ...(actual === 'ninguno' ? [] : [
+      seMueve(actual) && fila('Movimiento del fondo', ajustes.reducirMovimiento ? 'Está quieto porque Movimiento está en Reducido.' : 'Apagado, el fondo queda quieto. También se pausa si la ventana está oculta.',
+        conmutador(ajustes.fondoMovimiento !== false, (valor) => cambiar({ fondoMovimiento: valor }), 'Movimiento del fondo')),
+      deslizador('fondoVelo', 'Atenuar el fondo', 'Más alto, más fácil de leer.', { min: 0, max: 90, paso: 5, unidad: '%', previa: (valor) => previaFondo('--velo', valor) }),
+      deslizador('fondoDesenfoque', 'Desenfocar el fondo', null, { min: 0, max: 30, unidad: 'px', previa: (valor) => previaFondo('--desenfoque', valor) }),
+      esPropio && filaLista('fondoAjuste', 'Ajuste del fondo', 'Cómo entra tu archivo en la ventana.', [['cubrir', 'Cubrir la ventana'], ['contener', 'Entero'], ...(/\.(mp4|webm)$/.test(actual) ? [] : [['mosaico', 'Repetido']])]),
+    ]),
+  ];
+}
+
+function bloqueLetra() {
+  const { ajustes } = data;
+  const igual = (cambios) => Object.entries({ ...LETRA_BASE, ...cambios }).every(([clave, valor]) => (ajustes[clave] ?? LETRA_BASE[clave]) === valor);
+  const color = ajustes.colorLetra || (document.documentElement.dataset.tema === 'light' ? '#1f1f1f' : '#ededed');
+  return [
+    tituloGrupo('Letra'),
+    h('div', { class: 'letra-lista', role: 'group', 'aria-label': 'Estilos de letra' }, LETRAS.map(([id, nombre, cambios]) => h('button', {
+      class: `letra-ficha letra-${id}`, 'aria-pressed': String(igual(cambios)), onclick: () => cambiar({ ...LETRA_BASE, ...cambios }),
+    }, h('span', { class: 'letra-muestra', 'aria-hidden': 'true', 'data-propio': '' }, 'Aa ñ 123'), h('span', {}, nombre)))),
+    filaFuenteInterfaz(),
+    filaLista('fuenteRespuestas', 'Fuente de las respuestas', 'La letra de los mensajes de Claude.', [['interfaz', 'Coincidir con la interfaz'], ['serif', 'Con serifa'], ...FUENTES.slice(1)]),
+    deslizador('tamanoLetra', 'Tamaño de los mensajes', 'Para agrandar toda la ventana usá Zoom.', { min: 12, max: 24, unidad: 'px', previa: (valor) => document.documentElement.style.setProperty('--letra-mensaje', valor) }),
+    fila('Espacio entre letras', null, selector([['-2', 'Apretado'], ['0', 'Normal'], ['2', 'Amplio'], ['5', 'Más amplio'], ['10', 'Muy amplio']], String(ajustes.espaciadoLetra ?? 0), (valor) => cambiar({ espaciadoLetra: Number(valor) }), { etiqueta: 'Espacio entre letras' })),
+    fila('Espacio entre líneas', null, selector([['1.4', 'Apretado'], ['1.6', 'Normal'], ['1.8', 'Amplio'], ['2', 'Muy amplio']], String(ajustes.interlineado ?? 1.6), (valor) => cambiar({ interlineado: Number(valor) }), { etiqueta: 'Espacio entre líneas' })),
+    fila('Color de la letra', ajustes.colorLetra ? null : 'Ahora usa el color del tema.', h('span', { class: 'cfg-color' },
+      ajustes.colorLetra && boton('Usar el del tema', () => cambiar({ colorLetra: '' })),
+      h('input', { type: 'color', value: color, ariaLabel: 'Color de la letra', onchange: ({ target }) => cambiar({ colorLetra: target.value }) }))),
+    filaAjuste('sombraLetra', 'Sombra en la letra', 'Ayuda a leer sobre un fondo de pantalla.'),
+  ];
+}
+
 function paneApariencia() {
   const ajustes = data.ajustes;
   return [
@@ -516,8 +603,9 @@ function paneApariencia() {
       [['0.9', '90%'], ['1', '100%'], ['1.1', '110%'], ['1.25', '125%']],
       String(ajustes.zoomInterfaz ?? 1), (valor) => cambiar({ zoomInterfaz: Number(valor) }), { etiqueta: 'Zoom' },
     )),
-    filaFuenteInterfaz(),
-    filaLista('fuenteRespuestas', 'Fuente de las respuestas', 'La letra de los mensajes de Claude.', [['interfaz', 'Coincidir con la interfaz'], ['serif', 'Con serifa'], ...FUENTES.slice(1)]),
+    ...bloqueFondo(),
+    ...bloqueLetra(),
+    tituloGrupo('Código'),
     fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', h('input', {
       class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código', onfocus: listarFuentes,
       onchange: (evento) => cambiar({ fuenteCodigo: evento.target.value }),

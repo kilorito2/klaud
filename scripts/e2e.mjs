@@ -925,6 +925,41 @@ try {
   })`);
   assert.ok(centros.length > 1);
   for (const { marca, mas } of centros) assert.ok(Math.abs(marca[0] - mas[0]) <= 0.5 && Math.abs(marca[1] - mas[1]) <= 0.5, JSON.stringify(centros));
+
+  // Filtro de la lista: la única abierta es la de la terminal.
+  const enLista = () => page.eval(`[...document.querySelectorAll('#code-list [data-sesion] .side-item > .clip')].map((x) => x.textContent)`);
+  const grupos = () => page.eval(`[...document.querySelectorAll('#code-list .list-grupo')].map((x) => x.textContent).join()`);
+  const todasVisibles = (await enLista()).length;
+  assert.ok(todasVisibles > 2);
+  await page.click('#btn-code-filtro');
+  await foto(page, '13y-filtro-menu');
+  await page.clickTexto('#menu button', 'Activas');
+  assert.deepEqual(await enLista(), ['Saludo inicial']);
+  assert.ok(await page.eval(`document.querySelector('#menu').matches(':popover-open')`), 'Se pueden marcar varios');
+  await page.clickTexto('#menu button', 'Cerradas');
+  assert.equal((await enLista()).length, todasVisibles, 'Activas o cerradas son todas');
+  await page.clickTexto('#menu button', 'Cerradas');
+  await page.clickTexto('#menu button', 'Carpeta');
+  await until('carpetas', () => page.eval(`Boolean(document.querySelector('#menu .menu-buscar'))`));
+  await page.clickTexto('#menu button', 'Volver');
+  await page.clickTexto('#menu button', 'Agrupar por');
+  await page.clickTexto('#menu button', 'Estado');
+  assert.equal(await grupos(), 'Sin conexión con la nube');
+  await foto(page, '13y-filtro');
+  // La lista sigue al estado: al cerrarse la terminal, deja de ser activa.
+  assert.match(await page.eval(`document.querySelector('.filtro-resumen').innerText.replace(/\\s+/g, ' ')`), new RegExp(`^Activas 1/${todasVisibles}$`));
+  await page.click('.filtro-resumen button');
+  assert.equal((await enLista()).length, todasVisibles);
+  assert.equal(await grupos(), 'Sin conexión con la nube,Cerradas');
+  await page.click('#btn-code-filtro');
+  await page.clickTexto('#menu button', 'Buscar por nombre');
+  await page.fill('#code-filtro-texto', 'zzzz');
+  await page.see('Ninguna sesión coincide con el filtro');
+  await page.click('.filtro-resumen button');
+  await page.click('#btn-code-filtro');
+  await page.clickTexto('#menu button', 'Agrupar por');
+  await page.clickTexto('#menu button', 'Sin agrupar');
+  assert.equal(await grupos(), '');
   registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('nombre actualizado', async () => page.eval(`document.querySelector('#code-list').innerText.includes('Saludo inicial')`), 10_000);
   anotar('assistant', [{ type: 'text', text: 'respuesta en vivo' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]);

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- El hash es del estilo que Electron le pone a <webview> (el navegador del panel de Code). -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'sha256-XNfYdUW7S7AWSxlvq47SGsGIxvvzKwvUGdsFQQ/zXf4='; frame-src 'self' artefacto:;" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: fondo:; media-src 'self' fondo:; style-src 'self' 'sha256-XNfYdUW7S7AWSxlvq47SGsGIxvvzKwvUGdsFQQ/zXf4='; frame-src 'self' artefacto:;" />
     <title>Rusty</title>
     <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
     <link rel="stylesheet" href="styles.css" />
@@ -211,10 +211,14 @@
                 <svg viewBox="0 0 20 20" aria-hidden="true"><use href="#i-mas" /></svg>
                 <span>Nueva sesión</span>
               </button>
-              <button class="side-section" id="btn-code-recent" type="button" aria-controls="code-list" aria-expanded="true">
-                <span>Recientes</span>
-                <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.9 2.4 7.7 6 3.9 9.6" /></svg>
-              </button>
+              <div class="side-cabecera">
+                <button class="side-section" id="btn-code-recent" type="button" aria-controls="code-list" aria-expanded="true">
+                  <span>Recientes</span>
+                  <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.9 2.4 7.7 6 3.9 9.6" /></svg>
+                </button>
+                <button class="side-action" id="btn-code-filtro" type="button" aria-haspopup="menu" aria-label="Filtrar y ordenar sesiones" title="Filtrar y ordenar sesiones"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#i-orden" /></svg></button>
+              </div>
+              <input class="field duet-buscar" id="code-filtro-texto" type="search" placeholder="Buscar sesiones por nombre" aria-label="Buscar sesiones por nombre" hidden />
               <ul class="chat-list" id="code-list"></ul>
               <button class="side-section" id="btn-code-folders" type="button" aria-controls="code-folders" aria-expanded="true">
                 <span>Carpetas</span>

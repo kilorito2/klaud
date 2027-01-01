@@ -7,6 +7,7 @@ import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts
 import { verArtefactos } from './library.js';
 import { addAttachments, dictar, importFolder, salirDeIncognito, startDraft } from './composer.js';
 import { openDevices } from './devices.js';
+import { aplicarFondo } from './fondo.js';
 import { abrirPerfil, pintarFotoLateral, tienePerfil } from './profile.js';
 import { newProject } from './projects.js';
 import { openSearch } from './search.js';
@@ -265,16 +266,23 @@ function programarDescanso() {
 const SISTEMA = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const FAMILIAS = {
   predeterminada: SISTEMA, sistema: 'system-ui, sans-serif', serif: "'Newsreader', Georgia, serif",
+  bloques: `'Rusty Bloques', ${SISTEMA}`, consola: "'Cascadia Mono', Consolas, monospace", mano: "'Segoe Print', 'Comic Sans MS', cursive",
   atkinson: `'Atkinson Hyperlegible Next', ${SISTEMA}`, dislexia: `'OpenDyslexic', ${SISTEMA}`,
 };
 
-function aplicarFuentes({ fuenteInterfaz, fuenteRespuestas, fuenteCodigo, tamanoCodigo }) {
+function aplicarFuentes({ fuenteInterfaz, fuenteRespuestas, fuenteCodigo, tamanoCodigo, tamanoLetra, espaciadoLetra, interlineado, sombraLetra, colorLetra }) {
   const { style } = document.documentElement;
   const instalada = /^instalada:(.+)$/.exec(fuenteInterfaz ?? '')?.[1];
   style.setProperty('--fuente-interfaz', instalada ? `'${instalada}', ${SISTEMA}` : FAMILIAS[fuenteInterfaz] ?? SISTEMA);
   style.setProperty('--fuente-respuestas', FAMILIAS[fuenteRespuestas] ?? 'inherit');
   style.setProperty('--fuente-codigo', `${fuenteCodigo ? `'${fuenteCodigo}', ` : ''}Consolas, 'Cascadia Mono', monospace`);
   style.setProperty('--escala-codigo', String((Number(tamanoCodigo) || 12) / 12));
+  style.setProperty('--letra-mensaje', `${tamanoLetra ?? 15}px`);
+  style.setProperty('--letra-espacio', espaciadoLetra ? `${espaciadoLetra / 100}em` : 'normal');
+  style.setProperty('--letra-linea', String(interlineado ?? 1.6));
+  document.documentElement.classList.toggle('letra-sombra', sombraLetra === true);
+  if (colorLetra) style.setProperty('--texto', colorLetra);
+  else style.removeProperty('--texto');
 }
 
 // Apariencia: tema, ancho de la conversación y movimiento reducido.
@@ -288,6 +296,7 @@ function aplicarApariencia() {
   document.documentElement.classList.toggle('modo-transmision', data.ajustes.modoTransmision === true);
   document.documentElement.classList.toggle('mas-contraste', data.ajustes.contraste === 'aumentado');
   aplicarFuentes(data.ajustes);
+  aplicarFondo(data.ajustes);
   document.documentElement.dataset.codigoClaro = data.ajustes.temaCodigoClaro ?? 'claude';
   document.documentElement.dataset.codigoOscuro = data.ajustes.temaCodigoOscuro ?? 'claude';
   configurarAvisosAuto(data.ajustes.avisosAuto !== false);

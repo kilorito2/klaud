@@ -24,6 +24,7 @@ const duet = require('./duet');
 const uso = require('./uso');
 const suscripcion = require('./suscripcion');
 const avisos = require('./avisos');
+const fondo = require('./fondo');
 const perfil = require('./perfil');
 const variante = require('./variante');
 const actualizador = require('./actualizador');
@@ -1062,6 +1063,11 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
     datos.revocarPermisos(clave);
     return datos.verAjustes().mcpPermisos;
   }, true);
+
+  /* ---------- Fondo de pantalla ---------- */
+  atenderPedido('fondo:ver', () => fondo.ver());
+  atenderPedido('fondo:agregar', (_valor, win) => fondo.agregar(win), true);
+  atenderPedido('fondo:quitar', (id) => fondo.quitar(id), true);
 
   /* ---------- Perfil ---------- */
   atenderPedido('perfil:ver', () => perfil.ver());

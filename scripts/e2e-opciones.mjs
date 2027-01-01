@@ -150,7 +150,7 @@ const entorno = {
   ...process.env, RUSTY_DATA_DIR: dataDir, RUSTY_API_URL: `http://127.0.0.1:${apiPort}`, RUSTY_CLAUDE_CODE_SCRIPT: join(root, 'scripts', 'fake-claude-cli.mjs'),
   USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
   RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
-  RUSTY_VOZ_ARCHIVO: archivo('voz.jsonl'), RUSTY_GRABAR_ARCHIVO: archivo('pasos.json'), RUSTY_EDITORES_DIR: archivo('editores'),
+  RUSTY_VOZ_ARCHIVO: archivo('voz.jsonl'), RUSTY_GRABAR_ARCHIVO: archivo('pasos.json'), RUSTY_EDITORES_DIR: archivo('editores'), RUSTY_FONDO_ARCHIVO: archivo('Mi Vídeo.webm'),
   RUSTY_SSH_SCRIPT: join(root, 'scripts', 'fake-ssh.mjs'), RUSTY_SSH_NODE: process.execPath, PRUEBA_SSH_HOME: servidor, RUSTY_ACTUALIZAR: 'simular', RUSTY_GH_SCRIPT: join(root, 'scripts', 'fake-gh.mjs'), LOCALAPPDATA: join(home, 'local'), RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
 };
 for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
@@ -356,6 +356,63 @@ try {
     await foto('perfil');
     const exportada = readFileSync(await page.ipcResultado('perfil:exportar'), 'utf8');
     assert.ok(exportada.includes('Ana López') && !exportada.includes('<b>pan</b>'));
+
+    paso('Apariencia: fondo de pantalla y estilos de letra');
+    writeFileSync(archivo('Mi Vídeo.webm'), Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAobEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEyTbuMU6uEHFO7a1OsggoF7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjMuMS4xMDFXQYxMYXZmNjMuMS4xMDFEiYhAj0AAAAAAABZUrmvXrgEAAAAAAABO14EBc8WIR5xJ2P+VYKycgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ/pzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYzLjEuMTAxc3PVY8CLY8WIR5xJ2P+VYKxnyKBFo4dFTkNPREVSRIeTTGF2YzYzLjEuMTAxIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDEuMDAwMDAwMDAwAB9DtnVITueBAKNDmIEAAIBQFwCdASpAACQAAEcIhYWIhYSIAgIMkD+AP6AmdHBdWzhn4k/qr8BNFfi32G/T3LWOCP5F+GP9m97fMKfyD8Me0D5gf4D/J/8B/kver/gP8z6wH+yf1vrAfQB/VX0hv1V+AH9cP8L/bvgB/kP9MzAHsu/of4tfq7Zt5Tz8O/yrzC/9a/Iqe3eIXUC/hn8d/uH5s/2zkJf0r9r7zn0kkdmKGqutIiiBUMeRe6C5exOSAzL7J5oqNVmouAM/QL9qS8c5yVAA/v/xbgPCO1/0gY+rn48oZ4N1zfuMrDEXOCb+EfkeGd/fPEB/uNyzw3De9tHgNHPS8ij50OwefBEiFCXseWcTBDY3Dl7UpMlGv7DH7KnNojgqXig96QYl3YueUM6smGL8q/+kFotRrJCg9AycTOP6l/Q//F0dyKvVzQO3lOsDrfITGvX6Q/2ThWg6RDjvUWuChX9WfHFw///4PTS94Wlijf+U0WPBuaSHFVyh8S57dyD/xXxf/aYf/3bU1X9dFNj4WAEO0+klJForV1m4KIIwl1J7xOUVedFQrkd3yfycBZhwT6+s5LiZG3amQr8gcfaFBol1uhpmCdpeK0ursYaP/EBlMN+2XoTMCjZsPxdEsXaFwt/8dAc1Q9csfMMxy+OCBU5C5nFAAsnpj//+rx9RgUu5HNxjseQ4N5/24A3b0E84LYNb52X0LDbr5Rxv+Z//5p459n99zN8ngnQHVYACOzUtoVxHlYQQuNatNeZOCVDCVDOIdwmUKL2TB223wlk48rFigQVoSwofjjRpFhF+2S8+6JAqzw0ZnC8GoAR8SiwLaBN2oAd4s7XxlusHlNvRjv/r3HaqbRUMAAAAa2Azfzbb0eN83Zb49VW3m3AayqcxmLapeGZDpDn8z+NW9Fld9T2f2vvN2bsolPwRwASNcgf7RckU9oAc/UtdXrqHwnHzJPHNB6btULk1pwPeqVeYPhQRpX/+/5Sr5rZSWdB6IZRRnzMaVFLz6xH/ESHgnuZgFEfpQWeyaPDCDQg4R3UqcTV3g2hVi56TBe875xQ6P//7AuqpKcjwkXwUNoa0ad2zXP+cIVoGIs1UHpPvpz//p0nupVFxiBh4dzVoyYAHomilYPsL0V1Hx0Ez+SV6NgK7RHzVbEXCtE5Hdnnr+RUZvqEOnxKySeJzbqr54Y6rTI3Fmbgnq7At6P3S6uKCzlzpRAscsGJmB+DGgIH2YpgAo0EigQDIADEEAAAQEAAYDPv8TsBUAO7H+nNyofqqpmsIy08sAqiIzbdOpLkchGuxxcHw8k8AsPvQYum5Ij/QPdYTNmMb2YTnk8EuZyHn/tCJjgu59oM0Tgtf/4reXMcTgt/63gkvbrb4QtVsGrk1uhhJoKZN26PIF7qo+jPzwLlriwoAaJj7aSEF950SxQyYJjth2ELWCZ7mKEDe4JDaJkMJ5Rn8Bv8gBH+bJPq0vwur4d0QuADhO83tTTMXZiaMq2EyG/+yHBfgIQtLoVEwqPTZwSRvgnDc1fRG0wfVgz60foTZdl3JLJIAY+xQtSSF6zOi1zHQEdDrzAA+wAAArUAAGwBtAAN+AAAAA0AAAAG/AwAvAAmADDwAAIwFYBm4QAA6YACjQTOBAZAAMQMABhAQABgG9if+HIQqBZKBuDsvIHoZxTvpxMs8nuxLCyxBJ/pNz0bD5lTPdWLcnVi7QQY7+PIhMVhh+YiPwWv/bX/5Y2KkV4i/Qq4wC1//iuTKicpQtTiOVAC7qFBx3aKYchrvwH2gBZ+js3mAlcGmsP7vgXyQsA0zyzoS0klVnwhUsFczkLtO9yQofod+VZMq4L4tSpbgi5E9sR1SBvnfMAWNZ6JS8wL6PddKH+h7El6OShaYdakK+v/bYcGgyWusTH20kIBow4HMmhkkb4MOj94IavWwrgbJzASft0uQr6m3saBeRG3yP4BoSvWwGBx7sUhwBmJooC8xVg/k3L2ABUAAAAJHRAAaYAT9QJwEOdO4wAAAwAKRv4BgdQEgALwDvtUO9AnyeAAJcAAAo0EkgQJYANECAAAQEAAYBBwHigBYYGTmxHeYsb/uENDLPJex/lLC3tuvtI06nPjIlrbOrF2ggx3rpdZMIFhjYf81aGTcqry8ivA2w+rX/+K9eysOYoW0rc1HAUC2GNXJrdExSFkMMaX757oz2Ix/Wv/9m6YfKFA/3wMN2YIoz/lSmyD495jIcyO8mtIX/Ba5/xqOCQ2gOWyeXbdQb6VHOvHCFtBQrfRtA9zMeQL19A7MMdW7OIDQik3xoReuhumCe3g9ZwC1tHRiRqdQA6Tol9OSd/9SoZxaEiFWn/88Jq+PIlJuC8Cjo5xSy4FAe4pxF4MJQ9GS0hrL9mCQAAAABNHfNmAAByiRgAAAATwAANIABJEAA8CQEHxAAAHKASRGAMAAAFugAKNBK4EDIADRAgAAEBAAGAHt8HCQlACn1gdJD60A+7pAyzyMG/iBL88xdOyLGvSAup1hM9Y0/4mO7TFTG0MguP/AdyNFxfwj3HwKYJH4XBZVyTMOi1//kB/uuaobUR1JUh7398EyyvBjg134EbBwH/Y2h8ZaUvemcQNnRz81OX4cC/ZehDW9zMtoHUO+U8Q2D70TZWgBbA/xdFGxP7zOAnTTjfSmTizk7Ttj0HqEN9veh4850wxSI8Tv/yPkbLBABUDHHcqWmhF7cRW5FLrXsMwKzIK1pJV/DEbq+Hs1ALl6lnMyTv/oeCHhC1n/4ZkAek8bandWhbI70lQwOd7AYh5aTsnERbMAAE/UAAHyYAAAAMy2gSBeAANACQAAAAABaywEgAAADVAAVgAA4QAAHFO7a5G7j7OBALeK94EB8YIBsfCBAw==', 'base64'));
+    const fondoPuesto = () => page.eval(`document.querySelector('#fondo-pantalla .fondo-dibujo')?.outerHTML.slice(0, 90) ?? ''`);
+    const cuadro = () => page.eval(`document.querySelector('#fondo-pantalla canvas').toDataURL().slice(-4000)`);
+    await abrirSeccion('apariencia', 'Fondo de pantalla');
+    assert.equal(await fondoPuesto(), '');
+    for (const nombre of ['Aurora', 'Estrellas', 'Lluvia', 'Atardecer', 'Mundo de bloques']) {
+      await page.clickTexto('.fondo-ficha', nombre);
+      await until(`fondo ${nombre}`, () => page.eval(`document.querySelector('.fondo-ficha[aria-pressed=true]').innerText.trim() === ${JSON.stringify(nombre)} && Boolean(document.querySelector('#fondo-pantalla .fondo-dibujo'))`));
+    }
+    const primerCuadro = await cuadro();
+    await until('el fondo se mueve', async () => (await cuadro()) !== primerCuadro);
+    await foto('fondo-configuracion');
+    await cerrarConfig();
+    await foto('fondo-bloques');
+    await ajustar({ fondoMovimiento: false });
+    const quieto = await cuadro();
+    await new Promise((listo) => setTimeout(listo, 400));
+    assert.equal(await cuadro(), quieto, 'Sin movimiento queda quieto');
+    await ajustar({ tema: 'light', fondo: 'atardecer' });
+    await foto('fondo-claro');
+    await ajustar({ tema: 'dark', fondo: 'propio:../../datos.json', fondoVelo: 500 });
+    assert.deepEqual([(await todo()).ajustes.fondo, (await todo()).ajustes.fondoVelo], ['atardecer', 60]);
+    // Un video propio: se copia, se reproduce y se puede quitar.
+    await abrirSeccion('apariencia', 'Fondo de pantalla');
+    await ajustar({ fondoMovimiento: true });
+    await page.clickTexto('.fondo-ficha', 'Elegir archivo…');
+    await until('video de fondo andando', () => page.eval(`(() => { const v = document.querySelector('#fondo-pantalla video'); return Boolean(v && !v.paused && v.readyState >= 2 && v.videoWidth === 64); })()`));
+    await until('el video da la vuelta', () => page.eval(`(() => { const v = document.querySelector('#fondo-pantalla video'); window.__mayor = Math.max(window.__mayor ?? 0, v.currentTime); return window.__mayor > 0.5 && v.currentTime < window.__mayor - 0.3; })()`));
+    assert.match((await todo()).ajustes.fondo, /^propio:[a-z0-9]+-mi-video\.webm$/);
+    await page.click('.fondo-quitar');
+    await page.clickTexto('dialog[open] .btn-danger', 'Quitar');
+    await until('fondo quitado', async () => (await todo()).ajustes.fondo === 'ninguno' && !(await fondoPuesto()));
+    assert.equal(await page.eval(`document.querySelectorAll('.fondo-propio').length`), 0);
+    assert.ok(existsSync(archivo('Mi Vídeo.webm')), 'El original no se toca');
+    // Estilos de letra.
+    await page.click('.letra-bloques');
+    await until('letra de bloques', async () => (await estilo('body', 'fontFamily')).startsWith('"Rusty Bloques"'));
+    assert.ok(await page.eval(`document.fonts.load("16px 'Rusty Bloques'", 'ñ').then((f) => f.length > 0)`));
+    assert.equal(await page.eval(`document.querySelector('.letra-ficha[aria-pressed=true]').innerText.trim().endsWith('Bloques')`), true);
+    await page.eval(`document.querySelector('.letra-lista').scrollIntoView()`);
+    await foto('letra-bloques');
+    await cerrarConfig();
+    await ajustar({ fondo: 'bloques' });
+    await page.click('#list-recent .side-item');
+    await until('chat abierto', () => page.eval(`document.querySelectorAll('#app .message').length > 1`));
+    assert.equal(await estilo('#app .message', 'fontSize'), '18px');
+    await foto('fondo-chat');
+    await ajustar({ fondo: 'ninguno' });
+    await abrirSeccion('apariencia', 'Fuente de la interfaz');
+    await ajustar({ colorLetra: '#ffcc00', tamanoLetra: 20, espaciadoLetra: 5, interlineado: 1.8 });
+    assert.equal(await estilo('body', 'color'), 'rgb(255, 204, 0)');
+    assert.equal(await page.eval(`document.documentElement.style.getPropertyValue('--letra-mensaje')`), '20px');
+    await page.click('.letra-clasica');
+    await until('letra clásica', async () => (await estilo('body', 'color')) === 'rgb(237, 237, 237)');
+    await cerrarConfig();
 
     paso('Apariencia: fuentes, código, contraste, atajos de una tecla y dictado');
     await page.click('.side-nav .side-item[data-id="crear"]');

@@ -10,6 +10,7 @@ const idioma = require('./idioma');
 const acerca = require('./acerca');
 const chats = require('./chats');
 const artefactos = require('./artefactos');
+const fondo = require('./fondo');
 const navegador = require('./navegador');
 const datos = require('./datos');
 const variante = require('./variante');
@@ -73,7 +74,7 @@ function ajustarBarra(win) {
   // El incógnito oficial tiene marco claro y panel oscuro, sea cual sea el tema.
   const base = marcoIncognito.has(win)
     ? { color: '#efefef', symbolColor: '#191919', height: 50 }
-    : (oscurecidas.has(win) ? paleta.barraDiálogo : paleta.barra);
+    : (oscurecidas.has(win) ? paleta.barraDiálogo : { ...paleta.barra, ...(datos.verAjustes().fondo !== 'ninguno' && { color: '#00000000' }) });
   const height = Math.round(base.height * win.webContents.getZoomFactor());
   try {
     win.setTitleBarOverlay({ ...base, height });
@@ -583,6 +584,7 @@ app.whenReady().then(async () => {
     }
   });
   artefactos.iniciar();
+  fondo.iniciar();
   avisos.iniciar({ ventana: () => mainWindow, abrir: (destino) => mostrarPrincipal(destino) });
   energia.iniciar({ trabajando: chats.trabajando });
   await chats.iniciar({

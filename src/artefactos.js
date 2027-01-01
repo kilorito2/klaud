@@ -22,7 +22,11 @@ const vistas = new Map();
 
 // Tiene que llamarse antes de que la app esté lista.
 function registrarEsquema() {
-  protocol.registerSchemesAsPrivileged([{ scheme: ESQUEMA, privileges: { standard: true, secure: true } }]);
+  // Solo se puede llamar una vez: acá va también el del fondo de pantalla (fondo.js).
+  protocol.registerSchemesAsPrivileged([
+    { scheme: ESQUEMA, privileges: { standard: true, secure: true } },
+    { scheme: 'fondo', privileges: { standard: true, secure: true, stream: true } },
+  ]);
 }
 
 function iniciar() {

@@ -17,6 +17,7 @@ import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, rein
 import { attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
+import { agrupar, carpetaDe, claveCarpeta, CUMPLE, estadoDe, filtrar, hayFiltro, VACIO } from './filtro-sesiones.js';
 import { alSumarse, entrar } from './movimiento.js';
 import { revelador } from './revelar.js';
 import { pintarVelocidad, velocimetro } from './velocimetro.js';
@@ -704,15 +705,118 @@ let verArchivadas = false;
 
 // Cómo está cada sesión, siempre en el mismo casillero (donde aparece «…» al pasar el mouse).
 const marca = (titulo, contenido) => h('span', { class: 'marca-fila', role: 'img', title: titulo, 'aria-label': titulo }, contenido);
+const estadoSesion = (sesion) => estadoDe(sesion, sesion.cliId ? (data.remoto?.sesiones ?? []).find((r) => r.sessionId === sesion.cliId) : null);
+const MARCAS = {
+  espera: ['Espera tu permiso', () => h('span', { class: 'viva-punto espera' })],
+  trabajando: ['Trabajando', () => h('span', { class: 'punto-trabajo' })],
+  'sin-nube': ['Abierta en una terminal, pero no se pudo conectar con la nube', () => icon('aviso', 'tiny')],
+  activa: ['Sesión activa', () => icon('pantalla', 'tiny')],
+  cerrada: ['La sesión ya no está activa', () => icon('pantalla-no', 'tiny')],
+};
 function marcaSesion(sesion) {
-  const remota = sesion.cliId ? (data.remoto?.sesiones ?? []).find((r) => r.sessionId === sesion.cliId) : null;
-  if (sesion.esperando) return marca('Espera tu permiso', h('span', { class: 'viva-punto espera' }));
-  if (sesion.enCurso || remota?.estado === 'busy') return marca('Trabajando', h('span', { class: 'punto-trabajo' }));
-  if (data.variante === 'distribuible') return null; // No sigue terminales: no hay qué mostrar.
-  if (sesion.sinNube) return marca('Abierta en una terminal, pero no se pudo conectar con la nube', icon('aviso', 'tiny'));
-  if (sesion.viva || remota) return marca('Sesión activa', icon('pantalla', 'tiny'));
-  return marca('La sesión ya no está activa', icon('pantalla-no', 'tiny'));
+  const estado = estadoSesion(sesion);
+  // La edición distribuible no sigue terminales: no hay más que mostrar.
+  if (data.variante === 'distribuible' && !['espera', 'trabajando'].includes(estado)) return null;
+  const [titulo, dibujo] = MARCAS[estado];
+  return marca(titulo, dibujo());
 }
+
+/* ---------- Filtro de la lista ---------- */
+
+const LISTA_GUARDADA = 'rusty.sesiones.lista';
+// Cómo se agrupa y ordena queda guardado; los filtros no, para que al abrir Rusty no falten sesiones.
+const verLista = { agrupar: 'nada', orden: 'actividad', ...JSON.parse(localStorage.getItem(LISTA_GUARDADA) ?? '{}') };
+let filtro = { ...VACIO };
+const ESTADOS_FILTRO = [['activas', 'Activas'], ['trabajando', 'Trabajando'], ['espera', 'Esperan tu permiso'], ['sin-nube', 'Sin conexión con la nube'], ['cerradas', 'Cerradas'], ['sinleer', 'Sin leer']];
+const ACTIVIDAD = [[null, 'Cualquier momento'], ['hoy', 'Hoy'], ['semana', 'Últimos 7 días'], ['mes', 'Últimos 30 días']];
+const AGRUPAR = [['nada', 'Sin agrupar'], ['fecha', 'Fecha'], ['estado', 'Estado'], ['carpeta', 'Carpeta']];
+const ORDENAR = [['actividad', 'Última actividad'], ['creacion', 'Fecha de creación'], ['nombre', 'Nombre']];
+const GRUPOS = { hoy: 'Hoy', ayer: 'Ayer', semana: 'Últimos 7 días', mes: 'Últimos 30 días', antes: 'Más antiguas', espera: 'Esperan tu permiso', trabajando: 'Trabajando', activa: 'Activas', 'sin-nube': 'Sin conexión con la nube', cerrada: 'Cerradas' };
+const nombreDe = (opciones, valor) => opciones.find(([id]) => id === valor)?.[1];
+const buscarSesion = $('#code-filtro-texto');
+
+function cambiarFiltro(cambios) {
+  filtro = { ...filtro, ...cambios };
+  renderSesiones();
+}
+function cambiarLista(cambios) {
+  Object.assign(verLista, cambios);
+  localStorage.setItem(LISTA_GUARDADA, JSON.stringify(verLista));
+  renderSesiones();
+}
+function quitarFiltros() {
+  buscarSesion.value = '';
+  buscarSesion.hidden = true;
+  cambiarFiltro(VACIO);
+}
+const alternar = (lista, valor) => (lista.includes(valor) ? lista.filter((otro) => otro !== valor) : [...lista, valor]);
+
+// Carpetas con sesiones, la más usada primero. Con el mismo nombre se distinguen por la ruta.
+function carpetasConSesiones() {
+  const mapa = new Map();
+  for (const sesion of (data.codigo?.sesiones ?? []).filter((una) => Boolean(una.archivada) === verArchivadas)) {
+    const ruta = carpetaDe(sesion);
+    const clave = claveCarpeta(ruta);
+    mapa.set(clave, { clave, ruta, cuantas: (mapa.get(clave)?.cuantas ?? 0) + 1 });
+  }
+  return [...mapa.values()].sort((a, b) => b.cuantas - a.cuantas);
+}
+const nombreCarpeta = (clave) => base(carpetasConSesiones().find((una) => una.clave === clave)?.ruta ?? clave);
+
+function menuFiltro() {
+  const volver = ['hr', { label: 'Volver', back: true }];
+  const todas = data.codigo?.sesiones ?? [];
+  const lista = todas.filter((sesion) => Boolean(sesion.archivada) === verArchivadas);
+  const cuantas = (cual) => String(lista.filter((sesion) => CUMPLE[cual](sesion, estadoSesion(sesion))).length);
+  const archivadas = todas.filter((sesion) => sesion.archivada).length;
+  const estados = data.variante === 'distribuible' ? ESTADOS_FILTRO.filter(([id]) => ['trabajando', 'espera', 'sinleer'].includes(id)) : ESTADOS_FILTRO;
+  const elegir = (titulo, opciones, actual, cambiar) => [{ heading: titulo }, ...opciones.map(([id, label]) => ({ label, checked: actual === id, action: () => cambiar(id) })), ...volver];
+  return [
+    { heading: 'Estado' },
+    { label: 'Todas', checked: !filtro.estados.length && !verArchivadas, mantener: true, action: () => { verArchivadas = false; cambiarFiltro({ estados: [] }); } },
+    ...estados.map(([id, label]) => ({ label, shortcut: cuantas(id), checked: filtro.estados.includes(id), mantener: true, action: () => cambiarFiltro({ estados: alternar(filtro.estados, id) }) })),
+    { label: 'Archivadas', shortcut: String(archivadas), checked: verArchivadas, mantener: true, disabled: !archivadas, action: () => { verArchivadas = !verArchivadas; renderSesiones(); } },
+    'hr',
+    { label: 'Carpeta', icon: 'carpeta', detail: filtro.carpetas.map(nombreCarpeta).join(', ') || 'Todas', detallePropio: filtro.carpetas.length > 0, submenu: () => [
+      { buscar: 'Buscar carpetas' },
+      ...carpetasConSesiones().map(({ clave, ruta, cuantas: n }) => ({ label: base(ruta), propio: true, detail: verCarpeta(ruta), detallePropio: true, shortcut: String(n), checked: filtro.carpetas.includes(clave), mantener: true, action: () => cambiarFiltro({ carpetas: alternar(filtro.carpetas, clave) }) })),
+      ...volver] },
+    { label: 'Última actividad', icon: 'programadas', detail: nombreDe(ACTIVIDAD, filtro.actividad), submenu: elegir('Última actividad', ACTIVIDAD, filtro.actividad, (actividad) => cambiarFiltro({ actividad })) },
+    { label: 'Buscar por nombre', icon: 'buscar', action: () => { buscarSesion.hidden = false; abiertosUi.recientes = true; renderSesiones(); buscarSesion.focus(); } },
+    'hr',
+    { label: 'Agrupar por', icon: 'lista', detail: nombreDe(AGRUPAR, verLista.agrupar), submenu: elegir('Agrupar por', AGRUPAR, verLista.agrupar, (valor) => cambiarLista({ agrupar: valor })) },
+    { label: 'Ordenar por', icon: 'orden', detail: nombreDe(ORDENAR, verLista.orden), submenu: elegir('Ordenar por', ORDENAR, verLista.orden, (valor) => cambiarLista({ orden: valor })) },
+    ...(hayFiltro(filtro) ? ['hr', { label: 'Quitar filtros', icon: 'cerrar', action: quitarFiltros }] : []),
+  ];
+}
+
+const botonFiltro = $('#btn-code-filtro');
+botonFiltro.addEventListener('click', () => openMenu(botonFiltro, menuFiltro, { className: 'menu-filtro' }));
+buscarSesion.addEventListener('input', () => cambiarFiltro({ texto: buscarSesion.value }));
+buscarSesion.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  event.stopPropagation();
+  buscarSesion.value = '';
+  buscarSesion.hidden = true;
+  cambiarFiltro({ texto: '' });
+  botonFiltro.focus({ focusVisible: false });
+});
+
+// Qué se está filtrando, para que nunca parezca que faltan sesiones.
+function resumenFiltro(cuantas, total) {
+  const partes = [
+    ...filtro.estados.map((id) => h('span', {}, nombreDe(ESTADOS_FILTRO, id))),
+    ...filtro.carpetas.map((clave) => h('span', { 'data-propio': '' }, nombreCarpeta(clave))),
+    filtro.actividad && h('span', {}, nombreDe(ACTIVIDAD, filtro.actividad)),
+    filtro.texto.trim() && h('span', { 'data-propio': '' }, `«${filtro.texto.trim()}»`),
+  ].filter(Boolean);
+  return h('li', { class: 'filtro-resumen' },
+    h('span', { class: 'clip' }, partes.flatMap((parte, i) => (i ? [' · ', parte] : [parte]))),
+    h('span', { class: 'filtro-cuantas', title: 'Sesiones que coinciden' }, `${cuantas}/${total}`),
+    iconButton('cerrar', 'Quitar filtros', quitarFiltros, 'side-action'));
+}
+
+let sesionesVisibles = [];
 const sesionesNuevas = alSumarse();
 
 function renderSesiones() {
@@ -720,10 +824,17 @@ function renderSesiones() {
   const archivadas = todas.filter((sesion) => sesion.archivada);
   if (archivadas.length === 0) verArchivadas = false;
   const sesiones = verArchivadas ? archivadas : todas.filter((sesion) => !sesion.archivada);
+  const opciones = { estado: estadoSesion, orden: verLista.orden };
+  const grupos = agrupar(filtrar(sesiones, filtro, opciones), verLista.agrupar, opciones);
+  sesionesVisibles = grupos.flatMap((grupo) => grupo.sesiones);
+  const filtrando = hayFiltro(filtro);
+  botonFiltro.classList.toggle('activo', filtrando || verArchivadas);
   codeList.replaceChildren(
-    ...(sesiones.length === 0
-      ? [h('li', { class: 'list-empty' }, 'Todavía no hay sesiones')]
-      : sesiones.map((sesion) => {
+    ...(filtrando ? [resumenFiltro(sesionesVisibles.length, sesiones.length)] : []),
+    ...(sesionesVisibles.length === 0 ? [h('li', { class: 'list-empty' }, filtrando ? 'Ninguna sesión coincide con el filtro' : 'Todavía no hay sesiones')] : []),
+    ...grupos.flatMap(({ clave, sesiones: suyas }) => [
+      clave !== null && h('li', { class: 'list-grupo', 'data-propio': verLista.agrupar === 'carpeta' ? '' : null, title: verLista.agrupar === 'carpeta' ? verCarpeta(carpetaDe(suyas[0])) : null }, verLista.agrupar === 'carpeta' ? base(carpetaDe(suyas[0])) : GRUPOS[clave]),
+      ...suyas.map((sesion) => {
           const actualEsta = enCode() && sesion.id === actualId;
           const mas = iconButton('puntos', `Opciones de ${sesion.titulo}`, () => openMenu(mas, menuSesion(sesion)), 'row-more');
           return h(
@@ -738,7 +849,7 @@ function renderSesiones() {
             ),
             mas,
           );
-        })),
+        })]).filter(Boolean),
     ...(archivadas.length ? [h('li', { class: 'chat-row' }, h('button', { class: 'side-item suave', onclick: () => { verArchivadas = !verArchivadas; renderSesiones(); } },
       icon(verArchivadas ? 'flecha-izq' : 'archivo', 'tiny'), h('span', { class: 'clip' }, verArchivadas ? 'Volver a recientes' : `Archivadas (${archivadas.length})`)))] : []),
   );
@@ -1470,7 +1581,7 @@ window.addEventListener('code-orden', async ({ detail }) => {
     else toast('Abre una sesión para llevarla a otra ventana.');
   }
   if (orden === 'sesion-anterior' || orden === 'sesion-siguiente') {
-    const lista = (data.codigo?.sesiones ?? []).filter((sesion) => !sesion.archivada);
+    const lista = sesionesVisibles; // el mismo orden y filtro que se ve en la barra
     if (lista.length === 0) return;
     const indice = lista.findIndex((sesion) => sesion.id === actualId);
     const paso = orden === 'sesion-anterior' ? -1 : 1;

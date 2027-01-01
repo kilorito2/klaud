@@ -43,6 +43,16 @@ const AJUSTES = {
   tamanoCodigo: 12,
   temaCodigoClaro: 'claude',
   temaCodigoOscuro: 'claude',
+  tamanoLetra: 15, // de los mensajes, en px
+  espaciadoLetra: 0, // en centésimas de eme
+  interlineado: 1.6,
+  sombraLetra: false,
+  colorLetra: '', // vacío: el del tema
+  fondo: 'ninguno', // uno de los de renderer/fondo.js o «propio:archivo»
+  fondoMovimiento: true,
+  fondoVelo: 60, // % que tapa el color del tema, para que se lea
+  fondoDesenfoque: 0,
+  fondoAjuste: 'cubrir',
   vozLectura: '', // nombre de una voz de Windows; vacío: la primera del idioma
   velocidadVoz: 1,
   aprobarPorVoz: false,
@@ -85,9 +95,10 @@ const AJUSTES = {
 
 const AVISOS = ['banner', 'insignia', 'no'];
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
-const FUENTES = ['predeterminada', 'sistema', 'atkinson', 'dislexia'];
+const FUENTES = ['predeterminada', 'sistema', 'atkinson', 'dislexia', 'bloques', 'consola', 'mano'];
 // Qué valores acepta cada ajuste. Lo que no pasa la regla se ignora y queda como estaba.
 const una = (opciones) => (valor) => (opciones.includes(valor) ? valor : undefined);
+const entre = (desde, hasta) => (valor) => (Number.isInteger(valor) && valor >= desde && valor <= hasta ? valor : undefined);
 const logico = (valor) => (typeof valor === 'boolean' ? valor : undefined);
 const texto = (largo) => (valor) => (typeof valor === 'string' ? valor.trim().slice(0, largo) : undefined);
 const hora = (valor) => (HORA.test(valor) ? valor : undefined);
@@ -108,6 +119,14 @@ const REGLAS = {
   avisoCode: una(AVISOS),
   temaCodigoClaro: una(['claude', 'github', 'solarized', 'ninguno']),
   temaCodigoOscuro: una(['claude', 'github', 'monokai', 'ninguno']),
+  tamanoLetra: entre(12, 24),
+  espaciadoLetra: una([-2, 0, 2, 5, 10]),
+  interlineado: una([1.4, 1.6, 1.8, 2]),
+  colorLetra: (valor) => (valor === '' || /^#[0-9a-f]{6}$/i.test(valor) ? valor : undefined),
+  fondo: (valor) => (/^(ninguno|bloques|aurora|estrellas|lluvia|atardecer|oceano|bosque|noche|propio:[a-z0-9-]{1,80}\.(png|jpe?g|webp|avif|gif|mp4|webm))$/.test(valor) ? valor : undefined),
+  fondoVelo: entre(0, 90),
+  fondoDesenfoque: entre(0, 30),
+  fondoAjuste: una(['cubrir', 'contener', 'mosaico']),
   vozLectura: texto(120),
   velocidadVoz: (valor) => ([0.75, 1, 1.25, 1.5, 2].includes(Number(valor)) ? Number(valor) : undefined),
   recuerdos: texto(20_000),
@@ -129,7 +148,7 @@ const REGLAS = {
 for (const clave of ['chatConectores', 'chatSkills', 'recientesOcultos']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
-for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'aprobarPorVoz', 'chromeChat', 'llamarAtencion', 'silencioActivo',
+for (const clave of ['sombraLetra', 'fondoMovimiento', 'conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'aprobarPorVoz', 'chromeChat', 'llamarAtencion', 'silencioActivo',
   'ejecutarAlInicio', 'mantenerActiva', 'enterNuevaLinea', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
