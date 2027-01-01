@@ -59,6 +59,8 @@ function verPlugin({ id, nombre, marketplace, descripcion, version, instalacione
   };
 }
 
+const nombres = (carpeta, sub, vale) => { try { return fs.readdirSync(path.join(carpeta, sub), { withFileTypes: true }).filter(vale).slice(0, 60).map(({ name }) => name.replace(/\.md$/, '')); } catch { return []; } };
+
 // Qué trae un plugin instalado, mirando su carpeta.
 function contenido(carpeta, plugin) {
   const contar = (sub, vale) => { try { return fs.readdirSync(path.join(carpeta, sub), { withFileTypes: true }).filter(vale).length; } catch { return 0; } };
@@ -66,6 +68,11 @@ function contenido(carpeta, plugin) {
   return {
     skills: contar('skills', (entrada) => entrada.isDirectory()), comandos: contar('commands', md), agentes: contar('agents', md),
     conectores: Object.keys(plugin.mcpServers ?? {}).length,
+    automatizaciones: fs.existsSync(path.join(carpeta, 'hooks', 'hooks.json')) ? 1 : 0,
+    nombres: {
+      skills: nombres(carpeta, 'skills', (entrada) => entrada.isDirectory()), comandos: nombres(carpeta, 'commands', md), agentes: nombres(carpeta, 'agents', md),
+      conectores: Object.keys(plugin.mcpServers ?? {}).slice(0, 60),
+    },
   };
 }
 
@@ -207,7 +214,9 @@ async function conectoresCuenta(fresco) {
   return leyendoCuenta;
 }
 
-const verCuenta = async (fresco) => (await conectoresCuenta(fresco)).map(({ nombre, estado, herramientas }) => ({ nombre, estado, herramientas: herramientas.map((tool) => tool.nombre) }));
+const verCuenta = async (fresco) => (await conectoresCuenta(fresco)).map(({ nombre, clave, config, estado, herramientas }) => ({
+  nombre, clave, estado, lugar: mismaDireccion(config?.url), herramientas: herramientas.map((tool) => tool.nombre), leen: herramientas.filter((tool) => tool.soloLee).map((tool) => tool.nombre),
+}));
 
 const elegidosDeCuenta = ({ chatConectores }) => (recordarCuenta()?.conectores ?? []).filter(({ nombre, config }) => config && chatConectores.includes(nombre));
 
@@ -317,7 +326,125 @@ function abrirSkill(id) {
   return shell.openPath(carpeta).then((error) => { if (error) throw new Error(error); });
 }
 
+/* ---------- Marketplaces, plugins propios y subidos ---------- */
+
+const soloPersonal = () => { if (variante.distribuible) throw new Error('Esta edición no usa los plugins de Claude Code.'); };
+const marketplaces = () => (variante.distribuible ? [] : Object.entries(leerJson(path.join(carpetaClaude(), 'plugins', 'known_marketplaces.json')) ?? {}).map(([nombre, { source } = {}]) => ({
+  nombre, origen: texto(source?.repo ?? source?.url ?? source?.path ?? '', 300),
+})));
+
+// Una dirección https, un repositorio de GitHub (dueño/repo) o una carpeta de esta computadora.
+async function agregarMarketplace(origen) {
+  soloPersonal();
+  origen = String(origen ?? '').trim();
+  const vale = /^https:\/\/\S+$/.test(origen) || /^[\w.-]+\/[\w.-]+(#[\w./-]+)?$/.test(origen) || (path.isAbsolute(origen) && fs.existsSync(origen));
+  if (!vale || origen.startsWith('-')) throw new Error('Escribí un repositorio de GitHub (dueño/repositorio), una dirección https o la ruta de una carpeta.');
+  await cli(['marketplace', 'add', origen]);
+  return ver({ fresco: true });
+}
+
+async function quitarMarketplace(nombre) {
+  soloPersonal();
+  if (!marketplaces().some((uno) => uno.nombre === nombre)) throw new Error('Ese marketplace ya no está.');
+  await cli(['marketplace', 'remove', nombre]);
+  return ver({ fresco: true });
+}
+
+const NOMBRE_PLUGIN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+// El esqueleto de un plugin nuevo, en la carpeta de Skills: Claude Code lo carga solo.
+async function crear({ nombre, descripcion = '' } = {}) {
+  soloPersonal();
+  if (!NOMBRE_PLUGIN.test(nombre ?? '')) throw new Error('El nombre va en minúsculas, con números y guiones.');
+  const carpeta = path.join(carpetaSkills(), nombre);
+  if (fs.existsSync(carpeta)) throw new Error('Ya hay una Skill o un plugin con ese nombre.');
+  const detalle = texto(descripcion, 300);
+  await cli(['init', nombre, '--with', 'skills', ...(detalle ? [`--description=${detalle}`] : [])]);
+  await shell.openPath(carpeta);
+  return ver({ fresco: true });
+}
+
+// Lo que se sube queda en un marketplace propio de Rusty, dentro de sus datos.
+const SUBIDOS = 'subidos-en-rusty';
+const MAX_SUBIDO = 50 * 1024 * 1024;
+const MAX_ARCHIVOS = 3000;
+let porSubir = null; // { ficha, origen, limpiar }
+
+function archivosDe(carpeta) {
+  let [bytes, cantidad] = [0, 0];
+  const recorrer = (lugar) => {
+    for (const entrada of fs.readdirSync(lugar, { withFileTypes: true })) {
+      if (['.git', 'node_modules'].includes(entrada.name)) continue;
+      const ruta = path.join(lugar, entrada.name);
+      if (entrada.isSymbolicLink()) throw new Error('El plugin tiene accesos directos a otras carpetas: no se puede subir así.');
+      if (entrada.isDirectory()) recorrer(ruta);
+      else { bytes += fs.statSync(ruta).size; cantidad += 1; }
+      if (bytes > MAX_SUBIDO || cantidad > MAX_ARCHIVOS) throw new Error('El plugin es demasiado grande.');
+    }
+  };
+  recorrer(carpeta);
+}
+
+function descomprimir(archivo) {
+  const AdmZip = require('adm-zip');
+  let entradas;
+  try { entradas = new AdmZip(archivo).getEntries().filter((una) => !una.isDirectory); } catch { throw new Error('No pude leer ese ZIP.'); }
+  if (entradas.length > MAX_ARCHIVOS || entradas.reduce((suma, una) => suma + una.header.size, 0) > MAX_SUBIDO) throw new Error('El plugin es demasiado grande.');
+  const destino = fs.mkdtempSync(path.join(app.getPath('temp'), 'rusty-plugin-'));
+  for (const una of entradas) {
+    const ruta = path.resolve(destino, una.entryName);
+    // Ningún archivo puede salir de la carpeta temporal.
+    if (!ruta.startsWith(destino + path.sep)) { fs.rmSync(destino, { recursive: true, force: true }); throw new Error('Ese ZIP no es seguro: intenta escribir fuera de su carpeta.'); }
+    fs.mkdirSync(path.dirname(ruta), { recursive: true });
+    fs.writeFileSync(ruta, una.getData());
+  }
+  return destino;
+}
+
+const descartar = () => { if (porSubir?.limpiar) fs.rmSync(porSubir.limpiar, { recursive: true, force: true }); porSubir = null; };
+
+// Primero se mira qué es; recién se instala cuando la persona lo confirma.
+function prepararSubida(ruta) {
+  soloPersonal();
+  descartar();
+  const limpiar = fs.statSync(ruta).isDirectory() ? null : descomprimir(ruta);
+  try {
+    let origen = limpiar ?? ruta;
+    const hijos = fs.readdirSync(origen);
+    // Un ZIP suele traer todo adentro de una sola carpeta.
+    if (limpiar && hijos.length === 1 && !hijos.includes('.claude-plugin')) origen = path.join(origen, hijos[0]);
+    const ficha = leerJson(path.join(origen, '.claude-plugin', 'plugin.json'));
+    if (!ficha || !NOMBRE_PLUGIN.test(ficha.name ?? '')) throw new Error('Ahí no hay un plugin: falta .claude-plugin/plugin.json con un nombre válido.');
+    archivosDe(origen);
+    porSubir = { ficha, origen, limpiar };
+    return { nombre: ficha.name, descripcion: texto(ficha.description), autor: texto(ficha.author?.name ?? ficha.author, 80), trae: contenido(origen, ficha) };
+  } catch (error) {
+    if (limpiar) fs.rmSync(limpiar, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function subir(nombre) {
+  soloPersonal();
+  if (!porSubir || porSubir.ficha.name !== nombre) throw new Error('Elegí el plugin de nuevo.');
+  const { ficha, origen } = porSubir;
+  const base = path.join(app.getPath('userData'), SUBIDOS);
+  const destino = path.join(base, 'plugins', nombre);
+  const manifiesto = path.join(base, '.claude-plugin', 'marketplace.json');
+  fs.rmSync(destino, { recursive: true, force: true });
+  fs.cpSync(origen, destino, { recursive: true, filter: (ruta) => !['.git', 'node_modules'].includes(path.basename(ruta)) });
+  descartar();
+  const otros = (leerJson(manifiesto)?.plugins ?? []).filter((uno) => uno.name !== nombre);
+  fs.mkdirSync(path.dirname(manifiesto), { recursive: true });
+  fs.writeFileSync(manifiesto, JSON.stringify({ name: SUBIDOS, owner: { name: 'Rusty' }, plugins: [...otros, { name: nombre, source: `./plugins/${nombre}`, description: texto(ficha.description) }] }, null, 2));
+  await cli(marketplaces().some((uno) => uno.nombre === SUBIDOS) ? ['marketplace', 'update', SUBIDOS] : ['marketplace', 'add', base]);
+  await cli(ACCIONES.instalar(`${nombre}@${SUBIDOS}`));
+  comandosVistos.clear();
+  return ver({ fresco: true });
+}
+
 module.exports = {
+  marketplaces, agregarMarketplace, quitarMarketplace, crear, prepararSubida, subir, descartar,
   ver, buscar, cambiar, abrirSkill, verCuenta, encabezado, nombreLindo,
   skillsDelChat: () => skillsDelChat().map(sinCarpeta), prepararSkills, paraChat, soloLee, conectoresParaCode, comandos,
 };

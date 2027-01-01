@@ -596,6 +596,7 @@ window.rusty.alOrdenar(async (orden, valor) => {
   }
   else if (orden === 'buscar-siguiente') findNext(false);
   else if (orden === 'buscar-anterior') findNext(true);
+  else if (orden === 'cerrar-panel') { if (esCodigo) alCodigo(); else closeArtifact(); }
   else if (orden === 'panel') {
     if (esCodigo) alCodigo();
     else if (!toggleArtifactPanel()) toast('Abre un artefacto para verlo en el panel lateral.');

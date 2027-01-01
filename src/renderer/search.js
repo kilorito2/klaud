@@ -33,7 +33,7 @@ function openResult({ clase, id }) {
     window.dispatchEvent(new CustomEvent('code-open', { detail: id }));
     return;
   }
-  if (clase === 'programada') return navigate('programadas');
+  if (clase === 'programada') return navigate('programadas', id);
   if (clase !== 'artefacto') return navigate(clase, id);
   navigate('biblioteca');
   openArtifact(data.artefactos.find((artifact) => artifact.id === id));

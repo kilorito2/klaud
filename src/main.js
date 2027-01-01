@@ -449,13 +449,17 @@ function registrarSistema() {
     fs.appendFileSync(ruta, `## ${fecha}\n\n${contenido}\n\n`, 'utf8');
     return { ruta };
   });
-  atenderSistema('sistema:abrir', async ({ que, url } = {}) => {
+  atenderSistema('sistema:abrir', async ({ que, url, carpeta } = {}) => {
     if (que === 'url') {
       if (typeof url === 'string' && /^(https?:|mailto:)/i.test(url)) await shell.openExternal(url);
       return true;
     }
     let destino;
-    if (que === 'registros') {
+    // Solo carpetas: abrir un archivo cualquiera podría ejecutar un programa.
+    if (que === 'carpeta') {
+      if (typeof carpeta !== 'string' || !path.isAbsolute(carpeta) || !fs.statSync(carpeta, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Esa carpeta ya no existe.');
+      destino = carpeta;
+    } else if (que === 'registros') {
       destino = app.getPath('logs');
       fs.mkdirSync(destino, { recursive: true });
     } else if (que === 'datos') destino = path.join(app.getPath('userData'), 'datos');

@@ -1,10 +1,11 @@
 // Pantalla de tareas programadas y el diálogo para crearlas.
 import { empty, head } from './pagina.js';
 import { t } from './idioma.js';
+import { sendMessage } from './composer.js';
 import { attempt, data, request } from './store.js';
 import { confirmDialog, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 
-export const REPETIR = { no: 'Una vez', diaria: 'Todos los días', semanal: 'Todas las semanas', mensual: 'Todos los meses' };
+export const REPETIR = { no: 'Una vez', hora: 'Cada hora', diaria: 'Todos los días', habiles: 'De lunes a viernes', semanal: 'Todas las semanas', mensual: 'Todos los meses' };
 export const fmtFecha = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' });
 
 function valorLocal(ms) {
@@ -26,7 +27,11 @@ function proximaDe({ hora, dia }) {
   return fecha.getTime();
 }
 
+// Claude pregunta lo que falta y deja la tarea creada.
+const crearConClaude = () => sendMessage({ texto: t('Quiero crear una tarea programada. ¿Me ayudás a definirla?'), asistente: 'tarea' });
+
 export const menuCrearTarea = (boton) => openMenu(boton, [
+  { label: 'Crear con Claude', icon: 'logo', action: crearConClaude },
   { label: 'Configurar manualmente', icon: 'ajustes', action: () => tareaDialog() },
   { label: 'Empezar con una plantilla', icon: 'plantilla', submenu: [
     { heading: 'Plantillas' },
@@ -35,17 +40,62 @@ export const menuCrearTarea = (boton) => openMenu(boton, [
   ] },
 ]);
 
+const horariosDe = (tarea) => (tarea?.horarios?.length ? tarea.horarios : tarea ? [{ cuando: tarea.proxima ?? tarea.cuando, repetir: tarea.repetir }] : []);
+export const frecuencia = (tarea) => { const todos = horariosDe(tarea); return todos.length > 1 ? `${todos.length} horarios` : REPETIR[tarea.repetir] ?? tarea.repetir; };
+
+const opcion = (valor, elegido, texto, propio) => h('option', { value: valor, selected: valor === elegido, 'data-propio': propio ? '' : null }, texto);
+
+// Un horario del activador: cada cuánto y desde cuándo.
+function filaHorario({ cuando, repetir }, alQuitar) {
+  const cada = h('select', { class: 'field', ariaLabel: 'Repetir' }, Object.entries(REPETIR).map(([id, label]) => opcion(id, repetir ?? 'no', label)));
+  const fecha = h('input', { class: 'field', type: 'datetime-local', value: valorLocal(cuando ?? Date.now() + 3600_000), required: true, ariaLabel: 'Fecha y hora' });
+  const fila = h('div', { class: 'tarea-horario' }, cada, fecha, iconButton('cerrar', 'Quitar horario', () => { fila.remove(); alQuitar(); }));
+  fila.leer = () => {
+    const momento = new Date(fecha.value);
+    if (Number.isNaN(momento.getTime())) throw new Error('Elige una fecha y hora válidas.');
+    return { cuando: momento.toISOString(), repetir: cada.value };
+  };
+  return fila;
+}
+
 export function tareaDialog(tarea, plantilla) {
   const base = tarea ?? (plantilla && { nombre: t(plantilla.nombre), texto: t(plantilla.texto), repetir: plantilla.repetir, cuando: proximaDe(plantilla) });
   const nombre = h('input', { class: 'field', value: base?.nombre ?? '', required: true, placeholder: 'Ej. Resumen diario de noticias' });
-  const texto = h('textarea', { class: 'field', rows: 5, value: base?.texto ?? '', required: true, placeholder: 'Escribe el pedido que se enviará como si lo escribieras vos.' });
-  const cuando = h('input', { class: 'field', type: 'datetime-local', value: valorLocal(base?.proxima ?? base?.cuando ?? Date.now() + 3600_000), required: true });
-  const repetir = h('select', { class: 'field' }, ...Object.entries(REPETIR).map(([id, label]) => h('option', { value: id, selected: (base?.repetir ?? 'no') === id }, label)));
-  const proyecto = h('select', { class: 'field' },
-    h('option', { value: '', selected: !tarea?.proyecto }, 'Sin proyecto'),
-    ...data.proyectos.map((p) => h('option', { value: p.id, selected: tarea?.proyecto === p.id }, p.nombre)),
-  );
+  const texto = h('textarea', { class: 'field', rows: 4, value: base?.texto ?? '', required: true, placeholder: 'Escribe el pedido que se enviará como si lo escribieras vos.' });
+  const horarios = h('div', { class: 'tarea-horarios' });
+  const unoSolo = () => horarios.classList.toggle('uno', horarios.childElementCount === 1);
+  const sumar = (horario) => { horarios.append(filaHorario(horario, unoSolo)); unoSolo(); };
+  const iniciales = horariosDe(base);
+  (iniciales.length ? iniciales : [{}]).forEach(sumar);
+  const modo = h('select', { class: 'field', ariaLabel: 'Modo de permiso' }, opcion('manual', tarea?.modo ?? 'manual', 'Manual'), opcion('auto', tarea?.modo, 'Automático'));
+  const modelo = h('select', { class: 'field', ariaLabel: 'Modelo' }, opcion('', tarea?.modelo ?? '', 'Modelo predeterminado'), data.modelos.map(({ id, nombre: uno }) => opcion(id, tarea?.modelo, uno)));
+  const proyecto = h('select', { class: 'field' }, opcion('', tarea?.proyecto ?? '', 'Sin proyecto'), data.proyectos.map((p) => opcion(p.id, tarea?.proyecto, p.nombre, true)));
   const avisar = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: tarea?.avisar !== false });
+
+  const disponibles = [...new Set([...(data.conectores ?? []).map((uno) => uno.nombre), ...(data.ajustes.chatConectores ?? [])])];
+  const conectores = disponibles.map((uno) => ({ uno, casilla: h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: !tarea?.sinConectores?.includes(uno) }) }));
+  const secciones = {
+    general: ['General', [
+      h('label', {}, h('span', {}, 'Proyecto'), proyecto),
+      h('p', { class: 'hint' }, 'Requiere esta computadora: la tarea corre con Rusty abierto o en la bandeja. Si a la hora indicada está cerrado, corre una vez al abrirlo.'),
+      data.variante !== 'distribuible' && h('p', { class: 'hint' }, 'Para que corra en la nube o sobre un repositorio, creala en claude.ai/code.'),
+    ]],
+    conectores: ['Conectores', disponibles.length
+      ? [h('p', { class: 'hint' }, 'Esta tarea puede usar los conectores que elijas.'), ...conectores.map(({ uno, casilla }) => h('label', { class: 'tarea-avisar' }, h('span', { 'data-propio': '' }, uno), casilla))]
+      : [h('p', { class: 'hint' }, 'No hay conectores en uso. Se agregan en Plugins.')]],
+    avisos: ['Notificaciones', [
+      h('label', { class: 'tarea-avisar' }, h('span', {}, 'Avisarme cuando esta tarea termine', h('small', {}, 'Con una notificación de Windows. Si falla, te avisa igual.')), avisar),
+      h('p', { class: 'hint' }, 'Rusty no manda correos ni avisos al teléfono o a Slack.'),
+    ]],
+  };
+  const cuerpoAvanzado = h('div', { class: 'tarea-seccion' });
+  const pestanas = h('div', { class: 'lib-tabs', role: 'tablist' }, Object.entries(secciones).map(([id, [label]]) => h('button', { class: 'lib-tab', type: 'button', role: 'tab', data: { id }, onclick: () => verSeccion(id) }, label)));
+  function verSeccion(cual) {
+    for (const boton of pestanas.children) boton.setAttribute('aria-selected', String(boton.dataset.id === cual));
+    cuerpoAvanzado.replaceChildren(...secciones[cual][1].filter(Boolean));
+  }
+  verSeccion('general');
+
   const mensaje = h('p', { class: 'form-error', role: 'alert' });
   const guardar = h('button', { class: 'btn-light', type: 'submit' }, tarea ? 'Guardar' : 'Crear tarea');
   const form = h(
@@ -57,11 +107,10 @@ export function tareaDialog(tarea, plantilla) {
         mensaje.textContent = '';
         guardar.disabled = true;
         try {
-          const fecha = new Date(cuando.value);
-          if (Number.isNaN(fecha.getTime())) throw new Error('Elige una fecha y hora válidas.');
           await request('programada:guardar', {
-            id: tarea?.id, nombre: nombre.value, texto: texto.value, cuando: fecha.toISOString(),
-            repetir: repetir.value, proyecto: proyecto.value || null, avisar: avisar.checked,
+            id: tarea?.id, nombre: nombre.value, texto: texto.value, horarios: [...horarios.children].map((fila) => fila.leer()),
+            proyecto: proyecto.value || null, avisar: avisar.checked, modo: modo.value, modelo: modelo.value,
+            sinConectores: conectores.filter(({ casilla }) => !casilla.checked).map(({ uno }) => uno),
           });
           dialog.close();
           toast(tarea ? 'Tarea actualizada.' : 'Tarea programada creada.');
@@ -71,14 +120,13 @@ export function tareaDialog(tarea, plantilla) {
         }
       },
     },
+    !tarea && h('button', { class: 'cfg-link tarea-con-claude', type: 'button', onclick: () => { dialog.close(); crearConClaude(); } }, icon('logo'), 'Configurar con Claude en su lugar'),
     h('label', {}, h('span', {}, 'Nombre'), nombre),
-    h('label', {}, h('span', {}, 'Pedido'), texto),
-    h('div', { class: 'row' },
-      h('label', {}, h('span', {}, 'Fecha y hora'), cuando),
-      h('label', {}, h('span', {}, 'Repetir'), repetir),
-    ),
-    h('label', {}, h('span', {}, 'Proyecto'), proyecto),
-    h('label', { class: 'tarea-avisar' }, h('span', {}, 'Avisarme cuando esta tarea termine', h('small', {}, 'Con una notificación de Windows. Si falla, te avisa igual.')), avisar),
+    h('label', {}, h('span', {}, 'Instrucciones'), texto),
+    h('div', { class: 'tarea-bloque' }, h('div', { class: 'tarea-titulo' }, h('span', {}, 'Activador'), iconButton('mas', 'Agregar horario', () => sumar({}))), horarios),
+    h('div', { class: 'row tarea-modos' }, h('label', {}, h('span', {}, 'Modo de permiso'), modo), h('label', {}, h('span', {}, 'Modelo'), modelo)),
+    h('p', { class: 'hint' }, 'En Automático usa sin preguntar las herramientas que solo leen. Lo que pueda cambiar algo espera tu permiso en los dos modos, salvo lo que ya autorizaste siempre.'),
+    h('details', { class: 'tarea-avanzada' }, h('summary', {}, 'Configuración avanzada'), pestanas, cuerpoAvanzado),
     mensaje,
     h('footer', { class: 'dialog-foot' },
       h('button', { class: 'btn-quiet', type: 'button', onclick: () => dialog.close() }, 'Cancelar'),
@@ -90,7 +138,7 @@ export function tareaDialog(tarea, plantilla) {
   nombre.focus();
 }
 
-export function programadasPage() {
+export function programadasPage(id) {
   const crear = h('button', { class: 'btn-light lib-crear', onclick: () => menuCrearTarea(crear) }, 'Crear', icon('abajo'));
   const tareas = data.programadas ?? [];
   return [
@@ -107,7 +155,7 @@ export function programadasPage() {
           tareas.map((tarea) =>
             h(
               'article',
-              { class: 'task' },
+              { class: `task${tarea.id === id ? ' elegida' : ''}`, data: { tarea: tarea.id } },
               h(
                 'div',
                 { class: 'task-head' },
@@ -123,7 +171,8 @@ export function programadasPage() {
                 'div',
                 { class: 'task-meta' },
                 h('span', {}, tarea.activa ? (tarea.proxima ? `Próxima: ${fmtFecha.format(tarea.proxima)}` : 'Sin próxima ejecución') : 'Pausada'),
-                tarea.repetir !== 'no' && h('span', {}, REPETIR[tarea.repetir] ?? tarea.repetir),
+                (tarea.repetir !== 'no' || tarea.horarios?.length > 1) && h('span', {}, frecuencia(tarea)),
+                tarea.modelo && h('span', {}, data.modelos.find((uno) => uno.id === tarea.modelo)?.nombre ?? tarea.modelo),
                 tarea.proyecto && h('span', { class: 'clip', 'data-propio': '' }, data.proyectos.find((p) => p.id === tarea.proyecto)?.nombre ?? ''),
                 iconButton('play', 'Ejecutar ahora', () => attempt('programada:ejecutar', tarea.id)),
                 iconButton('nuevo', 'Editar tarea', () => tareaDialog(tarea)),

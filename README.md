@@ -166,7 +166,8 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Conectores remotos** (`url` + `type: "http"` o `"sse"`): se usa el cliente oficial del SDK de MCP (`@modelcontextprotocol/sdk/client`, `StreamableHTTPClientTransport` o `SSEClientTransport`) con la misma interfaz que los stdio; `headers` opcional (por ejemplo un token Bearer). Probado contra un servidor local: descubrió `eco` y la llamada devolvió `ECO-hola-http`. Los conectores remotos también se pasan al SDK en el modo suscripción.
 - En Windows los comandos que son scripts de `cmd` (`npx`, `uvx`, etc.) se resuelven en el `PATH` y se lanzan a través de `cmd.exe` con los argumentos entrecomillados; antes fallaban con `spawn npx ENOENT`.
 - Herramientas expuestas a la API como `mcp__<servidor>__<herramienta>` (saneadas a 64 caracteres).
-- Permisos por herramienta: **Permitir una vez / Permitir siempre / Denegar**; los permisos se guardan en `ajustes.mcpPermisos` y se revocan desde Plugins.
+- Permisos por herramienta: **Permitir una vez / Permitir siempre / Denegar**; los permisos se guardan en `ajustes.mcpPermisos`. Cada conector tiene su ficha en Plugins, con la política por herramienta (*Requiere aprobación*, *Permitir siempre*, *Bloquear*). Vale para el chat; en Code manda el modo de la sesión.
+- **Agregar ▾:** plugin del catálogo, conector, servidor local, otra cuenta, **subir un plugin** (ZIP o carpeta), crear uno vacío o con Claude, y agregar un marketplace.
 - Plugins → *Conectores MCP*: estado (Conectado/Iniciando/Error/Desactivado), herramientas, error, reiniciar, recargar, abrir `mcp.json` y editor JSON integrado con validación.
 - Limitación: no hay flujo OAuth interactivo (si el servidor lo exige, se puede poner un token en `headers`), ni resources/prompts/sampling; se listan solo herramientas.
 
@@ -176,7 +177,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Contexto:** la pastilla azul marca cuánto contexto lleva la sesión. Al tocarla se abre el desglose que da Claude Code (mensajes, herramientas, Skills, MCP, espacio libre), con el tamaño para compactar y **Compactar sesión**. Leerlo no gasta cuota: se abre una copia de la sesión sin mandarle nada. Claude Code no informa el límite de una terminal; Rusty usa el que hayas fijado o lo deduce del tamaño con el que compactó sola, y si no hay datos muestra los tokens sin porcentaje.
 - **Modelo y esfuerzo:** el menú tiene los modelos principales (con los números 1 a 4), **Esfuerzo** con **Ultracode**, y **Más modelos** con la lista real de tu Claude Code. En una sesión de Rusty vale desde el próximo mensaje; el modelo, el esfuerzo y el tamaño para compactar son los mismos para todas las sesiones de Rusty, y Ultracode es de cada una. En una terminal, Rusty le escribe `/model`, `/effort` o `/autocompact`, y Claude Code deja lo elegido también para las sesiones nuevas (salvo Ultracode).
 - Usa tu Claude Code a través del SDK oficial (`src/motor.js`), en la carpeta elegida, y retoma la misma sesión en los turnos siguientes. Así Claude puede **preguntar**: el pedido aparece sobre el compositor con *Rechazar*, *Permitir en esta sesión* y *Permitir*, y también avisa si no estás mirando.
-- Modos de permiso: **Automático**, **Aceptar ediciones**, **Solo planificar**, **Preguntar**, **No preguntar**, **Sin permisos** (hay que habilitarlo en Configuración → Code).
+- Modos de permiso, generales o de una sola sesión: **Automático**, **Aceptar ediciones**, **Solo planificar**, **Preguntar**, **No preguntar**, **Sin permisos** (hay que habilitarlo en Configuración → Code).
 - Streaming de texto, razonamiento, herramientas (`Read`, `Edit`, `Write`, `Bash`, agentes, etc.) con entrada JSON y resultado plegables, turnos, errores y costo estimado (o «Incluido en tu suscripción» si usás la suscripción).
 - Sesiones persistentes en `datos/codigo/*.json`; lista lateral con fijar, renombrar, eliminar y abrir en ventana nueva; carpetas recientes.
 - Barra lateral derecha de Código (`Ctrl+.` o botón): inicio con las cuatro acciones centradas, botón **+** con su menú flotante y atajos visibles. Abre **Cambios** (Git status + diff --stat), **Navegador**, **Archivos** (árbol con visor) o **Terminal** (comandos no interactivos en la carpeta, salida e historial) sin perder ninguna vista. El **Chat lateral** sigue disponible con `Ctrl+;` o `/btw`.
@@ -258,8 +259,9 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 ### Tareas programadas
 - **Acceso:** como en la app oficial, la página **Programadas** no está en la barra de Claude; se abre desde **modo Código → Más → Programadas** (o desde la búsqueda global). En Code es uno de los ítems que la oficial también guarda en «Más».
 - Página *Programadas*: crear, editar, pausar/activar, ejecutar ahora y eliminar.
-- **Crear ▾:** *Configurar manualmente* o *Empezar con una plantilla* (cuatro, editables antes de crear). Cada tarea elige si avisa al terminar; si falla, avisa siempre.
-- Repetición: una vez, diaria, semanal o mensual.
+- **Crear ▾:** *Crear con Claude* (pregunta lo que falta y la crea cuando confirmás), *Configurar manualmente* o *Empezar con una plantilla* (cuatro, editables antes de crear). Cada tarea elige si avisa al terminar; si falla, avisa siempre.
+- **Activador:** hasta diez horarios por tarea: una vez, cada hora, diaria, de lunes a viernes, semanal o mensual.
+- **Modo de permiso, modelo y conectores** propios de cada tarea.
 - Al vencer, crea un chat nuevo titulado `⏰ <nombre>` en el proyecto elegido y envía el pedido; registra última ejecución, chat y error (p. ej. falta de clave) y reintenta a los 5 minutos si falla.
 - Se ejecutan **solo mientras la app está abierta** (las vencidas se ejecutan una vez al abrir). No es el programador en la nube de Claude.
 

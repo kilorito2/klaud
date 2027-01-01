@@ -336,8 +336,25 @@ try {
   await until('conectores de la cuenta y plugins instalados', async () => page.eval(`['Agenda', 'Requiere iniciar sesión', 'Revisor', 'Plugins populares', 'Conectores populares', 'Notion', 'Herramientas integradas'].every((t) => document.querySelector('#view-page').innerText.includes(t))`));
   await foto(page, '04-conectores');
   await page.clickTexto('.connector .plug-nombre', 'falso');
-  await until('detalle del conector con sus herramientas', async () => page.eval(`document.querySelector('.plug-dialog[open]')?.innerText.includes('saludar')`));
-  await page.eval(`document.querySelector('.plug-dialog').close()`);
+  await until('ficha del conector con sus herramientas', async () => page.eval(`document.querySelector('.ficha-cuerpo')?.innerText.includes('saludar')`));
+  await foto(page, '04b-ficha');
+  await page.clickTexto('.lib-tab', 'Permisos');
+  const politica = (valor) => page.eval(`(() => { const s = document.querySelector('.ficha-permiso select'); s.value = '${valor}'; s.dispatchEvent(new Event('change')); })()`);
+  await politica('nunca');
+  await until('herramienta bloqueada', async () => (await page.ipcResultado('datos:todo')).ajustes.mcpPermisos['falso:saludar'] === 'nunca');
+  await foto(page, '04c-ficha-permisos');
+  await politica('siempre');
+  await until('herramienta permitida', async () => (await page.ipcResultado('datos:todo')).ajustes.mcpPermisos['falso:saludar'] === true);
+  await page.click('.plug-volver');
+  await page.click('.plug-add');
+  await foto(page, '04d-agregar');
+  assert.match(await page.eval(`document.querySelector('#menu').innerText`), /Subir plugin[\s\S]*Crear un plugin…[\s\S]*Crear con Claude[\s\S]*Agregar marketplace…/);
+  await page.eval(`document.querySelector('#menu').hidePopover()`);
+  assert.ok((await page.ipc('plugins:marketplace', '--scope')).error, 'un marketplace no puede ser una opción de la consola');
+  await page.ipcResultado('plugins:marketplace', 'alguien/tienda-nueva');
+  assert.ok((await page.ipcResultado('plugins:marketplaces')).some(({ nombre }) => nombre === 'tienda-nueva'));
+  await page.ipcResultado('plugins:sin-marketplace', 'tienda-nueva');
+  assert.ok(!(await page.ipcResultado('plugins:marketplaces')).some(({ nombre }) => nombre === 'tienda-nueva'));
   await page.clickTexto('.plug-tab', 'Skills');
   await until('pestaña Skills', async () => page.eval(`document.querySelector('#view-page').innerText.includes('Tus Skills') && !document.querySelector('#view-page').innerText.includes('Conectores populares')`));
   await page.clickTexto('.plug-tab', 'Conectores');
@@ -421,7 +438,7 @@ try {
   await page.click('#view-page .lib-crear');
   await page.clickTexto('#menu button', 'Empezar con una plantilla');
   await page.clickTexto('#menu button', 'Repaso de la semana');
-  assert.equal(await page.eval(`(() => { const d = document.querySelector('.tarea-dialog'); const v = [d.querySelector('input.field').value, new Date(d.querySelector('[type=datetime-local]').value).getDay(), d.querySelector('select').value].join('|'); d.close(); return v; })()`), 'Repaso de la semana|5|semanal');
+  assert.equal(await page.eval(`(() => { const d = document.querySelector('.tarea-dialog'); const v = [d.querySelector('input.field').value, new Date(d.querySelector('[type=datetime-local]').value).getDay(), d.querySelector('.tarea-horario select').value].join('|'); d.close(); return v; })()`), 'Repaso de la semana|5|semanal');
   await until('formulario anterior cerrado', async () => page.eval(`!document.querySelector('.tarea-dialog')`));
   await page.click('#view-page .lib-crear');
   await page.clickTexto('#menu button', 'Configurar manualmente');
@@ -435,6 +452,13 @@ try {
     inputs[1].value = ${JSON.stringify(new Date(Date.now() + 3600_000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16))};
     inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  // Dos horarios se agregan y se quitan; lo avanzado tiene sus tres pestañas.
+  await page.click('.tarea-dialog button[title="Agregar horario"]');
+  assert.equal(await page.eval(`document.querySelectorAll('.tarea-horario').length`), 2);
+  await page.click('.tarea-avanzada summary');
+  for (const cual of ['conectores', 'avisos', 'general']) await page.click(`.tarea-avanzada [data-id="${cual}"]`);
+  await foto(page, '05b-tarea-avanzada');
+  await page.click('.tarea-horario:last-child button[title="Quitar horario"]');
   await page.click('.tarea-dialog button[type="submit"]');
   await page.see('Resumen diario');
   await foto(page, '05-programadas');
@@ -663,7 +687,7 @@ try {
 
   const menuDe = (cual) => page.eval(`(document.querySelector('${cual}:popover-open')?.innerText ?? '').replace(/\\s+/g, ' ').trim()`);
   await page.click('#code-model-opt');
-  await until('modelos de Claude Code', async () => (await menuDe('.mm')).startsWith('Opus 5.6'));
+  await until('modelos de Claude Code', async () => (await menuDe('.mm')).startsWith('Modelo Opus 5.6 Predeterminado'));
   assert.match(await menuDe('.mm'), /Sonnet 5.6 2 Fable 5.2 Requiere créditos de uso 3 Haiku 5.5 4 Esfuerzo .*Más modelos/);
   await page.eval(`document.querySelector('.mm [data-lado="mas"]').click()`);
   await until('más modelos', async () => (await menuDe('.mm-lado')).startsWith('Opus 5.5 Haiku 4.5 Opus 4.6'));
@@ -696,22 +720,13 @@ try {
   await until('menú de comandos desde +', async () => page.eval(`document.querySelector('#comandos').hidden === false && document.querySelector('#prompt-code').value === '/'`));
   await page.fill('#prompt-code', '');
 
-  paso('Panel de Código: inicio con +, Archivos, Terminal, Cambios y Navegador');
+  paso('Panel de Código: entorno, pestaña, Archivos, terminal que sigue abierta, Cambios por archivo y Navegador');
   await page.click('#btn-panel');
-  await until('panel abierto en el inicio', async () => page.eval(`!document.querySelector('#code-panel').hidden && Boolean(document.querySelector('#code-panel .code-panel-lanzador'))`));
-  assert.deepEqual(
-    await page.eval(`[...document.querySelectorAll('.code-panel-opcion')].map((b) => [b.dataset.panel, b.querySelector('.code-panel-opcion-label').textContent, b.querySelector('.code-panel-atajo').textContent])`),
-    [
-      ['cambios', 'Cambios', 'Ctrl+Mayús+D'],
-      ['navegador', 'Navegador', 'Ctrl+Mayús+B'],
-      ['archivos', 'Archivos', 'Ctrl+Mayús+F'],
-      ['terminal', 'Terminal', 'Ctrl+\\'],
-    ],
-  );
+  await until('panel abierto en el entorno', async () => page.eval(`!document.querySelector('#code-panel').hidden && Boolean(document.querySelector('#code-panel .code-entorno')) && !document.querySelector('.code-panel-lanzador')`));
   assert.equal(await page.eval(`document.querySelector('.code-entorno-fila').innerText.replace(/\\s+/g, ' ').trim()`), 'Remote Control Sin conectar');
   await foto(page, '09-code-panel-inicio');
   await page.click('#code-title');
-  await until('menú de la sesión', async () => page.eval(`['Abrir en', 'Marcar como no leído', 'Copiar ID de sesión', 'Bifurcar', 'Modo de permisos', 'Archivar'].every((texto) => document.querySelector('#menu').innerText.includes(texto))`));
+  await until('menú de la sesión', async () => page.eval(`['Abrir en', 'Marcar como no leído', 'Copiar ID de sesión', 'Copiar enlace', 'Mover', 'Compartir', 'Bifurcar', 'Modo de permisos', 'Archivar'].every((texto) => document.querySelector('#menu').innerText.includes(texto))`));
   await foto(page, '35-code-menu-sesion');
   await page.eval(`document.querySelector('#menu').hidePopover()`);
   await page.click('#code-panel-mas');
@@ -733,22 +748,85 @@ try {
     await page.clickTexto('.flyout.menu.panel-menu .side-item', nombre);
   };
   await elegirPanel('Terminal');
-  await until('Terminal abierto desde +', async () => page.eval(`Boolean(document.querySelector('#code-panel .terminal-input input'))`));
-  await page.fill('.terminal-input input', 'echo hola-desde-terminal');
-  await page.eval(`(() => { const el = document.querySelector('.terminal-input input'); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-  await page.see('hola-desde-terminal');
-  await page.see('listo');
+  const enTerminal = async (comando) => {
+    await page.fill('.terminal-input input', comando);
+    await page.eval(`document.querySelector('.terminal-input input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  };
+  const salidaTerminal = (texto) => until(`terminal: ${texto}`, async () => page.eval(`[...document.querySelectorAll('.terminal-log pre')].at(-1)?.textContent.includes(${JSON.stringify(texto)})`), 15_000);
+  await until('indicador con la carpeta', async () => page.eval(`/proyecto>$/.test(document.querySelector('.terminal-input span')?.textContent ?? '')`), 15_000);
+  await enTerminal('mkdir ñandú & cd ñandú');
+  await until('la carpeta se conserva', async () => page.eval(`/ñandú>$/.test(document.querySelector('.terminal-input span').textContent)`));
+  await enTerminal('set /p NOMBRE=Nombre:');
+  await salidaTerminal('Nombre:');
+  await enTerminal('Ana');
+  await enTerminal('echo hola-%NOMBRE%');
+  await salidaTerminal('hola-Ana');
+  await enTerminal('ping -n 40 127.0.0.1');
+  await salidaTerminal('127.0.0.1');
+  await page.click('#code-panel .panel-toolbar button[title="Detener"]');
+  await salidaTerminal('^C');
+  await foto(page, '09b-code-panel-terminal');
+  await enTerminal('cd .. & rmdir ñandú');
+  await until('vuelve después de detener', async () => page.eval(`/proyecto>$/.test(document.querySelector('.terminal-input span').textContent)`), 15_000);
+  await page.click('#code-panel .code-panel-quitar');
+  await until('la pestaña se cierra y el panel sigue', async () => page.eval(`!document.querySelector('#code-panel').hidden && Boolean(document.querySelector('.code-entorno'))`));
   await elegirPanel('Cambios');
-  await until('cambios de Git', async () => page.eval(`document.querySelector('#code-panel').innerText.includes('nota.txt') && (document.querySelector('#code-panel').innerText.includes(' M nota.txt') || document.querySelector('#code-panel').innerText.includes('no es un repositorio'))`), 15_000);
+  await until('archivo con cambios', async () => page.eval(`document.querySelector('.cambio summary')?.innerText.includes('nota.txt')`));
+  await page.click('.cambio summary');
+  await until('diff del archivo', async () => page.eval(`Boolean(document.querySelector('.cambio .mas') && document.querySelector('.cambio .menos'))`));
+  await page.click('#code-panel button[title="Ampliar panel"]');
+  await until('panel ampliado', async () => page.eval(`document.querySelector('#code-panel').offsetWidth > innerWidth * 0.7`));
+  await page.click('#code-panel button[title="Reducir panel"]');
   await foto(page, '10-code-panel-cambios');
   await elegirPanel('Navegador');
   await until('navegador integrado', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-browser'))`));
   await page.click('#code-panel button[title="Cerrar panel"]');
   await until('panel cerrado', async () => page.eval(`document.querySelector('#code-panel').hidden === true`));
+
+  paso('Code: permisos de una sola sesión, mover a un proyecto, compartir y empezar desde cero');
+  const general = (await page.ipcResultado('codigo:todo')).preferencias.permisos;
+  await page.click('#code-title');
+  await page.clickTexto('#menu button', 'Modo de permisos');
+  await page.clickTexto('#menu button', 'Solo planificar');
+  await until('modo de la sesión', async () => (await page.ipcResultado('codigo:todo')).sesiones.find(({ id }) => id === idSesion).permisos === 'plan');
+  assert.equal((await page.ipcResultado('codigo:todo')).preferencias.permisos, general);
+  await page.fill('#prompt-code', 'solo el plan');
+  await page.click('#code-send');
+  await until('pedido con ese modo', async () => ultimoPedido().prompt === 'solo el plan');
+  assert.equal(valorDe('--permission-mode'), 'plan');
+  await until('termina el plan', async () => (await page.ipcResultado('codigo:abrir', idSesion)).mensajes.at(-1).fin === 'listo');
+  assert.ok((await page.ipc('codigo:cambiar', { id: idSesion, permisos: 'bypassPermissions' })).error, 'sin permisos exige habilitarlo');
+  await page.ipcResultado('codigo:cambiar', { id: idSesion, permisos: null });
+  const proyectoCode = await page.ipcResultado('proyecto:guardar', { nombre: 'Para Code', descripcion: '' });
+  await page.ipcResultado('codigo:cambiar', { id: idSesion, proyecto: proyectoCode.id });
+  assert.equal((await page.ipcResultado('codigo:todo')).sesiones.find(({ id }) => id === idSesion).proyecto, proyectoCode.id);
+  await page.ipcResultado('proyecto:eliminar', proyectoCode.id);
+  assert.equal((await page.ipcResultado('codigo:todo')).sesiones.find(({ id }) => id === idSesion).proyecto, null);
+  await page.click('#btn-code-compartir');
+  await page.see('Esta sesión está solo en tu computadora');
+  await page.eval(`document.querySelector('#menu').hidePopover()`);
+  const desdeCero = (await page.ipcResultado('codigo:enviar', { texto: 'Un juego de ñandúes', desdeCero: true })).sesion;
+  assert.ok(desdeCero.carpeta.endsWith(join('Rusty', 'un-juego-de-nandues')) && desdeCero.carpeta.startsWith(fakeHome), desdeCero.carpeta);
+  await until('termina la nueva', async () => (await page.ipcResultado('codigo:abrir', desdeCero.id)).mensajes.at(-1).fin === 'listo');
+  await page.ipcResultado('codigo:eliminar', desdeCero.id);
+
+  paso('Panel de Código en la portada, sin una sesión');
+  await page.click('#btn-code-new');
+  await until('portada', async () => page.eval(`document.querySelector('#code-home').hidden === false`));
   await page.click('#btn-panel');
-  await until('panel reabierto en el inicio', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-panel-lanzador'))`));
+  await until('iniciador en la portada', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-panel-lanzador')) && !document.querySelector('.code-entorno')`));
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll('.code-panel-opcion')].map((b) => [b.dataset.panel, b.querySelector('.code-panel-opcion-label').textContent, b.querySelector('.code-panel-atajo').textContent])`),
+    [
+      ['cambios', 'Cambios', 'Ctrl+Mayús+D'],
+      ['navegador', 'Navegador', 'Ctrl+Mayús+B'],
+      ['archivos', 'Archivos', 'Ctrl+Mayús+F'],
+      ['terminal', 'Terminal', 'Ctrl+\\'],
+    ],
+  );
+  await foto(page, '09c-code-panel-portada');
   await page.click('.code-panel-opcion[data-panel="terminal"]');
-  await until('Terminal abierto desde el inicio', async () => page.eval(`Boolean(document.querySelector('#code-panel .terminal-input input'))`));
+  await until('terminal de la portada', async () => page.eval(`Boolean(document.querySelector('.terminal-input input') || document.querySelector('.panel-sin-carpeta'))`));
   await page.click('#btn-panel');
   await until('panel cerrado con el botón de la barra', async () => page.eval(`document.querySelector('#code-panel').hidden === true && document.querySelector('#btn-panel').getAttribute('aria-expanded') === 'false'`));
 

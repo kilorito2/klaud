@@ -16,7 +16,7 @@ const PEDIDOS = [
   'conectores:estado', 'conectores:recargar', 'conectores:reiniciar', 'conectores:leer',
   'conectores:guardar', 'conectores:permisos', 'conectores:revocar',
   'codigo:todo', 'codigo:abrir', 'codigo:enviar', 'codigo:detener', 'codigo:eliminar', 'codigo:cambiar', 'codigo:bifurcar',
-  'codigo:carpeta', 'codigo:preferencias', 'codigo:archivos', 'codigo:leer', 'codigo:terminal', 'codigo:cambios', 'codigo:importar',
+  'codigo:carpeta', 'codigo:preferencias', 'codigo:archivos', 'codigo:leer', 'codigo:terminal', 'codigo:cambios', 'codigo:diff', 'codigo:importar',
   'codigo:importar-sesion',
   'programada:guardar', 'programada:eliminar', 'programada:alternar', 'programada:ejecutar',
   'comparar:enviar', 'duet:activar', 'duet:cambiar', 'duet:tarea', 'duet:quitar', 'duet:apagar', 'duet:recordatorio', 'duet:canal', 'duet:grupo', 'duet:sugerir',
@@ -24,6 +24,7 @@ const PEDIDOS = [
   'sistema:info', 'sistema:copiar-id', 'sistema:abrir', 'sistema:limpiar-cache', 'sistema:reiniciar', 'sistema:devtools',
   'sistema:aceleracion', 'sistema:comentario', 'sistema:diagnostico', 'sistema:dictar', 'sistema:avisar-prueba',
   'actualizar:ver', 'actualizar:buscar', 'actualizar:instalar', 'actualizar:origen',
+  'plugins:marketplaces', 'plugins:marketplace', 'plugins:sin-marketplace', 'plugins:crear', 'plugins:elegir', 'plugins:subir',
   'plugins:ver', 'plugins:buscar', 'plugins:cambiar', 'plugins:skill', 'plugins:cuenta', 'plugins:skills', 'galeria:abrir', 'galeria:copiar',
   'conectores:conectar', 'conectores:cancelar', 'conectores:desconectar', 'conectores:agregar', 'conectores:quitar', 'conectores:alternar',
   'perfil:ver', 'perfil:guardar', 'perfil:foto', 'perfil:exportar', 'codigo:configuracion',
@@ -57,6 +58,8 @@ contextBridge.exposeInMainWorld('rusty', {
   alAvanceCodigo: (atender) => ipcRenderer.on('codigo:avance', (_event, ...avance) => atender(...avance)),
   // Avance del chat lateral de una sesión: id y { mensajes, enCurso }.
   alAvanceLateral: (atender) => ipcRenderer.on('codigo:lateral', (_event, ...avance) => atender(...avance)),
+  // Salida de la terminal del panel: id y { carpeta, bloques, ocupada }.
+  alAvanceTerminal: (atender) => ipcRenderer.on('codigo:terminal', (_event, ...avance) => atender(...avance)),
   // Claude abre una página en el navegador del panel: id de la sesión y dirección.
   alNavegar: (atender) => ipcRenderer.on('codigo:navegar', (_event, ...pagina) => atender(...pagina)),
   // Cambió el estado de Control remoto (servidores, sesiones activas, registro).

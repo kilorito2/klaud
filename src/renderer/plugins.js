@@ -2,10 +2,11 @@
 // hay de verdad en esta computadora y en la cuenta, y el catálogo de los marketplaces agregados.
 import { enElChat, elegirParaChat } from './elegidos.js';
 import { accionesConector, agregarConector, CONECTORES_CONOCIDOS, editarMcp, ESTADOS_CONECTOR, sumarConector } from './connectors.js';
-import { locale } from './idioma.js';
+import { locale, t } from './idioma.js';
+import { startDraft } from './composer.js';
 import { conFoco, desplegable, empty, head, redibujar } from './pagina.js';
 import { attempt, data, navigate, request } from './store.js';
-import { confirmDialog, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
+import { confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, toast } from './ui.js';
 
 const HERRAMIENTAS = [
   ['web', 'web', 'Búsqueda web', 'Busca información actual y cita las fuentes. La API cobra 10 dólares cada 1.000 búsquedas, además del uso normal.'],
@@ -88,29 +89,17 @@ function filaPlugin({ nombre, titulo = nombre, icono, descripcion, sub, estado, 
 
 /* ---------- Conectores ---------- */
 
-function detalleConector(servidor) {
-  const dialog = createDialog(servidor.nombre, [
-    h('div', { class: 'connector-head' }, h('span', { class: `estado estado-${servidor.estado}` }, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado)),
-    h('p', { class: 'connector-cmd', 'data-propio': '' }, servidor.comando ? [servidor.comando, ...(servidor.argumentos ?? [])].join(' ') : servidor.url),
-    servidor.error && h('pre', { class: 'connector-error' }, servidor.error),
-    h('h3', {}, 'Herramientas'),
-    servidor.herramientas.length
-      ? h('div', { class: 'connector-tools' }, servidor.herramientas.map((tool) => h('span', { class: 'tool-chip', title: tool.descripcion || tool.nombre, 'data-propio': '' }, tool.nombre)))
-      : h('p', { class: 'hint' }, 'Todavía no informó ninguna.'),
-  ].filter(Boolean), { className: 'plug-dialog' });
-  showDialog(dialog);
-}
-
 const lugarDe = ({ url }) => { try { return new URL(url).host; } catch { return null; } };
 
 const propios = () => (data.conectores ?? []).map((servidor) => ({
   tipo: 'conector', nombre: servidor.nombre, buscar: `${servidor.nombre} ${servidor.comando ?? ''} ${servidor.url ?? ''} ${servidor.herramientas.map((tool) => tool.nombre).join(' ')}`,
   activo: servidor.estado !== 'detenido', atencion: ['sesion', 'error', 'conectando'].includes(servidor.estado),
   fila: () => filaPlugin({
-    nombre: servidor.nombre, clase: 'connector', abrir: () => detalleConector(servidor),
+    nombre: servidor.nombre, clase: 'connector', abrir: () => verFicha('conector', servidor.nombre),
     sub: partes(servidor.url ? 'Conector' : 'Servidor local', propio(lugarDe(servidor) ?? servidor.comando?.split(/[\\/]/).at(-1)), servidor.herramientas.length > 0 && `${servidor.herramientas.length} herramientas`),
     estado: h('span', { class: `estado estado-${servidor.estado}` }, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado),
     acciones: accionesConector(servidor),
+    menu: () => menuConector(servidor),
   }),
 }));
 
@@ -124,7 +113,7 @@ const deLaCuenta = () => (cuenta ?? []).map(({ nombre, estado, herramientas }) =
   return {
     tipo: 'conector', nombre, buscar: `${nombre} ${herramientas.join(' ')}`, activo: estado === 'connected', atencion: estado === 'needs-auth' || estado === 'failed', deCuenta: true,
     fila: () => filaPlugin({
-      nombre, sub: partes('Conector de tu cuenta', herramientas.length > 0 && `${herramientas.length} herramientas`, enElChat('chatConectores', nombre) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
+      nombre, abrir: () => verFicha('cuenta', nombre), sub: partes('Conector de tu cuenta', herramientas.length > 0 && `${herramientas.length} herramientas`, enElChat('chatConectores', nombre) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
       estado: h('span', { class: `estado estado-${clase}` }, rotulo),
       menu: () => [usoEnChat('chatConectores', nombre, nombre), { label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/connectors') }],
     }),
@@ -160,28 +149,30 @@ async function desinstalar(plugin) {
 const cuantos = (numero, uno, varios) => numero > 0 && (numero === 1 ? `1 ${uno}` : `${numero} ${varios}`);
 const deAutor = ({ autor, marketplace }) => (autor ? h('span', {}, 'De ', propio(autor)) : propio(marketplace));
 
+const menuPlugin = (plugin) => [
+  ...(plugin.deLaCuenta ? [{ label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/capabilities') }] : [
+    plugin.activo
+      ? { label: 'Desactivar', icon: 'parar', action: () => cambiar(plugin, 'desactivar', `${plugin.nombre} quedó desactivado.`) }
+      : { label: 'Activar', icon: 'listo', action: () => cambiar(plugin, 'activar', `${plugin.nombre} quedó activado.`) },
+  ]),
+  ...(plugin.sitio ? [{ label: 'Ver su sitio', icon: 'web', action: () => abrirWeb(plugin.sitio) }] : []),
+  ...(plugin.deLaCuenta ? [] : ['hr', { label: 'Desinstalar…', icon: 'papelera', danger: true, action: () => desinstalar(plugin) }]),
+];
+
 const instalados = () => (local?.instalados ?? []).map((plugin) => ({
   tipo: 'plugin', nombre: plugin.nombre, buscar: `${plugin.nombre} ${plugin.id} ${plugin.descripcion} ${plugin.autor}`, activo: plugin.activo, skills: plugin.trae.skills,
   fila: () => filaPlugin({
-    nombre: plugin.nombre,
+    nombre: plugin.nombre, abrir: () => verFicha('plugin', plugin.id),
     sub: partes('Plugin', deAutor(plugin), cuantos(plugin.trae.skills, 'Skill', 'Skills'), cuantos(plugin.trae.comandos, 'comando', 'comandos'), cuantos(plugin.trae.agentes, 'agente', 'agentes'), cuantos(plugin.trae.conectores, 'conector', 'conectores')),
     estado: ocupado === plugin.id ? h('span', { class: 'estado estado-iniciando' }, 'Un momento…') : !plugin.activo && h('span', { class: 'estado' }, 'Desactivado'),
-    menu: () => [
-      ...(plugin.deLaCuenta ? [{ label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/capabilities') }] : [
-        plugin.activo
-          ? { label: 'Desactivar', icon: 'parar', action: () => cambiar(plugin, 'desactivar', `${plugin.nombre} quedó desactivado.`) }
-          : { label: 'Activar', icon: 'listo', action: () => cambiar(plugin, 'activar', `${plugin.nombre} quedó activado.`) },
-      ]),
-      ...(plugin.sitio ? [{ label: 'Ver su sitio', icon: 'web', action: () => abrirWeb(plugin.sitio) }] : []),
-      ...(plugin.deLaCuenta ? [] : ['hr', { label: 'Desinstalar…', icon: 'papelera', danger: true, action: () => desinstalar(plugin) }]),
-    ],
+    menu: () => menuPlugin(plugin),
   }),
 }));
 
 const skills = () => (local?.skills ?? []).map((skill) => ({
   tipo: 'skill', nombre: skill.nombre, buscar: `${skill.nombre} ${skill.descripcion}`, activo: true,
   fila: () => filaPlugin({
-    nombre: skill.nombre, descripcion: skill.descripcion, sub: partes('Skill', 'En tu carpeta personal', enElChat('chatSkills', skill.id) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
+    nombre: skill.nombre, descripcion: skill.descripcion, abrir: () => verFicha('skill', skill.id), sub: partes('Skill', 'En tu carpeta personal', enElChat('chatSkills', skill.id) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
     menu: () => [usoEnChat('chatSkills', skill.id, skill.nombre), { label: 'Abrir su carpeta', icon: 'carpeta', action: () => attempt('plugins:skill', skill.id) }],
   }),
 }));
@@ -191,7 +182,7 @@ function filaCatalogo(plugin) {
   return filaPlugin({
     nombre: plugin.nombre, descripcion: plugin.descripcion, clase: 'del-catalogo',
     sub: partes('Plugin', deAutor(plugin), plugin.instalaciones > 0 && `${compacto(plugin.instalaciones)} instalaciones`),
-    abrir: plugin.sitio && (() => abrirWeb(plugin.sitio)),
+    abrir: () => { delCatalogo = plugin; verFicha('plugin', plugin.id); },
     acciones: [espera ? h('span', { class: 'estado estado-iniciando' }, 'Instalando…') : iconButton('mas', `Instalar ${plugin.nombre}`, () => instalar(plugin), 'icon-btn plug-sumar')],
   });
 }
@@ -208,6 +199,175 @@ const filaConocido = (conector) => filaPlugin({
     if (aceptado) sumarConector({ nombre: conector.nombre, url: conector.url }).catch((error) => toast(error.message));
   }, 'icon-btn plug-sumar')],
 });
+
+/* ---------- Ficha ---------- */
+
+const TIPOS = [['conector', 'Conectores'], ['skill', 'Skills'], ['plugin', 'Plugins']];
+let delCatalogo = null; // el último que se abrió desde el catálogo
+let parte = 'resumen';
+const verFicha = (tipo, id) => { parte = 'resumen'; navigate('plugins', `${tipo}/${id}`); };
+
+const actualizarHerramientas = { label: 'Actualizar lista de herramientas', icon: 'refrescar', action: () => recargar() };
+const menuConector = ({ nombre, estado }) => [
+  { ...actualizarHerramientas, action: () => attempt('conectores:reiniciar', nombre) },
+  { label: estado === 'detenido' ? 'Activar' : 'Desactivar', icon: estado === 'detenido' ? 'listo' : 'parar', action: () => attempt('conectores:alternar', { nombre, activo: estado === 'detenido' }) },
+];
+
+const POLITICAS = [['preguntar', 'Requiere aprobación'], ['siempre', 'Permitir siempre'], ['nunca', 'Bloquear']];
+function filaPolitica(clave, nombre, { descripcion, soloLee }) {
+  const guardado = data.ajustes.mcpPermisos?.[clave];
+  const valor = guardado === 'nunca' ? 'nunca' : guardado ? 'siempre' : 'preguntar';
+  return h('li', { class: 'ficha-permiso' },
+    h('div', { class: 'plug-texto' }, h('b', { class: 'plug-nombre', 'data-propio': '' }, nombre), descripcion && h('p', { class: 'plug-desc', 'data-propio': '' }, descripcion), h('small', { class: 'plug-sub' }, soloLee ? 'Solo lee' : 'Puede hacer cambios')),
+    h('select', { class: 'field', ariaLabel: `Permiso de ${nombre}`, ...conFoco(`permiso-${clave}`), onchange: (event) => attempt('conectores:politica', { clave, valor: event.target.value }) },
+      POLITICAS.map(([id, label]) => h('option', { value: id, selected: id === valor }, label))));
+}
+
+// En el chat se usa lo que se eligió para los chats; los plugins se usan en Code.
+async function probarEnChat({ clave, id, nombre, texto: pedido }) {
+  if (clave && !enElChat(clave, id)) await elegirParaChat(clave, id);
+  startDraft({ text: pedido ?? t('Usá {0} para ').replace('{0}', nombre) });
+}
+
+// Los datos de la ficha según qué es: { titulo, rotulo, estado, descripcion, datos, herramientas, acciones, menu, enlace }
+function datosFicha(tipo, id) {
+  if (tipo === 'conector') {
+    const servidor = (data.conectores ?? []).find(({ nombre }) => nombre === id);
+    return servidor && {
+      titulo: id, rotulo: servidor.url ? 'Conector' : 'Servidor local', estado: [servidor.estado, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado],
+      descripcion: CONECTORES_CONOCIDOS.find(({ url }) => url === servidor.url)?.descripcion, error: servidor.error, enlace: servidor.url,
+      datos: [['Origen', servidor.url ?? [servidor.comando, ...(servidor.argumentos ?? [])].join(' ')], ['Sesión', servidor.conSesion ? 'Iniciada' : servidor.estado === 'sesion' ? 'Hay que iniciarla' : 'No hace falta'], ['Seguridad', servidor.url ? 'Lo que Claude le mande sale a ese servidor. Su sesión se guarda cifrada en esta computadora.' : 'Es un programa de esta computadora y corre con tus permisos.']],
+      herramientas: servidor.herramientas.map((tool) => ({ ...tool, clave: `${id}:${tool.nombre}` })),
+      probar: servidor.estado === 'lista' && { nombre: id }, acciones: accionesConector(servidor), menu: menuConector(servidor),
+    };
+  }
+  if (tipo === 'cuenta') {
+    const conector = (cuenta ?? []).find(({ nombre }) => nombre === id);
+    return conector && {
+      titulo: id, rotulo: 'Conector de tu cuenta', estado: ESTADOS_CUENTA[conector.estado] ?? ['detenido', conector.estado], enlace: conector.lugar && `https://${conector.lugar}`,
+      datos: [['Origen', conector.lugar ?? 'claude.ai'], ['Sesión', conector.estado === 'needs-auth' ? 'Se inicia en claude.ai' : 'La guarda tu cuenta de Claude'], ['Seguridad', 'Lo que Claude le mande sale a ese servicio. Conectarlo o quitarlo se hace en claude.ai.']],
+      herramientas: conector.herramientas.map((nombre) => ({ nombre, clave: `${conector.clave}:${nombre}`, soloLee: conector.leen.includes(nombre) })),
+      probar: conector.estado === 'connected' && { clave: 'chatConectores', id, nombre: id },
+      acciones: conector.estado === 'connected' ? [] : [h('button', { class: 'btn-light', onclick: () => abrirWeb('https://claude.ai/settings/connectors') }, 'Conectar en claude.ai')],
+      menu: [usoEnChat('chatConectores', id, id), actualizarHerramientas, { label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/connectors') }],
+    };
+  }
+  if (tipo === 'skill') {
+    const skill = local?.skills.find((una) => una.id === id);
+    return skill && {
+      titulo: skill.nombre, rotulo: 'Skill', estado: ['lista', 'Agregada'], descripcion: skill.descripcion,
+      datos: [['Origen', 'Tu carpeta personal de Claude Code'], ['Uso', enElChat('chatSkills', id) ? 'Se usa en Code y en el chat' : 'Se usa en Code']],
+      probar: { clave: 'chatSkills', id, nombre: skill.nombre }, acciones: [],
+      menu: [usoEnChat('chatSkills', id, skill.nombre), { label: 'Abrir su carpeta', icon: 'carpeta', action: () => attempt('plugins:skill', id) }],
+    };
+  }
+  const puesto = local?.instalados.find((uno) => uno.id === id);
+  const plugin = puesto ?? [...(local?.populares ?? []), ...(hallados?.plugins ?? []), delCatalogo].find((uno) => uno?.id === id);
+  return plugin && {
+    titulo: plugin.nombre, rotulo: 'Plugin', descripcion: plugin.descripcion, enlace: plugin.sitio, plugin, puesto,
+    estado: !puesto ? null : puesto.activo ? ['lista', 'Agregado'] : ['detenido', 'Desactivado'],
+    datos: [['Autor', plugin.autor || null], ['Marketplace', plugin.marketplace], ['Versión', plugin.version || null], ['Categoría', plugin.categoria && (CATEGORIAS[plugin.categoria] ?? plugin.categoria)], ['Instalaciones', plugin.instalaciones > 0 && compacto(plugin.instalaciones)]].filter(([, valor]) => valor),
+    acciones: ocupado === id ? [h('span', { class: 'estado estado-iniciando' }, 'Un momento…')] : puesto ? [] : [h('button', { class: 'btn-light', onclick: () => instalar(plugin) }, 'Instalar')],
+    menu: puesto ? menuPlugin(puesto) : [],
+  };
+}
+
+const lista = (titulo, nombres) => nombres?.length > 0 && h('div', {}, h('h3', {}, titulo), h('div', { class: 'connector-tools' }, nombres.map((uno) => h('span', { class: 'tool-chip', 'data-propio': '' }, uno))));
+const dato = ([nombre, valor]) => h('div', {}, h('dt', {}, nombre), h('dd', {}, valor));
+
+function ficha(tipo, id) {
+  const ver = datosFicha(tipo, id);
+  if (!ver) return [(tipo === 'cuenta' ? cuenta : tipo === 'conector' ? true : local) === null ? cargando('Leyendo…') : empty('Ya no está en esta computadora ni en tu cuenta.')];
+  const { puesto } = ver;
+  const mas = ver.menu.length > 0 && iconButton('puntos', `Opciones de ${ver.titulo}`, () => openMenu(mas, ver.menu));
+  const partesFicha = [['resumen', 'Resumen'], ['permisos', 'Permisos'], ...(puesto?.trae.nombres?.conectores.length ? [['conectores', 'Conectores']] : [])];
+  if (!partesFicha.some(([cual]) => cual === parte) || (!ver.herramientas && !puesto)) parte = 'resumen';
+  const cuerpos = {
+    resumen: () => [
+      ver.descripcion && h('p', { class: 'ficha-descripcion', 'data-propio': '' }, ver.descripcion),
+      ver.error && h('pre', { class: 'connector-error' }, ver.error),
+      h('dl', { class: 'ficha-datos' }, ver.datos.map(dato)),
+      ver.herramientas && (ver.herramientas.length ? lista('Herramientas', ver.herramientas.map(({ nombre }) => nombre)) : h('p', { class: 'hint' }, 'Todavía no informó ninguna herramienta.')),
+      puesto && [lista('Skills', puesto.trae.nombres.skills), lista('Comandos', puesto.trae.nombres.comandos), lista('Agentes', puesto.trae.nombres.agentes)],
+      ver.plugin && !puesto && h('p', { class: 'hint' }, 'Al instalarlo vas a ver qué Skills, comandos, agentes y conectores trae.'),
+    ],
+    permisos: () => (ver.herramientas ? [
+      h('p', { class: 'hint' }, 'Vale para el chat. En las sesiones de Code manda el modo de permisos de cada sesión.'),
+      ver.herramientas.length ? h('ul', { class: 'plug-filas' }, ver.herramientas.map((tool) => filaPolitica(tool.clave, tool.nombre, tool))) : empty('Todavía no informó ninguna herramienta.'),
+    ] : [
+      h('p', {}, 'Lo que traen sus Skills, comandos y conectores pide permiso según el modo de cada sesión de Code.'),
+      puesto.trae.automatizaciones > 0 && h('p', { class: 'form-error' }, 'Este plugin trae automatizaciones (hooks): se ejecutan solas, con tus permisos y sin preguntar.'),
+    ]),
+    conectores: () => [lista('Conectores', puesto.trae.nombres.conectores), h('p', { class: 'hint' }, 'Se conectan al abrir una sesión de Code. Si alguno pide iniciar sesión, se hace ahí con /mcp.')],
+  };
+  return [
+    h('header', { class: 'ficha-cabeza' }, inicial(ver.titulo),
+      h('div', { class: 'plug-texto' }, h('h1', { 'data-propio': '' }, ver.titulo), h('small', { class: 'plug-sub' }, h('span', {}, ver.rotulo), ver.plugin && deAutor(ver.plugin))),
+      ver.estado && h('span', { class: `estado estado-${ver.estado[0]}` }, ver.estado[1]),
+      h('div', { class: 'ficha-acciones' }, ver.acciones,
+        ver.probar && h('button', { class: 'btn-light', onclick: () => probarEnChat(ver.probar) }, 'Probar en chat'),
+        ver.enlace && iconButton('enlace', 'Copiar enlace', (event) => copyText(ver.enlace, event.currentTarget)), mas)),
+    (ver.herramientas || puesto) && h('div', { class: 'lib-tabs', role: 'tablist' }, partesFicha.map(([cual, label]) => h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': String(parte === cual), ...conFoco(`ficha-${cual}`), onclick: () => { parte = cual; redibujar(); } }, label))),
+    h('div', { class: 'ficha-cuerpo' }, cuerpos[parte]().flat().filter(Boolean)),
+  ];
+}
+
+/* ---------- Agregar ---------- */
+
+const aplicar = (nuevo, aviso) => { if (!nuevo) return; local = nuevo; hallados = null; toast(aviso); llego(); };
+
+async function agregarMarketplace() {
+  const valores = await formDialog('Agregar marketplace', [{ name: 'origen', label: 'Repositorio de GitHub, dirección o carpeta', placeholder: 'dueño/repositorio', required: true }], 'Agregar');
+  if (!valores) return;
+  toast('Agregando…');
+  aplicar(await attempt('plugins:marketplace', valores.origen), 'El marketplace quedó agregado: sus plugins ya están en el catálogo.');
+}
+
+async function crearPlugin() {
+  const valores = await formDialog('Crear un plugin', [
+    { name: 'nombre', label: 'Nombre (minúsculas, números y guiones)', placeholder: 'mi-plugin', required: true },
+    { name: 'descripcion', label: 'Qué hace (opcional)' },
+  ], 'Crear');
+  if (valores) aplicar(await attempt('plugins:crear', valores), 'Creé el plugin y abrí su carpeta. Se carga en las sesiones de Code nuevas.');
+}
+
+async function crearPluginConClaude() {
+  const enviado = await attempt('codigo:enviar', { desdeCero: true, texto: t('Quiero crear un plugin de Claude Code. Preguntame qué tiene que hacer, armalo en esta carpeta con su .claude-plugin/plugin.json y revisalo con «claude plugin validate».') });
+  if (enviado?.sesion) window.dispatchEvent(new CustomEvent('code-open', { detail: enviado.sesion.id }));
+}
+
+async function subirPlugin(que) {
+  const elegido = await attempt('plugins:elegir', que);
+  if (!elegido) return;
+  const { trae } = elegido;
+  const tiene = [cuantos(trae.skills, 'Skill', 'Skills'), cuantos(trae.comandos, 'comando', 'comandos'), cuantos(trae.agentes, 'agente', 'agentes'), trae.automatizaciones > 0 && 'automatizaciones'].filter(Boolean).map((una) => t(una)).join(', ');
+  const aceptado = await confirmDialog(`Instalar ${elegido.nombre}`, `${elegido.descripcion ? `${elegido.descripcion} ` : ''}${tiene ? `(${tiene}) ` : ''}${t('Un plugin puede ejecutar programas en tu computadora con tus permisos: instalá solo los de autores en los que confíes.')}`, 'Instalar');
+  if (!aceptado) return;
+  toast('Instalando…');
+  aplicar(await attempt('plugins:subir', elegido.nombre), `${elegido.nombre} quedó instalado. Se usa en las sesiones de Code nuevas.`);
+}
+
+// La misma conexión con otra sesión: se agrega con un número al lado.
+function otraCuenta(conector) {
+  const usados = new Set((data.conectores ?? []).map(({ nombre }) => nombre));
+  let numero = 2;
+  while (usados.has(`${conector.nombre} ${numero}`)) numero += 1;
+  sumarConector({ nombre: `${conector.nombre} ${numero}`, url: conector.url }).catch((error) => toast(error.message));
+}
+
+function menuMarketplaces() {
+  let todos = null;
+  return (repintar) => {
+    if (!todos) { todos = []; request('plugins:marketplaces').then((nuevos) => { todos = nuevos; repintar(); }, () => {}); }
+    return [
+      { label: 'Marketplaces', back: true, icon: 'flecha-izq' },
+      ...todos.map(({ nombre, origen }) => ({ label: nombre, detail: origen, propio: true, detallePropio: true, icon: 'papelera', action: async () => {
+        if (await confirmDialog('Quitar marketplace', `Se va a quitar «${nombre}» de Claude Code, con los plugins que hayas instalado de ahí.`, 'Quitar')) aplicar(await attempt('plugins:sin-marketplace', nombre), 'El marketplace se quitó.');
+      } })),
+      ...(todos.length ? ['hr', { nota: 'Tocá uno para quitarlo.' }] : [{ nota: 'Todavía no hay marketplaces.' }]),
+    ];
+  };
+}
 
 /* ---------- Secciones ---------- */
 
@@ -250,8 +410,8 @@ function seccionTuyos(completa) {
   const cuerpo = [
     problemas(),
     // En la lista completa, lo que pide algo va aparte y primero.
-    ...(completa && piden.length > 0
-      ? [seccion('Necesita atención', null, cuantas(piden)), andan.length > 0 && seccion('Activos', null, cuantas(andan))]
+    ...(completa && algunos.length > 0
+      ? [piden.length > 0 && seccion('Necesita atención', null, cuantas(piden)), ...TIPOS.map(([tipo, titulo]) => { const suyos = andan.filter((pieza) => pieza.tipo === tipo); return suyos.length > 0 && seccion(titulo, null, cuantas(suyos)); })]
       : [algunos.length > 0 && cuantas(algunos)]),
     !completa && lista.length > RESUMEN && resto(lista.slice(RESUMEN)),
     lee && cargando(lee),
@@ -276,7 +436,7 @@ function seccionHerramientas() {
 function seccionPermisos() {
   const permisos = Object.keys(data.ajustes.mcpPermisos ?? {});
   return permisos.length > 0 && seccion('Permisos recordados', null, h('ul', { class: 'rows connector-permissions' }, permisos.map((clave) =>
-    h('li', { class: 'row' }, icon('listo'), h('span', { class: 'clip' }, clave.replace(':', ' · ')), iconButton('cerrar', `Quitar permiso de ${clave}`, () => attempt('conectores:revocar', { clave }))))));
+    h('li', { class: 'row' }, icon('listo'), h('span', { class: 'clip' }, clave.replace(':', ' · ')), data.ajustes.mcpPermisos[clave] === 'nunca' && h('small', {}, 'Bloqueada'), iconButton('cerrar', `Quitar permiso de ${clave}`, () => attempt('conectores:revocar', { clave }))))));
 }
 
 function inicio() {
@@ -327,18 +487,30 @@ export function pluginsPage(id, recienAbierta) {
     if (directorio) buscarCatalogo();
     else if (id !== 'tuyos') mostrar = 'todo';
   }
+  const deFicha = /^(conector|cuenta|plugin|skill)\/(.+)$/s.exec(id ?? '');
+  if (deFicha) return [h('button', { class: 'btn-link plug-volver', onclick: () => navigate('plugins') }, icon('flecha-izq'), 'Plugins'), ...ficha(deFicha[1], deFicha[2])];
   const mas = iconButton('puntos', 'Más opciones', () => openMenu(mas, [
     { label: 'Actualizar', icon: 'refrescar', action: recargar },
     'hr',
     { label: 'Editar configuración…', detail: 'Los conectores de esta computadora', icon: 'ajustes', action: editarMcp },
     { label: 'Abrir mcp.json', icon: 'archivo', action: () => attempt('sistema:abrir', { que: 'mcp' }) },
-    ...(distribuible() ? [] : [{ label: 'Administrar conectores de tu cuenta', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/connectors') }]),
+    ...(distribuible() ? [] : [{ label: 'Marketplaces', icon: 'plugins', submenu: menuMarketplaces() }, { label: 'Administrar conectores de tu cuenta', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/connectors') }]),
   ]));
   const agregar = h('button', { class: 'btn-light plug-add', ...conFoco('agregar') }, 'Agregar', icon('abajo'));
+  const conocidosPuestos = CONECTORES_CONOCIDOS.filter(({ url, sinSesion }) => !sinSesion && (data.conectores ?? []).some((uno) => uno.url === url));
   agregar.onclick = () => openMenu(agregar, [
     ...(distribuible() ? [] : [{ label: 'Plugin del catálogo…', detail: 'Para tus sesiones de Code', icon: 'plugins', action: () => navigate('plugins', 'directorio') }]),
     { label: 'Conector personalizado…', detail: 'Servidor remoto, con su dirección', icon: 'web', action: agregarConector },
     { label: 'Servidor local…', detail: 'Un programa de esta computadora', icon: 'terminal', action: editarMcp },
+    ...(conocidosPuestos.length ? [{ label: 'Agregar otra cuenta', icon: 'usuario-mas', submenu: [
+      { label: 'Agregar otra cuenta', back: true, icon: 'flecha-izq' }, ...conocidosPuestos.map((conector) => ({ label: conector.nombre, propio: true, action: () => otraCuenta(conector) })),
+    ] }] : []),
+    ...(distribuible() ? [] : ['hr',
+      { label: 'Subir plugin', icon: 'compartir', submenu: [{ label: 'Subir plugin', back: true, icon: 'flecha-izq' }, { label: 'Archivo ZIP…', icon: 'archivo', action: () => subirPlugin('zip') }, { label: 'Carpeta…', icon: 'carpeta', action: () => subirPlugin('carpeta') }] },
+      { label: 'Crear un plugin…', icon: 'nuevo', action: crearPlugin },
+      { label: 'Crear con Claude', icon: 'logo', action: crearPluginConClaude },
+      { label: 'Agregar marketplace…', icon: 'web', action: agregarMarketplace },
+    ]),
   ]);
   const filtrar = iconButton('orden', 'Filtrar', () => openMenu(filtrar, [{ heading: 'Mostrar' }, ...MOSTRAR.map(([valor, label]) => ({ label, checked: mostrar === valor, action: () => { mostrar = valor; redibujar(); } }))]));
   const campo = h('input', {

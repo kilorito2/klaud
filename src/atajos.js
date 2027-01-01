@@ -40,6 +40,7 @@ const ACCIONES = [
   ['cerrar-ventana', 'ventanas', 'Cerrar ventana', ['Ctrl+Shift+W']],
   ['cerrar-division', 'ventanas', 'Cerrar vista dividida', ['Ctrl+Alt+W'], ['cerrar-division']],
   ['panel', 'panel', 'Mostrar u ocultar panel lateral', ['Ctrl+.'], ['panel']],
+  ['cerrar-panel', 'panel', 'Cerrar panel', ['Ctrl+]'], ['cerrar-panel']],
   ['cambios', 'panel', 'Mostrar u ocultar cambios', ['Ctrl+Shift+D'], ['panel-cambios']],
   ['archivos', 'panel', 'Mostrar u ocultar archivos', ['Ctrl+Shift+F'], ['panel-archivos'], true],
   ['navegador', 'panel', 'Alternar navegador', ['Ctrl+Shift+B', 'Ctrl+Shift+P'], ['panel-navegador'], true],

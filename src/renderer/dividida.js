@@ -3,7 +3,7 @@ import { enPanel } from './panel.js';
 import { data, onData, navigate, route } from './store.js';
 import { $, h, iconButton, toast } from './ui.js';
 
-const EVENTOS = ['alCambiar', 'alAvanzar', 'alRecargar', 'alPermiso', 'alCerrarPermiso', 'alAvanceCodigo', 'alAvanceLateral', 'alAvanceRemoto'];
+const EVENTOS = ['alCambiar', 'alAvanzar', 'alRecargar', 'alPermiso', 'alCerrarPermiso', 'alAvanceCodigo', 'alAvanceLateral', 'alAvanceTerminal', 'alAvanceRemoto'];
 // Órdenes del menú que van a la mitad donde está el cursor.
 const DEL_FOCO = /^(panel.*|chat-lateral|cerrar-code|buscar-(chat|siguiente|anterior)|abrir-archivo)$/;
 const oyentes = new Map(EVENTOS.map((nombre) => [nombre, new Set()]));

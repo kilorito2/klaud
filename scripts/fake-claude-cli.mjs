@@ -1,6 +1,6 @@
 // CLI falsa de Claude Code para las pruebas: imita la salida NDJSON stream-json y el
 // servidor de `claude remote-control`. No usa la red ni la cuenta del usuario.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -39,6 +39,16 @@ if (args[0] === 'plugin') {
   const estado = existsSync(archivo) ? JSON.parse(readFileSync(archivo, 'utf8')) : { 'revisor@tienda': true };
   const catalogo = ['revisor', 'code-tests', 'figma-sync', ...Array.from({ length: 30 }, (_, i) => `extra-${i + 1}`)];
   const [, accion, id] = args;
+  // Alta de marketplaces: queda anotada donde la lee Rusty.
+  if (accion === 'marketplace') {
+    const lista = join(homedir(), '.claude', 'plugins', 'known_marketplaces.json');
+    const antes = existsSync(lista) ? JSON.parse(readFileSync(lista, 'utf8')) : {};
+    if (id === 'add') antes[args[3].split(/[\\/]/).at(-1)] = { source: { source: 'path', path: args[3] }, installLocation: args[3] };
+    if (id === 'remove') delete antes[args[3]];
+    mkdirSync(join(homedir(), '.claude', 'plugins'), { recursive: true });
+    writeFileSync(lista, JSON.stringify(antes));
+    process.exit(0);
+  }
   if (accion === 'list') {
     escribir(JSON.stringify({
       installed: Object.entries(estado).map(([cual, enabled]) => ({ id: cual, version: '1.0.0', scope: 'user', enabled, installPath: join(homedir(), 'nada') })),
@@ -46,7 +56,7 @@ if (args[0] === 'plugin') {
     }));
     process.exit(0);
   }
-  if (!catalogo.includes(id?.split('@')[0]) || (accion !== 'install' && !(id in estado))) {
+  if ((!catalogo.includes(id?.split('@')[0]) && !id?.endsWith('@subidos-en-rusty')) || (accion !== 'install' && !(id in estado))) {
     process.stderr.write(`✘ Plugin "${id}" not found\n`);
     process.exit(1);
   }

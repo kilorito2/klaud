@@ -41,7 +41,7 @@ export function abrirMenuModelo(boton, estado, ultracodeNueva) {
   const cambiar = async (cambio) => { menu.hidePopover(); await attempt('codigo:modelo', { id: estado().id, ...cambio }); };
   const deModelo = (m, indice) => fila({
     nombre: m.nombre, elegido: estado().modelo === m.id, derecha: indice === undefined ? null : String(indice + 1),
-    insignia: conCreditos(m.id) && 'Requiere créditos de uso', simbolo: 'info', alElegir: () => cambiar({ modelo: m.id }),
+    insignia: conCreditos(m.id) ? 'Requiere créditos de uso' : indice === 0 && m.id === principal() && 'Predeterminado', simbolo: conCreditos(m.id) ? 'info' : null, alElegir: () => cambiar({ modelo: m.id }),
   });
 
   function filasEsfuerzo() {
@@ -88,10 +88,12 @@ export function abrirMenuModelo(boton, estado, ultracodeNueva) {
     alElegir: (event) => mostrarLado(cual, event.detail === 0), onmouseenter: () => mostrarLado(cual),
   });
 
+  const principal = () => principales()[0]?.id;
   const principales = () => (lista?.length ? lista.filter((m) => !m.mas) : data.modelos);
   function pintar() {
     const { esfuerzo, enTerminal } = estado();
     menu.replaceChildren(
+      h('p', { class: 'menu-heading' }, 'Modelo'),
       ...principales().map(deModelo), h('hr'),
       conLado('esfuerzo', 'Esfuerzo', data.esfuerzos.find((e) => e.id === esfuerzo)?.nombre), h('hr'),
       conLado('mas', 'Más modelos'),

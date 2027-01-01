@@ -11,6 +11,7 @@ const adjuntosCode = require('./adjuntos-code');
 const arboles = require('./arboles');
 const datosRusty = require('./datos');
 const computadora = require('./computadora');
+const consola = require('./consola');
 const contexto = require('./contexto');
 const entregas = require('./entregas');
 const motor = require('./motor');
@@ -146,8 +147,8 @@ function bloquesVisibles(turno) {
   return visibles;
 }
 
-const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido }) => ({
-  noLeido: Boolean(noLeido),
+const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido, permisos: modo, proyecto }) => ({
+  noLeido: Boolean(noLeido), permisos: modo ?? null, proyecto: datosRusty.proyectos.has(proyecto) ? proyecto : null,
   id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
   enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id),
   cliId: cliId ?? null, esperando: permisos.has(id),
@@ -404,11 +405,14 @@ function comandoCli() {
   return { exe: encontrado ?? nombre, prefijo: [], env: {}, falta: !encontrado };
 }
 
+// El de la sesión, si se eligió uno, o el general. «Sin permisos» exige que siga habilitado.
+const modoDe = ({ permisos: propio }) => (MODOS.has(propio) && (propio !== 'bypassPermissions' || preferencias.permitirOmision) ? propio : preferencias.permisos);
+
 // Opciones del SDK para un mensaje de la sesión, según Configuración → Code.
 function opcionesSesion(sesion, sdk, cortar, deRusty = {}) {
   const { modeloCli, esfuerzoEfectivo } = preferenciasEfectivas();
   const recordado = recordados.get(sesion.id);
-  const elegido = preferencias.permisos;
+  const elegido = modoDe(sesion);
   const modo = elegido === 'manual' ? recordado?.modo ?? 'default' : elegido;
   const ajustes = ajustesSesion(sesion);
   const preguntar = async (pedido) => {
@@ -798,7 +802,18 @@ function tituloProvisorio(texto) {
   return linea.length > 48 ? `${linea.slice(0, 47).trimEnd()}…` : linea;
 }
 
-async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode }) {
+// «Empezar desde cero»: una carpeta nueva y vacía, para que Claude no toque nada que ya exista.
+function carpetaNueva(titulo) {
+  const nombre = titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'sesion';
+  const raiz = path.join(os.homedir(), 'Rusty');
+  fs.mkdirSync(raiz, { recursive: true });
+  for (let n = 1; ; n += 1) {
+    const destino = path.join(raiz, n === 1 ? nombre : `${nombre}-${n}`);
+    try { fs.mkdirSync(destino); return destino; } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+}
+
+async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode, desdeCero }) {
   texto = String(texto ?? '').trim();
   adjuntos = adjuntosCode.validos(adjuntos);
   if (!texto && adjuntos.length === 0) throw new Error('El mensaje está vacío.');
@@ -812,7 +827,7 @@ async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode }) {
     // Lo que sigue lo escribe Rusty: el historial local pasa a ser la fuente de verdad.
     if (sesion.importada) sesion.importada = false;
   } else {
-    let elegida = carpeta || carpetas[0];
+    let elegida = carpeta || (desdeCero ? carpetaNueva(provisorio) : carpetas[0]);
     if (!elegida) throw new Error('Elige una carpeta de trabajo para la sesión.');
     elegida = path.resolve(elegida);
     if (!fs.existsSync(elegida) || !fs.statSync(elegida).isDirectory()) throw new Error('La carpeta de trabajo no existe.');
@@ -881,6 +896,7 @@ async function eliminar(id) {
   for (const mapa of [laterales, recordados, contextosVistos, medidos]) mapa.delete(id);
   navegador.olvidar(id);
   computadora.olvidar(id);
+  await consola.cerrar(id); // Con la carpeta en uso, Windows no deja borrar el worktree.
   fs.rmSync(ruta('codigo', `${id}.json`), { force: true });
   for (const mensaje of sesion?.mensajes ?? []) (mensaje.adjuntos ?? []).forEach(datosRusty.eliminarAdjunto);
   if (!sesion?.arbol) return { aviso: null };
@@ -888,8 +904,20 @@ async function eliminar(id) {
   return { aviso: await quitarArbol(sesion).catch((error) => error.message) };
 }
 
-async function cambiar({ id, titulo, fijado, archivada, noLeido }) {
+async function cambiar({ id, titulo, fijado, archivada, noLeido, permisos: modo, proyecto }) {
   const sesion = obtener(id);
+  if (modo !== undefined) {
+    if (modo !== null && (!MODOS.has(modo) || (modo === 'bypassPermissions' && !preferencias.permitirOmision))) throw new Error('Ese modo de permisos no está disponible.');
+    sesion.permisos = modo;
+    guardarSesion(sesion);
+    mostrarAvance(sesion);
+    return verSesion(sesion);
+  }
+  if (proyecto !== undefined) {
+    sesion.proyecto = datosRusty.proyectos.has(proyecto) ? proyecto : null;
+    guardarSesion(sesion);
+    return verSesion(sesion);
+  }
   // Leer no es trabajar en ella: no la mueve de lugar en la lista.
   if (typeof noLeido === 'boolean') {
     sesion.noLeido = noLeido;
@@ -984,34 +1012,63 @@ function leerArchivo(carpeta, relativa) {
   return { ruta: relativa, contenido: datos.toString('utf8') };
 }
 
-function ejecutarComando(carpeta, comando, timeout = 60_000) {
+const MAX_DIFF = 400_000;
+
+// git sin los programas externos que el repositorio pueda tener configurados para mostrar cambios.
+function git(carpeta, args) {
   return new Promise((resolve) => {
-    const esWindows = process.platform === 'win32';
-    const orden = esWindows ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
-    const args = esWindows ? ['/d', '/s', '/c', comando] : ['-c', comando];
-    execFile(orden, args, { cwd: path.resolve(carpeta), timeout, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const salida = `${stdout ?? ''}${stderr ?? ''}`.slice(-SALIDA_MAXIMA);
-      resolve({
-        salida,
-        codigo: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
-        ...(error?.killed && { error: 'El comando tardó demasiado y se detuvo.' }),
-      });
+    execFile('git', ['-C', path.resolve(carpeta), '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false', ...args], { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 }, (error, stdout, stderr) => {
+      resolve({ ok: !error, codigo: error ? error.code : 0, salida: String(stdout ?? ''), error: String(stderr ?? '').trim() });
     });
   });
 }
 
-function cambiosGit(carpeta) {
-  const ejecutar = (args) => new Promise((resolve) => {
-    execFile('git', ['-C', path.resolve(carpeta), ...args], { windowsHide: true, maxBuffer: 2 * 1024 * 1024, timeout: 15_000 }, (error, stdout, stderr) => {
-      resolve({ ok: !error, salida: `${stdout ?? ''}${stderr ?? ''}` });
-    });
-  });
-  return (async () => {
-    const estado = await ejecutar(['status', '--short', '--branch']);
-    if (!estado.ok) return { disponible: false, salida: '', error: estado.salida.trim() || 'Esta carpeta no es un repositorio de Git.' };
-    const diff = await ejecutar(['diff', '--stat']);
-    return { disponible: true, estado: estado.salida.trim(), diff: diff.salida.trim() };
-  })();
+const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+// Contra el último commit, o contra lo preparado si todavía no hay ninguno.
+const referencia = async (raiz) => ((await git(raiz, ['rev-parse', '--verify', '-q', 'HEAD'])).ok ? ['HEAD'] : ['--cached']);
+
+// «XY ruta» separados por cero; un cambio de nombre trae además la ruta anterior.
+function leerEstado(salida) {
+  const partes = salida.split('\0');
+  const archivos = [];
+  let rama = '';
+  for (let i = 0; i < partes.length; i += 1) {
+    const parte = partes[i];
+    if (!parte) continue;
+    if (parte.startsWith('## ')) { rama = parte.slice(3).replace(/^No commits yet on /, '').split('...')[0]; continue; }
+    const marca = parte.slice(0, 2);
+    const archivo = { ruta: parte.slice(3), estado: marca === '??' ? 'nuevo' : /[AC]/.test(marca) ? 'agregado' : /R/.test(marca) ? 'renombrado' : /D/.test(marca) ? 'eliminado' : /U/.test(marca) ? 'conflicto' : 'modificado' };
+    if (/[RC]/.test(marca)) { i += 1; archivo.antes = partes[i]; }
+    archivos.push(archivo);
+  }
+  return { rama, archivos };
+}
+
+async function cambiosGit(carpeta) {
+  const raiz = await git(carpeta, ['rev-parse', '--show-toplevel']);
+  if (!raiz.ok) return { disponible: false, error: /not a git repository/i.test(raiz.error) || !raiz.error ? 'Esta carpeta no es un repositorio de Git.' : raiz.error };
+  const base = raiz.salida.trim();
+  const estado = await git(base, ['status', '--porcelain', '-z', '--branch', '--untracked-files=all']);
+  if (!estado.ok) return { disponible: false, error: estado.error };
+  const { rama, archivos } = leerEstado(estado.salida);
+  const conteo = await git(base, [...DIFF, '--numstat', '--no-renames', '-z', ...await referencia(base)]);
+  const lineas = new Map(conteo.salida.split('\0').filter(Boolean).map((linea) => { const [mas, menos, ...ruta] = linea.split('\t'); return [ruta.join('\t'), { mas: Number(mas) || 0, menos: Number(menos) || 0 }]; }));
+  return { disponible: true, rama, total: archivos.length, archivos: archivos.slice(0, 500).map((archivo) => ({ ...archivo, ...lineas.get(archivo.ruta) })) };
+}
+
+async function diffArchivo({ carpeta, ruta: relativa } = {}) {
+  const raiz = await git(carpeta, ['rev-parse', '--show-toplevel']);
+  if (!raiz.ok) throw new Error('Esta carpeta no es un repositorio de Git.');
+  const base = raiz.salida.trim();
+  dentroDe(base, relativa);
+  const estado = await git(base, ['status', '--porcelain', '-z', '--untracked-files=all', '--', `:(literal)${relativa}`]);
+  const nuevo = leerEstado(estado.salida).archivos[0]?.estado === 'nuevo';
+  // Con --no-index git termina en 1 cuando hay diferencias.
+  const { salida, ok, codigo, error } = nuevo
+    ? await git(base, [...DIFF, '--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', relativa])
+    : await git(base, [...DIFF, ...await referencia(base), '--', `:(literal)${relativa}`]);
+  if (!ok && codigo !== 1) throw new Error(error || 'No se pudieron leer los cambios de ese archivo.');
+  return { diff: salida.slice(0, MAX_DIFF), cortado: salida.length > MAX_DIFF };
 }
 
 /* ---------- Importar sesiones de Claude Code ---------- */
@@ -1494,10 +1551,11 @@ async function estadoSandbox() {
 async function cerrar() {
   entregas.cerrar();
   computadora.cerrar();
+  const sinTerminales = consola.cerrarTodo();
   for (const { cortar } of laterales.values()) cortar?.abort();
   const pendientes = [...enCurso.values()];
   for (const { cortar } of pendientes) cortar.abort();
-  await Promise.race([Promise.all(pendientes.map(({ fin }) => fin)), new Promise((listo) => setTimeout(listo, 4000))]);
+  await Promise.race([Promise.all([sinTerminales, ...pendientes.map(({ fin }) => fin)]), new Promise((listo) => setTimeout(listo, 4000))]);
 }
 
 const trabajando = () => enCurso.size > 0 || [...vivas.values()].some(({ estado }) => estado === 'busy');
@@ -1507,7 +1565,7 @@ module.exports = {
   responder, lateral, pr, infoGit, estadoSandbox,
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
   iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
-  elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, ejecutarComando, cambiosGit,
+  elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, diffArchivo, cambiosGit,
   importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
   aplicarTitulosOficiales,
 };

@@ -137,6 +137,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Paleta de comandos…', ...tecla('paleta'), click: ordenar('buscar') },
         { id: 'lateral', label: 'Barra lateral', type: 'checkbox', ...tecla('lateral'), click: ordenar('lateral') },
         { label: 'Panel lateral', ...tecla('panel'), click: ordenar('panel') },
+        { label: 'Cerrar panel', ...tecla('cerrar-panel'), click: ordenar('cerrar-panel') },
         { label: 'Chat lateral', ...tecla('chat-lateral'), click: ordenar('chat-lateral') },
         { label: 'Cerrar vista dividida', ...tecla('cerrar-division'), click: ordenar('cerrar-division') },
         separador,

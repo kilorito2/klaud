@@ -96,6 +96,7 @@ function projectPage(id) {
   const project = findProject(id);
   if (!project) return [head('Proyecto'), empty('Este proyecto ya no existe.')];
   const chats = data.chats.filter((chat) => chat.proyecto === id);
+  const sesiones = (data.codigo?.sesiones ?? []).filter((sesion) => sesion.proyecto === id);
   const files = h('input', {
     type: 'file', multiple: true, hidden: true,
     onchange: async () => {
@@ -135,6 +136,8 @@ function projectPage(id) {
             ),
           ),
         ),
+    ...(sesiones.length ? [h('h2', {}, 'Sesiones de Code'), h('ul', { class: 'rows' }, sesiones.map((sesion) => h('li', { class: 'row' },
+      h('button', { class: 'row-main', onclick: () => window.dispatchEvent(new CustomEvent('code-open', { detail: sesion.id })) }, h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo), h('small', {}, timeAgo(sesion.modificado))))))] : []),
     h('h2', {}, 'Chats'),
     chats.length === 0
       ? empty('Todavía no hay chats en este proyecto.')
@@ -231,12 +234,12 @@ function compararPage() {
 
 const PAGES = {
   proyectos: { draw: projectsPage, uses: () => data.proyectos },
-  proyecto: { draw: projectPage, uses: (id) => [findProject(id), data.chats.filter(({ proyecto }) => proyecto === id), data.proyectos.length] },
+  proyecto: { draw: projectPage, uses: (id) => [findProject(id), data.chats.filter(({ proyecto }) => proyecto === id), (data.codigo?.sesiones ?? []).filter(({ proyecto }) => proyecto === id), data.proyectos.length] },
   biblioteca: { draw: libraryPage, uses: () => [data.artefactos, data.archivos, data.chats, data.programadas, data.codigo?.sesiones] },
   explorar: { draw: explorePage, uses: () => tienePerfil() },
   perfil: { draw: perfilPage, uses: () => [data.perfil, data.ajustes.nombrePerfil, data.artefactos] },
   plugins: { draw: pluginsPage, uses: usaPlugins },
-  programadas: { draw: programadasPage, uses: () => data.programadas },
+  programadas: { draw: programadasPage, uses: () => [data.programadas, data.chats.length] },
   duet: { draw: duetPage, uses: () => [data.duet, data.artefactos] },
   comparar: { draw: compararPage, uses: () => null },
 };

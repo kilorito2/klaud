@@ -5,7 +5,7 @@ import { openSearch } from './search.js';
 import { PLANTILLAS, usarPlantilla } from './plantillas.js';
 import { attempt, data, navigate, onData, onRoute, route } from './store.js';
 import { newProject } from './projects.js';
-import { openMenu, showDialog } from './ui.js';
+import { openMenu } from './ui.js';
 
 const LABELS = {
   proyectos: 'Proyectos',
@@ -17,9 +17,8 @@ const LABELS = {
 };
 const BETA = { chat: ['explorar'], code: ['proyectos', 'explorar'] };
 
-// En code el orden es fijo; en chat lo elige la persona. Como en la app oficial,
+// El orden lo elige la persona, por separado en cada modo. Como en la app oficial,
 // «Programadas» solo está disponible en Code (oculto en «Más») y «Claude Duet» solo en Claude.
-const CODE_ORDER = ['proyectos', 'biblioteca', 'programadas', 'explorar', 'plugins'];
 
 const DEFAULTS = {
   chat: { visible: ['proyectos', 'biblioteca', 'explorar', 'plugins'], hidden: ['duet'] },
@@ -36,8 +35,6 @@ const normalView = $('#side-normal');
 const editView = $('#side-edit');
 const editList = $('#edit-list');
 const editDivider = $('#edit-divider');
-const editDialog = $('#edit-dialog');
-const editChecks = $('#edit-checks');
 
 let layout = load();
 let mode = 'chat';
@@ -198,7 +195,7 @@ onRoute((actual) => {
   render();
 });
 
-/* ---------- Editar en chat: arrastrando ---------- */
+/* ---------- Editar: arrastrando ---------- */
 
 function openEditView() {
   const createRow = (id) => {
@@ -209,7 +206,7 @@ function openEditView() {
     row.dataset.id = id;
     return row;
   };
-  const { visible, hidden } = layout.chat;
+  const { visible, hidden } = layout[mode];
   editList.replaceChildren(...visible.map(createRow), editDivider, ...hidden.map(createRow));
   normalView.hidden = true;
   editView.hidden = false;
@@ -229,35 +226,11 @@ makeSortable(editList, () => {
 
 $('#btn-edit-done').addEventListener('click', closeEditView);
 
-/* ---------- Editar en code: con casillas ---------- */
-
-function openEditDialog() {
-  editChecks.replaceChildren(
-    ...CODE_ORDER.map((id) => {
-      const check = createElement('input', 'check');
-      check.type = 'checkbox';
-      check.value = id;
-      check.checked = layout.code.visible.includes(id);
-      return createElement('label', 'edit-check', check, createIcon(id), createElement('span', '', LABELS[id]));
-    }),
-  );
-  showDialog(editDialog);
-}
-
-editChecks.addEventListener('change', () => {
-  const checked = [...editChecks.querySelectorAll(':checked')].map((check) => check.value);
-  save(
-    CODE_ORDER.filter((id) => checked.includes(id)),
-    CODE_ORDER.filter((id) => !checked.includes(id)),
-  );
-});
-
 /* ---------- Conexiones ---------- */
 
 $('#btn-edit-sidebar').addEventListener('click', () => {
   closeFlyout();
-  if (mode === 'chat') openEditView();
-  else openEditDialog();
+  openEditView();
 });
 
 let fijasPintadas = JSON.stringify(fijas());
@@ -295,7 +268,6 @@ export function setSidebarMode(next) {
   marcar(route());
   closeFlyout();
   closeEditView();
-  editDialog.close();
   render();
 }
 

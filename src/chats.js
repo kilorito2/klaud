@@ -8,6 +8,7 @@ const artefactos = require('./artefactos');
 const artefactosChat = require('./artefactos-chat');
 const claude = require('./claude');
 const codigo = require('./codigo');
+const consola = require('./consola');
 const chrome = require('./chrome');
 const datos = require('./datos');
 const idioma = require('./idioma');
@@ -217,10 +218,12 @@ async function enviar(valor) {
 }
 
 // `proactivo`: el mensaje lo manda Claude Duet solo (resumen, revision o recordatorio).
-async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo, tarea, investigar, sinMemoria }, proactivo = null) {
+async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo, tarea, investigar, sinMemoria, asistente }, proactivo = null) {
   const { clave, ajustes: generales, estado, acceso } = await resolverAcceso();
   // Lo que se eligió en el menú + vale solo para este mensaje.
-  const ajustes = { ...generales, ...(investigar && { herramientas: 'web' }), ...(sinMemoria && { usarMemoria: false, buscarChats: false }) };
+  const ajustes = { ...generales, ...(investigar && { herramientas: 'web' }), ...(sinMemoria && { usarMemoria: false, buscarChats: false }),
+    // Una tarea programada puede tener su modelo, su modo y dejar afuera algunos conectores.
+    ...(tarea && { permisoChat: tarea.modo ?? generales.permisoChat, ...(claude.MODELOS.some(({ id: uno }) => uno === tarea.modelo) && { modelo: tarea.modelo }), chatConectores: generales.chatConectores.filter((nombre) => !tarea.sinConectores?.includes(nombre)) }) };
   if (!acceso) return { faltaClave: true, faltaSuscripcion: !estado.activa, disponibleSuscripcion: estado.disponible };
   texto = String(texto ?? '').trim();
   if (!texto && adjuntos.length === 0) throw new Error('El mensaje está vacío.');
@@ -243,6 +246,7 @@ async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, t
       (mensaje.adjuntos ?? []).filter((adjunto) => !siguen.has(adjunto.id)).forEach((adjunto) => datos.eliminarAdjunto(adjunto));
     }
   }
+  if (nuevo && asistente === 'tarea') chat.asistente = 'tarea';
   const turno = { rol: 'assistant', modelo: ajustes.modelo, esfuerzo: ajustes.esfuerzo, api: [], fin: null };
   chat.mensajes.push({ rol: 'user', texto, adjuntos, ...(proactivo && { interno: proactivo }) }, turno);
   chat.modificado = Date.now();
@@ -402,11 +406,11 @@ const permisosPendientes = new Map(); // id → { resolver, clave }
 // Lo dice el propio conector: una herramienta que no lo aclara se trata como si pudiera cambiar cosas.
 const soloLeeDatos = (clave) => conectores.herramientas().find(({ clavePermiso }) => clavePermiso === clave)?.soloLee || plugins.soloLee(clave);
 
-function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal }) {
+function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal, modo }) {
   const ajustes = datos.verAjustes();
   const recordado = ajustes.mcpPermisos[clave];
   if (recordado) return Promise.resolve(recordado === 'nunca' ? 'denegar' : 'siempre');
-  if (ajustes.permisoChat === 'auto' && soloLeeDatos(clave)) return Promise.resolve('una');
+  if (modo === 'auto' && soloLeeDatos(clave)) return Promise.resolve('una');
   if (senal.aborted) return Promise.resolve('denegar');
   return new Promise((resolve) => {
     const id = randomUUID();
@@ -423,6 +427,12 @@ function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal }) {
     avisar('chat:permiso', { id, chatId: chat.id, clave, servidor, herramienta, entrada });
     avisos.notificar({ clase: 'permiso', titulo: 'Claude pide permiso', cuerpo: `Quiere usar ${herramienta} del conector ${servidor}.`, destino: { chatId: chat.id } });
   });
+}
+
+// Los conectores de Rusty, sin los que una tarea dejó afuera.
+function sinLos(nombres) {
+  if (!nombres?.length) return conectores;
+  return Object.create(conectores, { herramientas: { value: () => conectores.herramientas().filter(({ servidor }) => !nombres.includes(servidor)) } });
 }
 
 async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea, proactivo }) {
@@ -468,12 +478,13 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea,
       chat, turno, ajustes, alCambiar, elegidos,
       proyecto: datos.proyectos.get(chat.proyecto),
       senal: cortar.signal,
-      conectores,
-      alPedirPermiso: (datosPermiso) => (proactivo ? permisoSinPersona(datosPermiso) : pedirPermiso({ chat, ...datosPermiso, senal: cortar.signal })),
+      conectores: sinLos(tarea?.sinConectores),
+      alPedirPermiso: (datosPermiso) => (proactivo ? permisoSinPersona(datosPermiso) : pedirPermiso({ chat, ...datosPermiso, senal: cortar.signal, modo: ajustes.permisoChat })),
       alArtefacto: atenderArtefactos(chat, turno),
-      propias: [...(chat.duet ? duet.HERRAMIENTAS : []), ...(recuerdos && conHerramientas ? memoria.HERRAMIENTAS : [])],
+      propias: [...(chat.asistente === 'tarea' ? programadas.HERRAMIENTAS : []), ...(chat.duet ? duet.HERRAMIENTAS : []), ...(recuerdos && conHerramientas ? memoria.HERRAMIENTAS : [])],
       extra: [
         recuerdos,
+        chat.asistente === 'tarea' && programadas.ASISTENTE(),
         ajustes.plugins.artefactos && contextoArtefactos(chat, turno),
         chat.duet && duet.contexto({ proactivo: Boolean(proactivo), chat: chat.id, conectores: [...servidoresConectados(), ...(elegidos?.nombres ?? [])] }),
         elegidos?.skills && ajustes.herramientas !== 'ninguna' && contextoSkills(elegidos.skills),
@@ -711,8 +722,8 @@ async function guardarArchivo(win, sugerido, contenido) {
 
 /* ---------- Tareas programadas ---------- */
 
-async function ejecutarProgramada({ id, nombre, texto, proyecto, avisar }) {
-  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120), tarea: { id, nombre, avisar } });
+async function ejecutarProgramada({ id, nombre, texto, proyecto, avisar, modo, modelo, sinConectores }) {
+  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120), tarea: { id, nombre, avisar, modo, modelo, sinConectores } });
   return { faltaClave: Boolean(resultado.faltaClave), chatId: resultado.chat?.id ?? null };
 }
 
@@ -904,6 +915,17 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('plugins:buscar', plugins.buscar);
   atenderPedido('plugins:cambiar', plugins.cambiar);
   atenderPedido('plugins:skill', plugins.abrirSkill);
+  atenderPedido('plugins:marketplaces', plugins.marketplaces);
+  atenderPedido('plugins:marketplace', plugins.agregarMarketplace);
+  atenderPedido('plugins:sin-marketplace', plugins.quitarMarketplace);
+  atenderPedido('plugins:crear', plugins.crear);
+  atenderPedido('plugins:elegir', async (que, win) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, que === 'carpeta'
+      ? { title: idioma.t('Elegir la carpeta del plugin'), properties: ['openDirectory'] }
+      : { title: idioma.t('Elegir un plugin'), properties: ['openFile'], filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+    return canceled ? null : plugins.prepararSubida(filePaths[0]);
+  });
+  atenderPedido('plugins:subir', plugins.subir);
   atenderPedido('plugins:cuenta', ({ fresco } = {}) => plugins.verCuenta(fresco));
   atenderPedido('plugins:skills', plugins.skillsDelChat);
 
@@ -985,7 +1007,9 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('codigo:configuracion', (valor) => codigo.configurarCli(valor ?? {}), true);
   atenderPedido('codigo:archivos', (carpeta) => codigo.listarArchivos(carpeta));
   atenderPedido('codigo:leer', ({ carpeta, ruta }) => codigo.leerArchivo(carpeta, ruta));
-  atenderPedido('codigo:terminal', ({ carpeta, comando }) => codigo.ejecutarComando(carpeta, comando));
+  atenderPedido('codigo:terminal', consola.atender);
+  consola.conectar((id, estado) => avisar('codigo:terminal', id, estado));
+  atenderPedido('codigo:diff', codigo.diffArchivo);
   atenderPedido('codigo:cambios', (carpeta) => codigo.cambiosGit(carpeta));
   atenderPedido('codigo:importar', () => codigo.importarSesionesCli(), true);
   // El avance de una sesión de código llega por 'codigo:avance' (lo reenvía el avisar de arriba).

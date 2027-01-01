@@ -4,7 +4,7 @@ import { chatMenu } from './chat-actions.js';
 import { locale } from './idioma.js';
 import { conFoco, desplegable, empty, redibujar } from './pagina.js';
 import { PLANTILLAS, PROPIA, usarPlantilla } from './plantillas.js';
-import { fmtFecha, menuCrearTarea, REPETIR, tareaDialog } from './programadas.js';
+import { fmtFecha, frecuencia, menuCrearTarea, REPETIR, tareaDialog } from './programadas.js';
 import { attempt, data, navigate, route } from './store.js';
 import { confirmDialog, h, icon, iconButton, openMenu, timeAgo } from './ui.js';
 
@@ -176,7 +176,8 @@ const filaTarea = ({ tarea }) => {
       icon('programadas'),
       h('span', { class: 'lib-fila-titulo clip', 'data-propio': '' }, tarea.nombre),
       h('span', { class: 'lib-fila-datos' },
-        h('span', {}, REPETIR[tarea.repetir] ?? tarea.repetir),
+        h('span', {}, frecuencia(tarea)),
+        tarea.ultima && h('span', {}, `Última: ${fmtFecha.format(tarea.ultima)}`),
         h('span', {}, !tarea.activa ? 'Pausada' : tarea.proxima ? `Próxima: ${fmtFecha.format(tarea.proxima)}` : 'Sin próxima ejecución'))),
     boton);
 };
@@ -192,9 +193,9 @@ function contenido() {
   }
   const clases = { recientes: EN_RECIENTES[mode], artefactos: ['artefacto'], chats: ['chat'], code: ['code'] }[tab];
   const todas = clases.flatMap((clase) => PIEZAS[clase]());
-  const piezas = buscar(filtrar(todas, { ...estado, estado: mode === 'code' && tab !== 'artefactos' ? estado.estado : 'todo', tipo: tab === 'artefactos' ? estado.tipo : '' }), estado);
+  const piezas = buscar(filtrar(todas, { ...estado, estado: tab === 'artefactos' ? 'todo' : estado.estado }), estado);
   const nuevo = tab === 'artefactos' && !texto.trim() && plantillas();
-  if (piezas.length === 0) return [nuevo, estado.estado === 'archivados' && tab === 'code' && !texto.trim() ? empty('Las sesiones archivadas aparecerán aquí.') : nada(todas.length)];
+  if (piezas.length === 0) return [nuevo, estado.estado === 'archivados' && tab !== 'artefactos' && !texto.trim() ? empty(tab === 'chats' ? 'Los chats archivados aparecerán aquí.' : 'Lo que archives aparecerá aquí.') : nada(todas.length)];
   const conTarjetas = tab === 'artefactos' && estado.vista === 'grid';
   const visibles = tandas * (conTarjetas ? TANDA.tarjetas : TANDA.filas);
   const algunas = piezas.slice(0, visibles);

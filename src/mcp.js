@@ -426,7 +426,7 @@ class Conectores {
       estado: entrada.estado,
       error: entrada.error,
       conSesion: Boolean(entrada.cliente?.sesion?.iniciada),
-      herramientas: entrada.cliente?.herramientas?.map(({ nombre: tool, descripcion }) => ({ nombre: tool, descripcion })) ?? [],
+      herramientas: entrada.cliente?.herramientas?.map(({ nombre: tool, descripcion, soloLee = false }) => ({ nombre: tool, descripcion, soloLee })) ?? [],
     }));
   }
 
