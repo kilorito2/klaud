@@ -1115,6 +1115,9 @@ try {
   await sleep(450);
   assert.deepEqual(await page.eval(`(() => { const a = document.querySelector('#app'); a.scrollTop = 500; const r = document.querySelector('#view-home .artifacts').getBoundingClientRect(); return [a.scrollTop, a.scrollHeight - a.clientHeight, r.height > 100 && r.bottom <= innerHeight]; })()`), [0, 0, true], 'El inicio no se desplaza y entra entero');
   await foto(page, '13v-inicio-fijo');
+  const portada = await page.eval(`(() => { const alto = (s) => [...document.querySelectorAll(s)].map((x) => Math.round(x.getBoundingClientRect().height)); return { saludo: document.querySelector('#greeting').getBoundingClientRect().top / innerHeight, tarjetas: [...new Set(alto('#home-artifacts .artifact'))], fila: document.querySelector('#home-artifacts').getBoundingClientRect() }; })()`);
+  assert.ok(portada.saludo > 0.38, `Los artefactos no empujan el cuadro para arriba: ${JSON.stringify(portada)}`);
+  assert.equal(portada.tarjetas.length, 1, `Todas las tarjetas del mismo alto: ${JSON.stringify(portada)}`);
   anotar('assistant', [{ type: 'text', text: 'Algo nuevo mientras se mira el chat.' }]);
   await sleep(1500);
   await page.click('.mode[data-mode="code"]');

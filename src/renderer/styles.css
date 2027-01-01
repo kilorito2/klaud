@@ -422,14 +422,13 @@ svg .fill {
   width: min(656px, 100% - 24px);
   height: 100%;
   margin: 0 auto;
-  padding-bottom: 24px;
   overflow: clip;
-  overflow-clip-margin: 24px;
   display: flex;
   flex-direction: column;
 }
 
-/* El inicio no se desplaza: el aire de arriba cede hasta que entra todo. */
+/* El inicio no se desplaza y el cuadro para escribir no se corre: lo que no entra de los artefactos
+   queda cortado por el borde de abajo. El aire de arriba solo cede si ni así alcanza. */
 .home::before {
   flex: 0 1 calc((100vh - var(--titlebar)) * var(--alto-inicio, 0.39));
   min-height: 20px;
@@ -442,7 +441,16 @@ svg .fill {
 }
 
 .home > .artifacts {
+  flex: 0 9999 auto;
   width: auto;
+  min-height: 0;
+  overflow-y: clip;
+}
+
+/* Todas del mismo alto, tengan el texto que tengan, y el corte cae en la vista previa, no en el título. */
+.home > .artifacts .thumb {
+  min-height: 0;
+  aspect-ratio: 1.35;
 }
 
 @media (max-height: 640px) {

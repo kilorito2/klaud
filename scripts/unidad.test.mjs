@@ -167,8 +167,11 @@ test('la terminal se abre con entrada y salida propias, aun con rutas raras', { 
   writeFileSync(guion, "\"$([Console]::IsInputRedirected) $([Console]::IsOutputRedirected) $((Get-Location).Path)\" | Set-Content -Encoding utf8 -LiteralPath 'salida.txt'\n");
   await abrirTerminal({ exe: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', guion], carpeta, mantener: false });
   const salida = join(carpeta, 'salida.txt');
-  await esperar('la consola ejecutó el comando', () => existsSync(salida) && readFileSync(salida, 'utf8').trim().length > 0, 30_000);
-  assert.equal(readFileSync(salida, 'utf8').replace(/^\uFEFF/, '').trim(), `False False ${carpeta}`);
+  // Mientras PowerShell lo escribe, Windows no deja leerlo: se vuelve a intentar.
+  const leido = () => { try { return readFileSync(salida, 'utf8').replace(/^\uFEFF/, '').trim(); } catch (error) { if (['ENOENT', 'EBUSY', 'EPERM'].includes(error.code)) return ''; throw error; } };
+  let texto = '';
+  await esperar('la consola ejecutó el comando', () => { texto = leido(); return texto.length > 0; }, 30_000);
+  assert.equal(texto, `False False ${carpeta}`);
 });
 
 test('escribe en una consola ya abierta, sin alterar el texto', { skip: process.platform !== 'win32' }, async () => {
