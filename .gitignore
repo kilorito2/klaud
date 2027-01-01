@@ -11,3 +11,12 @@ out/
 .ref-oficial/
 .audit-*/
 .e2e-manual-*/
+
+# Notas y capturas internas: quedan solo en la PC
+/docs/capturas/
+/docs/auditoria/
+/docs/manual-claude-oficial/
+/docs/comparacion-rusty-oficial/
+/docs/TECNICO.es.md
+/REA-EVIDENCIA.md
+/AUDITORIA-CLAUDE.md

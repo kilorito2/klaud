@@ -2,7 +2,7 @@
 
 Klaud is an Electron desktop client for Windows. It works with a **Claude subscription** through your signed-in Claude Code and the official Claude Agent SDK, or with an **Anthropic API key**.
 
-This is the working reference in English. The longer Spanish notes, with the full feature log, are in [TECNICO.es.md](TECNICO.es.md), and the option-by-option comparison with Claude Desktop is in [AUDITORIA-CLAUDE.md](../AUDITORIA-CLAUDE.md) (Spanish). Source code comments and script names are in Spanish too.
+This is the working reference for Klaud.
 
 ## Requirements
 
