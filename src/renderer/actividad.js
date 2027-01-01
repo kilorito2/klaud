@@ -117,7 +117,7 @@ const dibujar = (piezas) => Object.entries(Object.groupBy(piezas, ([color]) => c
 // Saca la computadora un rato después de aparecer y vuelve a hacerlo cada tanto.
 // `aLaVista` dice si se está viendo: si no, ni se mueve.
 export function miniClaude({ primera = 1300, cada = 14_000, aLaVista = () => true } = {}) {
-  const svg = poner(document.createElementNS(NS, 'svg'), { class: 'mini-claude', viewBox: '-13 -9 42 28.5', 'aria-hidden': 'true' });
+  const svg = poner(document.createElementNS(NS, 'svg'), { class: 'mascot', viewBox: '-13 -9 42 28.5', 'aria-hidden': 'true' });
   let reloj = null;
   const pose = (nombre) => { svg.dataset.pose = nombre; svg.replaceChildren(...dibujar(POSES[nombre])); };
   const actuar = (i = 0) => {

@@ -70,19 +70,15 @@ const esfuerzoNombre = (id) => (id ? data.esfuerzos.find((e) => e.id === id)?.no
 
 /* ---------- Composer ---------- */
 
+// El Claude chiquito es parte de la marca oficial: la edición para distribuir no lo lleva.
+const mini = data.variante === 'distribuible' ? null : miniClaude({ aLaVista: () => homeSlot.checkVisibility() });
 const box = h(
   'div',
   { class: 'code-box', id: 'code-box' },
   h(
     'div',
     { class: 'composer-wrap' },
-    h(
-      'svg',
-      { class: 'mascot', viewBox: '0 0 50 24', 'aria-hidden': 'true' },
-      h('path', { class: 'mascot-shadow', d: 'M0 18H3V19.5H0ZM3 19.5H6V21H3ZM6 21H9V22.5H6ZM8 22.5H16V24H8Z' }),
-      h('path', { class: 'mascot-body', d: 'M20 0H44V5H50V11H44V24H41V18H38V24H35V18H29.5V24H26.5V18H23V24H20V12.5H14V6.5H20Z' }),
-      h('path', { class: 'mascot-eyes', d: 'M23 5H26V8H23ZM38 5H41V8H38Z' }),
-    ),
+    mini?.elemento,
     h(
       'div',
       { class: 'composer' },
@@ -118,9 +114,6 @@ const box = h(
 const fileInput = h('input', { type: 'file', multiple: true, hidden: true, id: 'code-file-input' });
 box.append(fileInput);
 homeSlot.append(box);
-// El Claude chiquito es parte de la marca oficial: la edición para distribuir no lo lleva.
-const mini = data.variante === 'distribuible' ? null : miniClaude({ aLaVista: () => homeSlot.checkVisibility() });
-if (mini) homeSlot.append(mini.elemento);
 
 const prompt = $('#prompt-code');
 const sendBtn = $('#code-send');

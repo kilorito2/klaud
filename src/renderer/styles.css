@@ -683,28 +683,6 @@ svg .fill {
   position: relative;
 }
 
-.mascot {
-  position: absolute;
-  right: 24px;
-  bottom: 100%;
-  width: 50px;
-  height: 24px;
-  shape-rendering: crispedges;
-  stroke: none;
-}
-
-.mascot-body {
-  fill: var(--marca);
-}
-
-.mascot-eyes {
-  fill: #000000;
-}
-
-.mascot-shadow {
-  fill: #808080;
-}
-
 .waiting {
   display: flex;
   align-items: center;
@@ -8613,8 +8591,7 @@ body.dividida.sin-lateral #app {
 .actividad i { position: absolute; top: 8.25px; left: 8.25px; width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--marca); }
 .actividad svg { display: block; width: 22px; height: 22px; margin: -1px; overflow: visible; fill: none; stroke: var(--marca); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; animation: none; }
 /* El Claude chiquito, parado en el borde del cuadro de escribir de Code */
-#code-home-slot { position: relative; }
-.mini-claude { position: absolute; right: 23px; bottom: 100%; width: 52.5px; height: 35.6px; overflow: visible; pointer-events: none; stroke: none; shape-rendering: crispEdges; }
+.mascot { position: absolute; right: 23px; bottom: 100%; width: 52.5px; height: 35.6px; overflow: visible; pointer-events: none; stroke: none; shape-rendering: crispEdges; }
 .mini-cuerpo { fill: #d97757; }
 .mini-sombra { fill: #bd684c; }
 .mini-ojo { fill: #1c1210; }
