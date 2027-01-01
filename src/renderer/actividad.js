@@ -50,15 +50,26 @@ const cuadros = (camino, k, largo) => Array.from({ length: PASOS + 1 }, (_, i) =
   const [x, y, radio] = camino(k, Math.min((i / PASOS) * largo, largo - 1e-6));
   return { transform: `translate(${(x * TAMANO).toFixed(2)}px, ${(y * TAMANO).toFixed(2)}px) scale(${(radio / RADIO).toFixed(3)})` };
 });
-// Todos llevan la hora de la página: si la conversación se redibuja, el movimiento sigue donde iba.
-const repetir = (elemento, pasos, opciones) => { if (!quieto()) elemento.animate(pasos, { iterations: Infinity, ...opciones }).startTime = 0; };
+// Son animaciones de CSS y no de `animate()`: esas siguen corriendo, y gastando, aunque el elemento ya no esté.
+const hoja = new CSSStyleSheet();
+const escritas = new Set();
+function repetir(elemento, nombre, pasos, { duration, vuelta = duration, resto = 'linear' }) {
+  if (quieto()) return;
+  if (!escritas.has(nombre)) {
+    if (!escritas.size) document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoja];
+    escritas.add(nombre);
+    hoja.insertRule(`@keyframes ${nombre} { ${pasos().map(([lugar, estilo]) => `${lugar}% { ${estilo} }`).join(' ')} }`);
+  }
+  // Todas llevan la hora de la página: si la conversación se redibuja, el movimiento sigue donde iba.
+  elemento.style.animation = `${nombre} ${duration}ms ${resto} ${-(performance.now() % vuelta).toFixed(1)}ms infinite`;
+}
 
 function pluma() {
   const svg = poner(document.createElementNS(NS, 'svg'), { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
   const grupo = svg.appendChild(document.createElementNS(NS, 'g'));
   const trazo = grupo.appendChild(poner(document.createElementNS(NS, 'path'), { pathLength: 1, 'stroke-dasharray': 1, d: 'M4 21 L9 15 C7 9 12 3 17 3.5 C21 4 20 9 18 11 C20 11 19 15 14 16 L9 15 L16 8' }));
-  repetir(trazo, [{ strokeDashoffset: 1, easing: 'ease-in-out' }, { strokeDashoffset: 0, offset: 0.18 }, { strokeDashoffset: 0 }], { duration: 3000 });
-  repetir(grupo, [{ transform: 'rotate(-3deg)' }, { transform: 'rotate(3deg)' }], { duration: 1500, direction: 'alternate', easing: 'ease-in-out' });
+  repetir(trazo, 'actividad-trazo', () => [[0, 'stroke-dashoffset: 1; animation-timing-function: ease-in-out'], [18, 'stroke-dashoffset: 0'], [100, 'stroke-dashoffset: 0']], { duration: 3000 });
+  repetir(grupo, 'actividad-vaiven', () => [[0, 'transform: rotate(-3deg)'], [100, 'transform: rotate(3deg)']], { duration: 1500, vuelta: 3000, resto: 'ease-in-out alternate' });
   return svg;
 }
 
@@ -73,7 +84,7 @@ export function actividad(tipo = 'pensar', traducir = (texto) => texto) {
     const punto = caja.appendChild(document.createElement('i'));
     const pasos = cuadros(camino, k, largo);
     punto.style.transform = pasos[0].transform;
-    repetir(punto, pasos, { duration });
+    repetir(punto, `actividad-${tipo}-${k}`, () => pasos.map(({ transform }, i) => [((i / PASOS) * 100).toFixed(3), `transform: ${transform}`]), { duration });
   }
   return caja;
 }

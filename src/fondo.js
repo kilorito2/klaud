@@ -29,13 +29,13 @@ async function servir(pedido) {
   const archivo = path.join(carpeta(), nombre);
   const total = (await fs.stat(archivo).catch(() => null))?.size;
   if (!total) return new Response(null, { status: 404 });
-  const headers = { 'content-type': TIPOS[path.extname(nombre).slice(1)], 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' };
+  const headers = { 'content-type': TIPOS[path.extname(nombre).slice(1)], 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' };
   const parte = rango(pedido.headers.get('range'), total);
   if (parte?.invalido) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
   const { desde, hasta } = parte ?? { desde: 0, hasta: total - 1 };
   headers['content-length'] = String(hasta - desde + 1);
   if (parte) headers['content-range'] = `bytes ${desde}-${hasta}/${total}`;
-  return new Response(Readable.toWeb(createReadStream(archivo, { start: desde, end: hasta })), { status: parte ? 206 : 200, headers });
+  return new Response(Readable.toWeb(createReadStream(archivo, { start: desde, end: hasta, highWaterMark: 1024 * 1024 })), { status: parte ? 206 : 200, headers });
 }
 
 const iniciar = () => protocol.handle('fondo', servir);

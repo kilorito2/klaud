@@ -25,7 +25,7 @@ function registrarEsquema() {
   // Solo se puede llamar una vez: acá van también los del fondo de pantalla (fondo.js) y los logos (logos.js).
   protocol.registerSchemesAsPrivileged([
     { scheme: ESQUEMA, privileges: { standard: true, secure: true } },
-    { scheme: 'fondo', privileges: { standard: true, secure: true, stream: true } },
+    { scheme: 'fondo', privileges: { standard: true, secure: true, stream: true, corsEnabled: true } },
     { scheme: 'logo', privileges: { standard: true, secure: true } },
   ]);
 }

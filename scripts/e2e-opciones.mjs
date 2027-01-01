@@ -30,6 +30,12 @@ writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'o
 carpeta('datos-app', 'datos');
 writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { fullName: 'Otro Nombre', displayName: 'Anita' } }));
 writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api', nombrePerfil: 'Ana' }));
+const LARGO = '40000000-0000-4000-8000-000000000000'; // un chat de 200 mensajes
+if (process.env.E2E_PARTE === 'marca') {
+  carpeta('datos-app', 'datos', 'chats');
+  writeFileSync(join(dataDir, 'datos', 'chats', `${LARGO}.json`), JSON.stringify({ id: LARGO, titulo: 'Largo', proyecto: null, temporal: false, fijado: false, creado: 1, modificado: 1,
+    mensajes: Array.from({ length: 200 }, (_, i) => (i % 2 ? { rol: 'assistant', modelo: 'claude-sonnet-5-6', esfuerzo: 'medium', api: [{ role: 'assistant', content: [{ type: 'text', text: `Respuesta ${i}. ${'Una línea de relleno. '.repeat(20)}` }] }], fin: 'end_turn' } : { rol: 'user', texto: `Pregunta ${i}`, adjuntos: [] })) }));
+}
 writeFileSync(join(dataDir, 'datos', 'codigo.json'), JSON.stringify({ preferencias: { modelo: '', esfuerzo: '', permisos: 'auto' }, carpetas: [espacio] }));
 const servidor = carpeta('servidor'); // «la otra máquina» de las sesiones por SSH
 const enServidor = carpeta('servidor', "proyecto de l'equipo ñ");
@@ -1458,6 +1464,17 @@ try {
     for (const id of ['btn-usage', 'btn-remote']) assert.equal(await estilo(`#${id}`, 'display'), 'none');
     assert.equal(await page.eval(`[...document.images].filter((i) => i.getAttribute('src')?.startsWith('assets/') && !i.src.endsWith('.svg')).length`), 0);
     for (const canal of ['suscripcion:iniciar-sesion', 'remoto:iniciar']) assert.match((await page.ipc(canal, {})).error ?? '', /clave de la API/);
+
+    paso('Conversación larga: se dibuja el último cuarto y lo de antes se carga al subir');
+    await page.eval(`import('./store.js').then(({ navigate }) => navigate('chat', '${LARGO}'))`);
+    const dibujados = () => page.eval(`document.querySelectorAll('#messages > *').length`);
+    const ir = (adonde) => page.eval(`(() => { const s = document.querySelector('#app'); s.scrollTop = ${adonde}; })()`);
+    await until('abre con el último cuarto', async () => (await dibujados()) === 50);
+    assert.ok(await page.eval(`document.querySelector('#messages').textContent.includes('Respuesta 199') && !document.querySelector('#messages').textContent.includes('Pregunta 100')`));
+    for (let i = 0; i < 12 && (await dibujados()) < 200; i += 1) { await ir(0); await new Promise((listo) => { setTimeout(listo, 150); }); }
+    assert.equal(await dibujados(), 200, 'Subiendo se llega hasta el principio');
+    assert.ok(await page.eval(`[...document.querySelectorAll('#messages > *')].every((m, i) => m.textContent.includes((i % 2 ? 'Respuesta ' : 'Pregunta ') + i))`), 'Quedan en orden y sin repetirse');
+    await until('abajo del todo se suelta lo de arriba', async () => { await ir('s.scrollHeight'); return (await dibujados()) === 50; });
   }
 
   paso('Sin errores de consola');

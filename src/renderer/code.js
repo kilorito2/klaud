@@ -20,6 +20,7 @@ import { alSalir, attempt, data, esEnvio, openMode, onData, onRoute, refresh, re
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
 import { agrupar, carpetaDe, claveCarpeta, CUMPLE, estadoDe, filtrar, hayFiltro, VACIO } from './filtro-sesiones.js';
+import { tandas } from './tandas.js';
 import { alSumarse, entrar, reordenar } from './movimiento.js';
 import { revelador } from './revelar.js';
 import { pintarVelocidad, velocimetro } from './velocimetro.js';
@@ -297,18 +298,22 @@ function nearBottom() {
 const toBottom = () => { if (enCode()) scroller.scrollTop = scroller.scrollHeight; };
 
 // El chat y Code se desplazan en el mismo lugar: cada sesión recuerda por dónde iba.
-const lugares = new Map(); // id de la sesión → altura, o null si estaba al final
+const lugares = new Map(); // id de la sesión → { alto, desde }, o null si estaba al final
 let aLaVistaId = null; // la que se está viendo ahora
 function guardarLugar() {
-  if (aLaVistaId) lugares.set(aLaVistaId, nearBottom() ? null : scroller.scrollTop);
+  if (aLaVistaId) lugares.set(aLaVistaId, nearBottom() ? null : { alto: scroller.scrollTop, desde: tanda.desde() });
   aLaVistaId = null;
 }
 function volverAlLugar(id) {
   aLaVistaId = id;
   const lugar = lugares.get(id) ?? null;
-  if (lugar === null) toBottom(); else scroller.scrollTop = lugar;
+  if (lugar !== null) scroller.scrollTop = lugar.alto;
+  else { toBottom(); tanda.acomodar(); }
 }
 alSalir(guardarLugar);
+
+// Una sesión larga se dibuja por partes.
+const tanda = tandas({ scroller, lista: messagesEl, total: () => actual?.mensajes.length ?? 0, aLaVista: () => enCode() && Boolean(actual), pintar: () => renderMensajes({ seguir: false }) });
 
 function textoPlano(sesion) {
   return sesion.mensajes
@@ -474,6 +479,34 @@ function tarjetaHechos(cambios) {
   return tarjeta;
 }
 
+// Mientras Claude trabaja, la última respuesta se rehace con cada paso: los textos que ya estaban se aprovechan.
+const textosDelUltimo = new Map(); // «mensaje:bloque» → { texto, nodo }
+function textoDelUltimo(clave, texto) {
+  const previo = textosDelUltimo.get(clave);
+  if (previo?.texto === texto) return previo.nodo;
+  const nodo = renderMarkdown(texto);
+  textosDelUltimo.set(clave, { texto, nodo });
+  return nodo;
+}
+
+// De qué depende cómo se ve un mensaje: si no cambió, su dibujo sirve tal cual.
+const firmas = new WeakMap(); // elemento → firma
+function firmaDe(mensaje, index, esUltimo) {
+  return JSON.stringify([mensaje, mensaje.bloques?.some(({ t: clase }) => clase === 'pensando') && index,
+    esUltimo && [index, enCurso, actual.viva?.estado, Boolean(actual.permiso)], data.suscripcion?.activa, data.ajustes.modoAcceso]);
+}
+
+// Pone los mensajes en orden tocando solo lo que cambió.
+function acomodar(nodos) {
+  const quedan = new Set(nodos);
+  for (const hijo of [...messagesEl.children]) if (!quedan.has(hijo)) hijo.remove();
+  let lugar = messagesEl.firstElementChild;
+  for (const nodo of nodos) {
+    if (nodo === lugar) lugar = lugar.nextElementSibling;
+    else messagesEl.insertBefore(nodo, lugar);
+  }
+}
+
 function renderAssistant(mensaje, index, esUltimo) {
   const cuerpo = h('div', { class: 'message-body' });
   const ultimoTexto = mensaje.bloques.findLast((bloque) => bloque.t === 'texto');
@@ -488,7 +521,7 @@ function renderAssistant(mensaje, index, esUltimo) {
     const paso = bloque.t === 'herramienta' || bloque.t === 'pensando';
     if (paso && vista() !== 'detallada' && !(bloque.t === 'pensando' && vista() === 'pensamiento')) { juntos.push(bloque); return; }
     soltar();
-    if (bloque.t === 'texto') cuerpo.append(renderMarkdown(bloque.texto));
+    if (bloque.t === 'texto') cuerpo.append(esUltimo ? textoDelUltimo(`${index}:${n}`, bloque.texto) : renderMarkdown(bloque.texto));
     else if (bloque.t === 'pensando') cuerpo.append(bloqueRazonamiento(bloque, `${actualId}:${index}:r${n}`));
     else if (bloque.t === 'herramienta') cuerpo.append(bloqueHerramienta(bloque));
     else if (bloque.t === 'compactado') cuerpo.append(lineaCompactado());
@@ -532,9 +565,10 @@ function renderAssistant(mensaje, index, esUltimo) {
 // Lo que Claude escribe en una terminal aparece corrido aunque llegue de a renglones.
 const revelar = revelador(() => {
   const i = (actual?.mensajes.length ?? 0) - 1;
-  if (!enCode() || actual?.mensajes[i]?.rol !== 'assistant' || !messagesEl.children[i]) return;
+  const dibujado = messagesEl.children[i - tanda.desde()];
+  if (!enCode() || actual?.mensajes[i]?.rol !== 'assistant' || !dibujado) return;
   const cerca = nearBottom();
-  messagesEl.children[i].replaceWith(renderAssistant(aLaVista(actual.mensajes[i]), i, true));
+  dibujado.replaceWith(renderAssistant(aLaVista(actual.mensajes[i]), i, true));
   if (cerca) toBottom();
 });
 function aLaVista(mensaje, entero = false) {
@@ -550,15 +584,24 @@ function renderMensajes({ seguir = true } = {}) {
   const cerca = seguir && nearBottom();
   const otra = vistaPintada !== `${actualId} ${vista()}`;
   // Al cambiar de sesión o de vista, los pasos vuelven a como van.
-  if (otra) { pasosAbiertos.clear(); mensajesNuevos = alSumarse(2); }
+  if (otra) { pasosAbiertos.clear(); textosDelUltimo.clear(); mensajesNuevos = alSumarse(2); }
   vistaPintada = `${actualId} ${vista()}`;
   const nodos = [];
+  const desde = tanda.desde();
+  const dibujados = new Map();
+  if (!otra) for (const hijo of messagesEl.children) if (firmas.has(hijo)) dibujados.set(firmas.get(hijo), [...(dibujados.get(firmas.get(hijo)) ?? []), hijo]);
   if (actual.mensajes.length === 0) {
     nodos.push(h('p', { class: 'empty code-vacio' }, actual.viva
       ? 'Claude Code está abierto en tu terminal. Escribí acá o allá: es la misma conversación.'
       : 'Esta sesión se importó de Claude Code. Escribe un mensaje para continuar donde quedó.'));
   }
-  actual.mensajes.forEach((mensaje, index) => {
+  actual.mensajes.slice(desde).forEach((original, lugar) => {
+    const index = desde + lugar;
+    const esUltimo = index === actual.mensajes.length - 1 && original.rol === 'assistant';
+    const mensaje = esUltimo ? aLaVista(original, otra) : original;
+    const firma = firmaDe(mensaje, index, esUltimo);
+    const igual = dibujados.get(firma)?.shift();
+    if (igual) { nodos.push(igual); return; }
     if (mensaje.rol === 'user') {
       const copiar = iconButton('copiar', 'Copiar', () => copyText(mensaje.texto, copiar));
       nodos.push(h('article', { class: 'message user' },
@@ -568,9 +611,9 @@ function renderMensajes({ seguir = true } = {}) {
     } else if (mensaje.rol === 'nota') {
       nodos.push(mensaje.clase === 'compactado' ? lineaCompactado() : h('pre', { class: 'code-nota', 'data-propio': '' }, mensaje.texto));
     } else {
-      const esUltimo = index === actual.mensajes.length - 1;
-      nodos.push(renderAssistant(esUltimo ? aLaVista(mensaje, otra) : mensaje, index, esUltimo));
+      nodos.push(renderAssistant(mensaje, index, esUltimo));
     }
+    firmas.set(nodos.at(-1), firma);
   });
   // En una terminal, el mensaje aparece antes de que empiece la respuesta.
   if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(trabajando());
@@ -581,8 +624,8 @@ function renderMensajes({ seguir = true } = {}) {
       texto && h('div', { class: 'bubble' }, texto),
       h('p', { class: 'espera-nota' }, icon('espera'), cuantos ? (cuantos === 1 ? 'Un mensaje en espera en la terminal. Aparece acá cuando Claude lo lee.' : `${cuantos} mensajes en espera en la terminal. Aparecen acá cuando Claude los lee.`) : 'En espera')));
   }
-  messagesEl.replaceChildren(...nodos);
-  mensajesNuevos(actual.mensajes.map((_, i) => [i, nodos[i]]), { y: 10, duracion: 240 });
+  acomodar(nodos);
+  mensajesNuevos(actual.mensajes.slice(desde).map((_, i) => [desde + i, nodos[i]]), { y: 10, duracion: 240 });
   if (otra) entrar(messagesEl, { y: 0, duracion: 160 });
   if (cerca) requestAnimationFrame(toBottom);
   titleBtn.firstElementChild.textContent = actual.titulo;
@@ -591,7 +634,7 @@ function renderMensajes({ seguir = true } = {}) {
 function showSesion(sesion, { scroll = false } = {}) {
   const sesionPrevia = actualId;
   const entra = enCode() && aLaVistaId !== sesion.id;
-  if (entra) guardarLugar();
+  if (entra) { guardarLugar(); tanda.abrir(lugares.get(sesion.id)?.desde); }
   actual = sesion;
   actualId = sesion.id;
   document.body.dataset.sesion = sesion.id;

@@ -5,12 +5,13 @@ import { darGaleria, verAdjunto } from './adjuntos.js';
 import { locale, t } from './idioma.js';
 import { openArtifact } from './artifacts.js';
 import { bienvenidaDuet, INTERNOS } from './duet.js';
-import { chatMenu, menuCompartir } from './chat-actions.js';
+import { chatMenu, darPreguntas, menuCompartir } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { conEnlaces, escapeHtml, renderMarkdown } from './markdown.js';
 import { alSalir, attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 import { entrar } from './movimiento.js';
+import { tandas } from './tandas.js';
 import { pintarVelocidad, velocimetro } from './velocimetro.js';
 
 const scroller = $('#app');
@@ -241,8 +242,13 @@ const aLaVista = () => route().mode === 'chat' && route().view === 'chat' && rou
 const toBottom = () => { if (aLaVista()) scroller.scrollTop = scroller.scrollHeight; };
 
 // Code se desplaza en el mismo lugar: al volver, el chat sigue por donde iba.
-const lugares = new Map(); // id del chat → altura, o null si estaba al final
-alSalir(({ mode, view, id }) => { if (mode === 'chat' && view === 'chat') lugares.set(id, nearBottom() ? null : scroller.scrollTop); });
+const lugares = new Map(); // id del chat → { alto, desde }, o null si estaba al final
+alSalir(({ mode, view, id }) => { if (mode === 'chat' && view === 'chat') lugares.set(id, nearBottom() ? null : { alto: scroller.scrollTop, desde: tanda.desde() }); });
+
+// Un chat largo se dibuja por partes.
+const tanda = tandas({ scroller, lista: list, total: () => chat?.mensajes.length ?? 0, aLaVista, pintar: () => render() });
+let primero = 0; // qué mensaje es el primero dibujado
+darPreguntas(() => (chat?.mensajes ?? []).map((message, index) => ({ texto: message.rol === 'user' && !message.interno ? message.texto : '', traer: () => tanda.traer(index) })).filter(({ texto }) => texto));
 
 const pastilla = velocimetro();
 $('#opt-tools').after(pastilla);
@@ -250,9 +256,17 @@ $('#opt-tools').after(pastilla);
 function render() {
   pintarVelocidad(pastilla, chat.mensajes, running());
   if (list.firstElementChild?.classList.contains('duet-bienvenida')) list.replaceChildren();
+  const desde = tanda.desde();
+  const vacia = list.childElementCount === 0;
+  if (!vacia) {
+    for (let i = primero; i < desde; i += 1) list.firstElementChild?.remove();
+    if (desde < primero) list.prepend(...Array.from({ length: primero - desde }, () => h('article')));
+  }
+  primero = desde;
   const habia = list.childElementCount;
-  chat.mensajes.forEach((message, index) => {
-    const old = list.children[index];
+  chat.mensajes.slice(desde).forEach((message, lugar) => {
+    const index = desde + lugar;
+    const old = list.children[lugar];
     if (message.rol === 'user') {
       const signature = `user ${JSON.stringify(message)}`;
       if (old && drawn.get(old) === signature) return;
@@ -271,8 +285,8 @@ function render() {
     fillAssistant(element, message, index);
   });
   if (chat.duet && chat.mensajes.length === 0) { list.replaceChildren(bienvenidaDuet(chat.id)); return; }
-  while (list.children.length > chat.mensajes.length) list.lastElementChild.remove();
-  if (habia === 0) entrar(list, { y: 0, duracion: 160 });
+  while (list.children.length > chat.mensajes.length - desde) list.lastElementChild.remove();
+  if (vacia) entrar(list, { y: 0, duracion: 160 });
   else [...list.children].slice(habia).forEach((element) => entrar(element, { y: 10, duracion: 240 }));
 }
 
@@ -290,7 +304,7 @@ title.addEventListener('click', () => {
 });
 
 function show(next) {
-  if (chat?.id !== next.id) list.replaceChildren();
+  if (chat?.id !== next.id) { list.replaceChildren(); tanda.abrir(lugares.get(next.id)?.desde); }
   chat = next;
   render();
   renderTitle();
@@ -302,7 +316,8 @@ function show(next) {
 const mostrarEnSuLugar = (next) => queueMicrotask(() => {
   show(next);
   const lugar = lugares.get(next.id) ?? null;
-  if (lugar !== null && aLaVista()) scroller.scrollTop = lugar;
+  if (lugar !== null && aLaVista()) scroller.scrollTop = lugar.alto;
+  else tanda.acomodar();
 });
 
 window.addEventListener('chat-sent', ({ detail }) => {

@@ -160,15 +160,40 @@ function animar(id, quieto) {
   return lienzo;
 }
 
+// Un cuadro del video puesto: se muestra al instante mientras carga, que en uno pesado se nota.
+const TAPA = 'rusty.fondo.tapa';
+const verTapa = () => { try { return JSON.parse(localStorage.getItem(TAPA)); } catch { return null; } };
+function guardarTapa(fondo, video) {
+  if (!video.videoWidth || !video.isConnected) return;
+  const escala = Math.min(1, 1600 / video.videoWidth);
+  const lienzo = h('canvas', { width: Math.round(video.videoWidth * escala), height: Math.round(video.videoHeight * escala) });
+  try {
+    lienzo.getContext('2d').drawImage(video, 0, 0, lienzo.width, lienzo.height);
+    localStorage.setItem(TAPA, JSON.stringify({ fondo, imagen: lienzo.toDataURL('image/webp', 0.8) }));
+  } catch { /* sin lugar: se verá recién cuando cargue */ }
+}
+
 function propio(fondo, quieto) {
   const src = urlPropia(fondo);
   const falla = () => toast('No pude mostrar ese fondo. Probá con otro archivo.');
   if (/\.(mp4|webm)$/.test(fondo)) {
-    const video = h('video', { src, muted: true, loop: true, playsInline: true, onerror: falla });
-    const seguir = () => (document.hidden || quieto ? video.pause() : video.play().catch(() => {}));
+    const tapa = verTapa();
+    const video = h('video', { crossOrigin: 'anonymous', muted: true, loop: true, playsInline: true, onerror: falla, poster: tapa?.fondo === fondo ? tapa.imagen : undefined });
+    video.src = src;
+    const debe = () => !document.hidden && !quieto;
+    const seguir = () => (debe() ? video.play().catch(() => {}) : video.pause());
     document.addEventListener('visibilitychange', seguir);
-    video.addEventListener('loadeddata', seguir, { once: true });
-    apagar = () => { document.removeEventListener('visibilitychange', seguir); video.pause(); video.removeAttribute('src'); video.load(); };
+    video.addEventListener('loadeddata', () => { seguir(); if (tapa?.fondo !== fondo) setTimeout(guardarTapa, 400, fondo, video); }, { once: true });
+    // Un video puede frenarse solo (al volver de la suspensión, o si se corta la lectura): se retoma, y si no avanza se abre de nuevo.
+    let antes = -1;
+    let trabado = 0;
+    const guardia = setInterval(() => {
+      trabado = debe() && video.currentTime === antes ? trabado + 1 : 0;
+      antes = video.currentTime;
+      if (trabado === 1) seguir();
+      else if (trabado >= 4 && !video.error) { trabado = 0; antes = -1; video.load(); seguir(); }
+    }, 1500);
+    apagar = () => { clearInterval(guardia); document.removeEventListener('visibilitychange', seguir); video.pause(); video.removeAttribute('src'); video.load(); };
     return video;
   }
   const imagen = h('img', { src, alt: '', onerror: falla });

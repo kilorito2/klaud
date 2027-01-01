@@ -953,6 +953,8 @@ try {
   const iconos = await page.eval(`import('./actividad.js').then(({ ACTIVIDADES, actividad }) => Object.keys(ACTIVIDADES).map((tipo) => { const a = actividad(tipo); document.body.append(a); const r = [tipo, a.getAnimations({ subtree: true }).length, Boolean(a.title)]; a.remove(); return r.join(); }))`);
   assert.deepEqual(iconos, ['trabajar,4,true', 'pensar,3,true', 'crear,2,true', 'esperar,3,true'], 'Cada actividad tiene su icono animado y dice para qué es');
   assert.equal(await page.eval(`document.querySelectorAll('.mascot').length`), 1, 'Hay un solo Claude chiquito');
+  // Lo que ya estaba dibujado se aprovecha, y lo que sale de la pantalla deja de moverse.
+  await page.eval(`(() => { window.marcado = document.querySelector('#code-messages .message.user'); window.sueltas = [...document.querySelectorAll('.working .actividad i')].flatMap((i) => i.getAnimations()); return true; })()`);
   // Imágenes pegadas en la terminal y mensajes mandados mientras Claude trabaja.
   const pixel = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(join(root, 'src', 'renderer', 'assets', 'avatar.png')).toString('base64') } };
   const fotos = () => page.eval(`[...document.querySelectorAll('#code-messages .message.user')].map((m) => [m.innerText.trim().split('\\n')[0], m.querySelectorAll('img').length, [...m.querySelectorAll('img')].every((i) => i.complete && i.naturalWidth > 0)].join('|'))`);
@@ -965,6 +967,8 @@ try {
   }
   const miniaturas = () => page.eval(`(() => { const f = [...document.querySelectorAll('.paso-fotos')].at(-1); return f ? [f.innerText.trim(), ...[...f.querySelectorAll('img')].map((i) => i.complete && i.naturalWidth > 0)].join() : ''; })()`);
   await until('capturas en miniatura', async () => (await miniaturas()) === '+1,true,true,true', 10_000);
+  assert.ok(await page.eval(`window.marcado === document.querySelector('#code-messages .message.user')`), 'Un mensaje que no cambió no se vuelve a dibujar');
+  assert.deepEqual(await page.eval(`[window.sueltas.length, window.sueltas.filter((a) => a.playState === 'running' && !a.effect.target.isConnected).length]`), [4, 0], 'No quedan animaciones de dibujos que ya no están');
   await foto(page, '13x-miniaturas');
   await page.click('.paso-fotos button');
   await until('imagen en grande', () => page.eval(`document.querySelector('.visor-imagen[open] img')?.naturalWidth > 0`));

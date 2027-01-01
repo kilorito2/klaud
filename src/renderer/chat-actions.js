@@ -40,10 +40,18 @@ export const menuCompartir = (chat) => [
 ];
 
 // Lo que preguntó la persona en el chat que está a la vista, para saltar a cada parte.
+let preguntas = () => []; // lo da la pantalla del chat: [{ texto, traer }]
+export const darPreguntas = (fuente) => { preguntas = fuente; };
 const esquema = ({ id }) => (route().view === 'chat' && route().id === id
-  ? [...document.querySelectorAll('#messages .message.user')].filter((mensaje) => mensaje.querySelector('.bubble')).slice(-30).map((mensaje) => ({
-    label: mensaje.querySelector('.bubble').textContent.replace(/\s+/g, ' ').trim().slice(0, 60), propio: true,
-    action: () => mensaje.scrollIntoView({ block: 'start', behavior: data.ajustes.reducirMovimiento ? 'auto' : 'smooth' }),
+  ? preguntas().slice(-30).map(({ texto, traer }) => ({
+    label: texto.replace(/\s+/g, ' ').trim().slice(0, 60), propio: true,
+    action: () => {
+      const mensaje = traer();
+      if (!mensaje) return;
+      // Lo del medio toma su altura recién al pasar por ahí: al llegar se corrige.
+      document.querySelector('#app').addEventListener('scrollend', () => mensaje.scrollIntoView({ block: 'start' }), { once: true });
+      mensaje.scrollIntoView({ block: 'start', behavior: data.ajustes.reducirMovimiento ? 'auto' : 'smooth' });
+    },
   }))
   : []);
 
