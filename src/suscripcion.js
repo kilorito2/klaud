@@ -824,6 +824,50 @@ const conectoresCuenta = () => consultarSinMensaje(async (consulta) => {
   }
 }, { tema: 'tus conectores', espera: 25_000, opciones: { strictMcpConfig: false } });
 
+// Los conectores que traen los plugins activos. Hace falta la configuración de la persona, que dice cuáles
+// están activos; sus automatizaciones quedan apagadas.
+const CON_PLUGINS = { strictMcpConfig: false, settingSources: ['user'], settings: { disableAllHooks: true }, settingsDelivery: 'argv' };
+const PLUGIN = /^plugin:([^:]+):(.+)$/;
+const verDePlugin = ({ name, status, tools, error, config }) => {
+  const [, plugin, nombre] = PLUGIN.exec(name);
+  return { clave: name, plugin, nombre, estado: status, error: error ?? null, lugar: config?.url ?? null, herramientas: (tools ?? []).map((tool) => tool.name) };
+};
+const esperar = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+const conectoresPlugins = () => consultarSinMensaje(async (consulta) => {
+  const hasta = Date.now() + 15_000;
+  for (;;) {
+    const todos = await consulta.mcpServerStatus();
+    if (!todos.some(({ status }) => status === 'pending') || Date.now() > hasta) return todos.filter(({ name }) => PLUGIN.test(name)).map(verDePlugin);
+    await esperar(700);
+  }
+}, { tema: 'los conectores de tus plugins', espera: 30_000, opciones: CON_PLUGINS });
+
+// Claude Code arma la dirección, recibe la vuelta del navegador y guarda la sesión él mismo: por acá no
+// pasa ninguna clave. Hay que dejarlo abierto hasta que la persona termine.
+const ESPERA_INGRESO = 5 * 60_000;
+const conectarMcp = (clave, abrir, senal) => consultarSinMensaje(async (consulta) => {
+  if (typeof consulta.mcpAuthenticate !== 'function') throw new Error('Esta versión de Claude Code no permite iniciar sesión desde Clawst. Usá /mcp en una terminal.');
+  const estado = async () => (await consulta.mcpServerStatus()).find(({ name }) => name === clave);
+  const empieza = Date.now();
+  while ((await estado())?.status === 'pending' && Date.now() - empieza < 15_000) await esperar(500);
+  const antes = await estado();
+  if (!antes) throw new Error('Ese conector no está: fijate que su plugin esté activado.');
+  if (antes.status === 'connected') return verDePlugin(antes);
+  const pedido = await consulta.mcpAuthenticate(clave);
+  if (pedido?.authUrl) {
+    if (!/^https:\/\//i.test(pedido.authUrl)) throw new Error('El conector pidió abrir una dirección que no es segura.');
+    await abrir(pedido.authUrl);
+  }
+  while (Date.now() - empieza < ESPERA_INGRESO) {
+    if (senal.aborted) throw new Error('Cancelaste la conexión.');
+    const ahora = await estado();
+    if (ahora?.status === 'connected') return verDePlugin(ahora);
+    await esperar(1000);
+  }
+  throw new Error('No llegó la confirmación. Si ya terminaste en el navegador, probá de nuevo.');
+}, { tema: 'el inicio de sesión', espera: ESPERA_INGRESO + 20_000, opciones: CON_PLUGINS });
+
 // Las Skills y los comandos que Claude Code ofrece en una carpeta. Lo que trae la carpeta se lee solo si
 // la persona ya confía en ella.
 const comandosCode = ({ carpeta, confiada }) => consultarSinMensaje((consulta) => consulta.supportedCommands(), {
@@ -939,7 +983,7 @@ async function dueto({ modeloA, modeloB, texto, esfuerzo, senal }) {
 
 module.exports = {
   SERVIDOR_PROPIO, NOMBRE_ARTEFACTO, NOMBRE_CODIGO,
-  buscarCli, correrCli, conectoresCuenta, comandosCode, consultarSinMensaje, puenteConectores, cargarSdk, refrescarEstado, asegurarEstado, estadoCached, explicarError, ejecutarJs,
+  buscarCli, correrCli, conectoresCuenta, conectoresPlugins, conectarMcp, comandosCode, consultarSinMensaje, puenteConectores, cargarSdk, refrescarEstado, asegurarEstado, estadoCached, explicarError, ejecutarJs,
   responder, ponerTitulo, preguntar, dueto, actualizarUso,
   cerrarSesion,
 };

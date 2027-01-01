@@ -2,12 +2,12 @@
 import { actividad } from './actividad.js';
 import { miniClaude } from './mini.js';
 import { escucharPermiso } from './voz-permiso.js';
-import { readFiles, recibirArchivos, miniaturas, verAdjunto, verPendientes } from './adjuntos.js';
+import { darGaleria, readFiles, recibirArchivos, miniaturas, verAdjunto, verPendientes } from './adjuntos.js';
 import { atajoDe, textoAtajo } from './atajos.js';
 import { conectarComandos } from './comandos.js';
 import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
 import { locale, t } from './idioma.js';
-import { renderMarkdown } from './markdown.js';
+import { conEnlaces, renderMarkdown } from './markdown.js';
 import { abrirDividida } from './dividida.js';
 import { abrirMenuModelo, nombreModelo } from './modelo.js';
 import { enPanel } from './panel.js';
@@ -393,6 +393,8 @@ const tiempoVivo = () => { const desde = actual?.mensajes.findLast((m) => m.rol 
 const trabajando = () => h('p', { class: 'working' }, actividad(esperaPermiso() ? 'esperar' : 'trabajar', t), h('span', {}, 'Trabajando…'), tiempoVivo());
 setInterval(() => { for (const el of messagesEl.querySelectorAll('.tiempo-vivo')) el.textContent = hace(Number(el.dataset.desde)); }, 1000);
 
+darGaleria(() => (actual?.mensajes ?? []).flatMap(({ adjuntos, bloques }) => [...(adjuntos ?? []), ...(bloques ?? []).flatMap((bloque) => bloque.resultado?.imagenes ?? [])]));
+
 // Los pasos seguidos van en un solo renglón; adentro está el detalle de cada uno.
 function grupoPasos(bloques, id, vivo) {
   const herramientas = bloques.filter((bloque) => bloque.t === 'herramienta');
@@ -561,7 +563,7 @@ function renderMensajes({ seguir = true } = {}) {
       const copiar = iconButton('copiar', 'Copiar', () => copyText(mensaje.texto, copiar));
       nodos.push(h('article', { class: 'message user' },
         mensaje.adjuntos?.length > 0 && h('div', { class: 'attached' }, mensaje.adjuntos.map(verAdjunto)),
-        mensaje.texto && h('div', { class: 'bubble' }, mensaje.texto),
+        mensaje.texto && h('div', { class: 'bubble' }, conEnlaces(mensaje.texto)),
         mensaje.texto && h('div', { class: 'actions' }, copiar)));
     } else if (mensaje.rol === 'nota') {
       nodos.push(mensaje.clase === 'compactado' ? lineaCompactado() : h('pre', { class: 'code-nota', 'data-propio': '' }, mensaje.texto));
@@ -1421,7 +1423,7 @@ async function pintarLateral(cuerpo) {
     parar.hidden = !lateral.enCurso;
     hilo.replaceChildren(...(lateral.mensajes.length === 0
       ? [h('p', { class: 'empty' }, 'Claude lee la conversación para contestarte, pero nada de lo que hables acá se agrega a ella ni cambia archivos.')]
-      : lateral.mensajes.map((m, i) => (m.rol === 'user' ? h('div', { class: 'message user' }, h('div', { class: 'bubble' }, m.texto))
+      : lateral.mensajes.map((m, i) => (m.rol === 'user' ? h('div', { class: 'message user' }, h('div', { class: 'bubble' }, conEnlaces(m.texto)))
         : h('div', { class: 'message assistant' }, m.texto && renderMarkdown(m.texto), m.error && h('p', { class: 'form-error' }, m.error),
           lateral.enCurso && i === lateral.mensajes.length - 1 && !m.texto && h('p', { class: 'working' }, actividad('pensar', t), 'Pensando…'))))));
     if (abajo) hilo.scrollTop = hilo.scrollHeight;

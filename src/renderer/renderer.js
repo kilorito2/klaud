@@ -1,3 +1,4 @@
+import { avisoWeb } from './web-claude.js';
 import { abrirBienvenida } from './bienvenida.js';
 import './conversation.js';
 import './pages.js';
@@ -561,6 +562,7 @@ window.rusty.alOrdenar(async (orden, valor) => {
   const alCodigo = () => window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden, valor } }));
 
   if (orden === 'lateral') toggleSidebar();
+  else if (orden === 'web-claude') avisoWeb(valor);
   else if (orden === 'modo') openMode(valor);
   else if (orden === 'ir') go(valor);
   else if (orden === 'buscar') openSearch();

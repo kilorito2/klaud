@@ -17,7 +17,8 @@ class NecesitaSesion extends Error {
 const sinAcceso = (error) => error instanceof NecesitaSesion || error?.name === 'UnauthorizedError'
   || Number(error?.code) === 401 || /\b401\b|unauthorized/i.test(String(error?.message));
 
-async function abrirNavegador(url) {
+async function abrirNavegador(direccion) {
+  const url = new URL(direccion);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('El conector pidió abrir una dirección que no es segura.');
   if (!app.isPackaged && process.env.RUSTY_NAVEGADOR_ARCHIVO) fs.writeFileSync(process.env.RUSTY_NAVEGADOR_ARCHIVO, url.href);
@@ -130,4 +131,4 @@ class SesionOAuth {
   }
 }
 
-module.exports = { SesionOAuth, sinAcceso };
+module.exports = { SesionOAuth, sinAcceso, abrirNavegador };

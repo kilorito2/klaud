@@ -1,10 +1,11 @@
-// Explorar: ejemplos terminados que se abren y se copian (src/galeria), e ideas para empezar un chat.
+// Explorar: la página de la comunidad de claude.ai, ejemplos terminados que se abren y se copian (src/galeria), e ideas para empezar un chat.
 import { openArtifact } from './artifacts.js';
 import { startDraft } from './composer.js';
 import { locale, t } from './idioma.js';
-import { head } from './pagina.js';
+import { conFoco, head, redibujar } from './pagina.js';
 import { abrirPerfil, tienePerfil } from './profile.js';
 import { attempt, navigate, refresh } from './store.js';
+import { hayWebClaude, paginaClaude } from './web-claude.js';
 import { h, icon, iconButton, openMenu, toast } from './ui.js';
 
 const EJEMPLOS = {
@@ -49,6 +50,7 @@ const IDEAS = [
 ];
 
 let destacado = 0;
+let solapa = 'comunidad';
 
 const imagen = (id) => h('img', { src: `assets/galeria/${id}-${locale() === 'en' ? 'en' : 'es'}.jpg`, alt: '', draggable: false });
 
@@ -108,8 +110,16 @@ const tarjeta = (id) => {
 
 const seccion = (titulo, bajada, ...cuerpo) => h('section', { class: 'explore-section' }, h('h2', {}, titulo), h('p', { class: 'explore-bajada' }, bajada), cuerpo);
 
+const solapas = () => h('div', { class: 'lib-tabs', role: 'tablist' }, [['comunidad', 'Comunidad'], ['ejemplos', 'Ejemplos de Clawst']].map(([id, label]) =>
+  h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': String(solapa === id), ...conFoco(`explorar-${id}`), onclick: () => { solapa = id; redibujar(); } }, label)));
+
 export function explorePage() {
+  if (hayWebClaude() && solapa === 'comunidad') {
+    const { cuerpo, botones } = paginaClaude('/explore');
+    return [h('section', { class: 'web-pagina' }, h('header', { class: 'web-cabeza' }, h('h1', {}, 'Explorar'), solapas(), h('div', { class: 'web-botones' }, botones)), cuerpo)];
+  }
   return [
+    hayWebClaude() && solapas(),
     head('Explorar', null, h('button', { class: 'btn-light', onclick: abrirPerfil }, tienePerfil() ? 'Ver perfil' : 'Crear perfil')),
     carrusel(),
     ...SECCIONES.map(([titulo, bajada, ids]) => seccion(titulo, bajada, h('div', { class: 'explore-cards', data: { cuantas: ids.length } }, ids.map(tarjeta)))),

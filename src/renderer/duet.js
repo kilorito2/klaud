@@ -5,6 +5,7 @@ import { locale, t } from './idioma.js';
 import { PLANTILLAS } from './plantillas.js';
 import { ponerEnBarra } from './sidebar.js';
 import { attempt, data, forget, navigate, onData, onRoute, refresh, request, route } from './store.js';
+import { hayWebClaude, paginaClaude } from './web-claude.js';
 import { $, confirmDialog, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 
 // Cómo se ve en el hilo cada mensaje que mandó Clawst a la hora programada.
@@ -12,7 +13,6 @@ export const INTERNOS = { resumen: 'Resumen matutino', revision: 'Seguimiento', 
 const REPETIR = { no: 'Una vez', diaria: 'Todos los días', semanal: 'Todas las semanas', mensual: 'Todos los meses' };
 const cuando = (ms) => new Date(ms).toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const distribuible = () => data.variante === 'distribuible';
-const abrir = (url) => request('sistema:abrir', { que: 'url', url }).catch((error) => toast(error.message));
 const redibujar = () => $('#view-page').dispatchEvent(new Event('redibujar'));
 
 const chatsDuet = () => [data.duet.chat, ...data.duet.canales.map(({ chat }) => chat)].filter(Boolean);
@@ -49,6 +49,25 @@ export function bienvenidaDuet(id) {
     !canal && h('div', { class: 'duet-ideas' }, IDEAS.map(([label, texto]) => h('button', { class: 'btn-quiet', onclick: () => escribir(t(texto)) }, label))));
 }
 
+/* ---------- El de la cuenta ---------- */
+
+async function verDuet(duetVista) {
+  if ((await attempt('ajustes:cambiar', { duetVista })) === undefined) return;
+  await refresh();
+  navigate('duet');
+}
+
+function deLaCuenta() {
+  const { cuerpo, botones } = paginaClaude('/duet');
+  return h('section', { class: 'web-pagina' },
+    h('header', { class: 'web-cabeza' }, h('h1', {}, 'Claude Duet'),
+      h('div', { class: 'lib-tabs', role: 'tablist' },
+        h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': 'true' }, 'De tu cuenta'),
+        h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': 'false', onclick: () => verDuet('local') }, 'En esta computadora')),
+      h('div', { class: 'web-botones' }, botones)),
+    cuerpo);
+}
+
 /* ---------- Bienvenida y recorrido ---------- */
 
 let paso = 0;
@@ -67,7 +86,7 @@ const diapositiva = (tono, icono, titulo, texto, ...resto) => ({ tono, contenido
 async function terminar() {
   if ((await pedir('duet:activar')) === undefined) return;
   ponerEnBarra('duet', true);
-  navigate('duet');
+  navigate('chat', data.duet.chat);
 }
 
 const RECORRIDO = [
@@ -101,7 +120,7 @@ function bienvenida() {
     h('p', {}, 'Un agente proactivo para tu mejor trabajo.'),
     !distribuible() && h('div', { class: 'duet-celular' },
       h('p', {}, 'El Claude Duet de tu cuenta trabaja en la nube y se usa desde el celular. El de Clawst es una versión local: no comparten datos.'),
-      h('button', { class: 'btn-quiet', onclick: () => abrir('https://claude.ai/duet') }, h('span', {}, 'Abrir claude.ai/duet'), icon('nuevo'))),
+      h('button', { class: 'btn-quiet', onclick: () => verDuet('cuenta') }, h('span', {}, 'Usar el de tu cuenta'), icon('duet'))),
     h('button', { class: 'duet-seguir', onclick: () => { paso = 1; redibujar(); } }, icon('local'), h('span', {}, distribuible() ? 'Empezar' : 'O continuar en la aplicación de escritorio')));
 }
 
@@ -332,6 +351,7 @@ function ajustes() {
 
 
 export function duetPage(id) {
+  if (id === 'cuenta' && hayWebClaude()) return [deLaCuenta()];
   if (!data.duet.activo) return [recorrido()];
   if (id === 'crear') return [crear()];
   if (id === 'ajustes') return [h('div', { class: 'duet-pagina' }, h('h1', {}, 'Ajustes de Claude Duet'), ajustes().flat(3).filter(Boolean))];
@@ -375,7 +395,7 @@ const menuCanal = (canal) => [
     const abierto = route().id === canal.chat;
     if ((await pedir('duet:canal', { id: canal.id, borrar: true })) === undefined) return;
     forget('chat', canal.chat);
-    if (abierto) navigate('duet');
+    if (abierto) navigate('chat', data.duet.chat);
   } },
 ];
 const menuGrupo = (grupo) => [
@@ -436,7 +456,8 @@ function pintarLateral() {
     h('nav', { class: 'side-nav' },
       seccion('Todo', 'duet', undefined, view === 'chat' && id === data.duet.chat, marcaEstado(data.duet)),
       seccion('Tareas', 'lista', 'tareas', view === 'duet' && !['crear', 'ajustes'].includes(id), esperan > 0 && h('span', { class: 'duet-cuenta', title: 'Te esperan' }, String(esperan))),
-      seccion('Crear', 'artefacto', 'crear', view === 'duet' && id === 'crear')),
+      seccion('Crear', 'artefacto', 'crear', view === 'duet' && id === 'crear'),
+      hayWebClaude() && h('button', { class: 'side-item', onclick: () => verDuet('cuenta') }, icon('web'), h('span', {}, 'El de tu cuenta'))),
     h('div', { class: 'duet-seccion' }, h('span', {}, 'Canales'), buscar, agregar, filtro),
     ...(verCanales.busqueda === null ? [] : [h('input', { class: 'field duet-buscar', type: 'search', value: verCanales.busqueda, placeholder: 'Buscar canales', ariaLabel: 'Buscar canales', oninput: (event) => { verCanales.busqueda = event.target.value; canales.replaceChildren(...listaCanales()); } })]),
     canales,
@@ -455,7 +476,7 @@ $('#duet-ver-tareas').addEventListener('click', () => navigate('duet', 'tareas')
 $('#btn-duet-ajustes').addEventListener('click', () => navigate('duet', 'ajustes'));
 
 function pintarEspacio() {
-  const dentro = route().mode === 'chat' && esDuet();
+  const dentro = route().mode === 'chat' && esDuet() && !(route().view === 'duet' && route().id === 'cuenta');
   if (!dentro) { delete document.body.dataset.duet; return; }
   const { duet } = data;
   document.body.dataset.duet = duet.activo ? 'espacio' : 'inicio';

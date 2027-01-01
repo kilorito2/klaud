@@ -157,8 +157,9 @@ export async function sendMessage(message) {
     return false;
   }
   if (!result) return false;
-  await refresh();
+  // Antes de esperar nada: una respuesta rápida puede terminar en el medio, y esta copia la pisaría.
   window.dispatchEvent(new CustomEvent('chat-sent', { detail: result.chat }));
+  await refresh();
   navigate('chat', result.chat.id);
   return true;
 }

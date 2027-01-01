@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,7 +119,9 @@ const conector = http.createServer(async (pedido, respuesta) => {
   return json(respuesta, 200, { jsonrpc: '2.0', id, result });
 });
 
+const logosPedidos = [];
 const sitio = http.createServer((pedido, respuesta) => {
+  if (/^\/(dueno|sitio)\//.test(pedido.url)) { logosPedidos.push(pedido.url); respuesta.writeHead(200, { 'content-type': 'image/png' }); respuesta.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')); return; }
   respuesta.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY', 'set-cookie': 'visita=1' });
   respuesta.end(`<title>Sitio</title><p>Página de prueba ${pedido.headers.cookie ?? 'sin cookies'}</p><script>document.body.append(' rusty=' + typeof window.rusty + ' require=' + typeof window.require)</script>`);
 });
@@ -153,6 +155,7 @@ const entorno = {
   USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
   RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
   RUSTY_VOZ_ARCHIVO: archivo('voz.jsonl'), RUSTY_GRABAR_ARCHIVO: archivo('pasos.json'), RUSTY_EDITORES_DIR: archivo('editores'), RUSTY_FONDO_ARCHIVO: archivo('Mi Vídeo.webm'),
+  RUSTY_CLAUDE_WEB: `http://127.0.0.1:${sitioPort}`, RUSTY_LOGOS_URL: `http://127.0.0.1:${sitioPort}`,
   RUSTY_SSH_SCRIPT: join(root, 'scripts', 'fake-ssh.mjs'), RUSTY_SSH_NODE: process.execPath, PRUEBA_SSH_HOME: servidor, RUSTY_ACTUALIZAR: 'simular', RUSTY_GH_SCRIPT: join(root, 'scripts', 'fake-gh.mjs'), LOCALAPPDATA: join(home, 'local'), RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
 };
 for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
@@ -364,6 +367,25 @@ try {
     const pedido = pedidosApi.find((p) => p.stream && JSON.stringify(p.messages).includes('Hola de nuevo'));
     assert.ok(!pedido.tools?.some(({ name }) => name === 'buscar_chats'));
     assert.ok(JSON.stringify(pedido.system).includes('Capitana') && JSON.stringify(pedido.system).includes('Diseño'));
+
+    paso('Plugins: logos de verdad y conectores que se conectan desde su ficha');
+    await page.click('.side-nav .side-item[data-id="plugins"]');
+    await until('logos a la vista', () => page.eval(`[...document.querySelectorAll('.plug-ico.logo.listo img')].some((i) => i.naturalWidth === 1 && i.src === 'logo://dueno/duenio-code-tests')`));
+    assert.ok(logosPedidos.includes('/dueno/duenio-code-tests') && logosPedidos.every((url) => /^\/(dueno|sitio)\/[a-z\d.-]+$/.test(url)), 'solo sale el nombre público');
+    for (const malo of ['dueno/..%2Fx', 'sitio/127.0.0.1', 'otro/x']) assert.equal(await page.eval(`new Promise((r) => { const i = new Image(); i.onload = () => r('carga'); i.onerror = () => r('no'); i.src = 'logo://${malo}'; })`), 'no');
+    await until('el plugin avisa que falta ingresar', () => page.eval(`[...document.querySelectorAll('.plug-fila')].some((f) => f.innerText.includes('Revisor') && f.innerText.includes('Requiere iniciar sesión'))`));
+    await foto('plugins-logos');
+    await page.eval(`[...document.querySelectorAll('.plug-fila')].find((f) => f.innerText.includes('Revisor')).querySelector('.btn-light').click()`);
+    await until('sus conectores', () => page.eval(`document.querySelectorAll('.ficha-cuerpo .plug-fila').length === 2 && document.querySelector('.ficha-cuerpo').innerText.includes('No acepta conexiones')`));
+    rmSync(archivo('navegador.txt'), { force: true });
+    await page.clickTexto('.ficha-cuerpo button', 'Conectar');
+    await until('se abre el navegador', async () => readFileSync(archivo('navegador.txt'), 'utf8') === 'https://ingreso.example.com/?conector=plugin:revisor:tablero');
+    await page.see('Esperando al navegador…');
+    await foto('plugins-conectar');
+    writeFileSync(join(home, 'ingreso-listo'), '');
+    await until('conectado', () => page.eval(`document.querySelector('.ficha-cuerpo').innerText.includes('Conectado') && !document.querySelector('.ficha-cuerpo .btn-light')`));
+    assert.match((await page.ipc('plugins:conectar', 'plugin:otro:x')).error ?? '', /no está/);
+    rmSync(archivo('navegador.txt'), { force: true });
 
     paso('Conector remoto: pide sesión, abre el navegador, se conecta, se usa, se renueva y se cierra');
     await page.click('.side-nav .side-item[data-id="plugins"]');
@@ -1079,7 +1101,7 @@ try {
     // Claude Duet encendido, con algo en cada solapa.
     await page.eval(`(async () => {
       const { request, refresh, navigate } = await import('./store.js');
-      await request('duet:activar'); await request('duet:tarea', { titulo: 'Zzz', estado: 'espera' }); await request('duet:tarea', { titulo: 'Zzz', estado: 'guardada' });
+      await request('ajustes:cambiar', { duetVista: 'local' }); await request('duet:activar'); await request('duet:tarea', { titulo: 'Zzz', estado: 'espera' }); await request('duet:tarea', { titulo: 'Zzz', estado: 'guardada' });
       await refresh(); navigate('duet');
     })()`);
     await juntar();

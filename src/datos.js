@@ -90,6 +90,7 @@ const AJUSTES = {
   chatSkills: [], // Skills que se usan en los chats, por id
   permisoChat: 'manual', // 'auto': lo que solo lee se usa sin preguntar
   recientesOcultos: [], // artefactos quitados de la portada
+  duetVista: 'cuenta', // 'cuenta': el de claude.ai; 'local': el de esta computadora
   // Notificaciones de Windows
   avisoPermiso: 'banner',
   avisoPregunta: 'banner',
@@ -300,6 +301,7 @@ function cambiarAjustes(cambios) {
   if (typeof cambios.modoAcceso === 'string' && ['auto', 'suscripcion', 'api'].includes(cambios.modoAcceso)) {
     ajustes.modoAcceso = cambios.modoAcceso;
   }
+  if (['cuenta', 'local'].includes(cambios.duetVista)) ajustes.duetVista = cambios.duetVista;
   if (typeof cambios.nombrePerfil === 'string') ajustes.nombrePerfil = cambios.nombrePerfil.trim().slice(0, 60);
   if (typeof cambios.instruccionesPersonales === 'string') {
     ajustes.instruccionesPersonales = cambios.instruccionesPersonales.slice(0, 12_000);

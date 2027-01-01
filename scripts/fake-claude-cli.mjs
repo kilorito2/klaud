@@ -52,7 +52,7 @@ if (args[0] === 'plugin') {
   if (accion === 'list') {
     escribir(JSON.stringify({
       installed: Object.entries(estado).map(([cual, enabled]) => ({ id: cual, version: '1.0.0', scope: 'user', enabled, installPath: join(homedir(), 'nada') })),
-      available: catalogo.map((name, i) => ({ pluginId: `${name}@tienda`, name, description: `Plugin de prueba ${name}`, marketplaceName: 'tienda', version: '1.0.0', source: { url: `https://example.com/${name}.git` }, installCount: 5000 - i * 100 })),
+      available: catalogo.map((name, i) => ({ pluginId: `${name}@tienda`, name, description: `Plugin de prueba ${name}`, marketplaceName: 'tienda', version: '1.0.0', source: { url: `https://github.com/duenio-${name}/${name}.git` }, installCount: 5000 - i * 100 })),
     }));
     process.exit(0);
   }
@@ -172,6 +172,15 @@ if (args[0] === 'remote-control') {
         comando('context', 'Show current context usage', { builtin: true }), comando('focus', 'Toggle focus view', { builtin: true }),
         ...(valor('--setting-sources') === 'user' ? [] : [comando('de-la-carpeta', 'Viene con el proyecto')]),
       ], agents: [], models: MODELOS, account: {}, output_style: 'default', available_output_styles: [], mcp_servers_applied: Boolean(inicio.mcpServers) } });
+    }
+    // Conectores que trae un plugin: se conecta cuando la prueba avisa que la persona terminó en el navegador.
+    if (pedido.request?.subtype === 'mcp_authenticate') return responder({ subtype: 'success', response: { authUrl: `https://ingreso.example.com/?conector=${pedido.request.serverName}`, requiresUserAction: true } });
+    if (pedido.request?.subtype === 'mcp_status' && valor('--setting-sources') === 'user') {
+      const ingreso = existsSync(join(homedir(), 'ingreso-listo'));
+      return responder({ subtype: 'success', response: { mcpServers: [
+        { name: 'plugin:revisor:tablero', status: ingreso ? 'connected' : 'needs-auth', scope: 'dynamic', config: { type: 'http', url: 'https://mcp.example.com/tablero' }, ...(ingreso && { tools: [{ name: 'ver_tablero' }] }) },
+        { name: 'plugin:revisor:cerrado', status: 'failed', scope: 'dynamic', config: { type: 'http', url: 'https://mcp.example.com/cerrado' }, error: 'Dynamic Client Registration rejected (HTTP 404)' },
+      ] } });
     }
     if (pedido.request?.subtype === 'mcp_status') {
       const cuenta = args.includes('--strict-mcp-config') ? [] : [['Agenda', 'connected', ['crear_evento', 'ver_eventos']], ['Correo', 'needs-auth', []]];

@@ -1115,3 +1115,21 @@ describe('atajos de teclado', () => {
     assert.deepEqual(atajos.limpiar(null), {});
   });
 });
+
+describe('logos de plugins', () => {
+  const { logoDePlugin, dominio, tipoDe, iconosDe } = pedir('../src/logos.js');
+  test('sale del dueño del repositorio, del sitio o del marketplace', () => {
+    assert.equal(logoDePlugin({ nombre: 'x', fuente: { url: 'https://github.com/Obra/x.git' } }), 'logo://dueno/obra');
+    assert.equal(logoDePlugin({ nombre: 'x', fuente: { repo: 'addyosmani/agent-skills' } }), 'logo://dueno/addyosmani');
+    assert.equal(logoDePlugin({ nombre: 'context7', fuente: './external_plugins/context7', sitio: 'https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/context7' }), 'logo://dueno/upstash');
+    assert.equal(logoDePlugin({ nombre: 'unity', fuente: './', sitio: 'https://unity.com' }), 'logo://sitio/unity.com');
+    assert.equal(logoDePlugin({ nombre: 'y', fuente: './', delMarketplace: 'gente/juegos' }), 'logo://dueno/gente');
+    assert.equal(logoDePlugin({ nombre: 'y', fuente: './', sitio: 'https://192.168.0.1' }), null);
+  });
+  test('dominio, tipo e íconos declarados', () => {
+    assert.deepEqual(['mcp.linear.app', 'a.b.com.ar', 'huggingface.co'].map(dominio), ['linear.app', 'b.com.ar', 'huggingface.co']);
+    assert.equal(tipoDe(Buffer.from('<!doctype html><svg>')), null);
+    assert.equal(tipoDe(Buffer.from('<svg xmlns="x">')), 'image/svg+xml');
+    assert.deepEqual(iconosDe('<link rel="stylesheet" href="/a.css"><link href="/i.png?a=1&amp;b=2" rel="shortcut icon"><link rel=icon href=http://127.0.0.1/x>', 'https://x.com/es/'), ['https://x.com/i.png?a=1&b=2']);
+  });
+});

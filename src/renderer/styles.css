@@ -51,6 +51,7 @@
   /* Fondo de toda la ventana. Igual a FONDO en main.js. */
   --fondo: #191919;
   --texto: #ededed;
+  --enlace: #4da3ff;
 
   /* Barra superior. El alto y --barra se repiten en titleBarOverlay (main.js). */
   --titlebar: 44px;
@@ -380,7 +381,7 @@ svg .fill {
   height: 28px;
   padding: 0 4px;
   border-radius: 6px;
-  color: #6aabf1;
+  color: var(--enlace);
   font-size: 14px;
   line-height: 20px;
 }
@@ -1456,7 +1457,7 @@ symbol .fill {
 
 .step-body a {
   display: block;
-  color: #6aabf1;
+  color: var(--enlace);
 }
 
 .step-body pre {
@@ -1534,7 +1535,7 @@ small {
 }
 
 .markdown a:not(.cite) {
-  color: #6aabf1;
+  color: var(--enlace);
 }
 
 .markdown blockquote {
@@ -3006,7 +3007,7 @@ button.plug-nombre:hover {
 }
 
 .hint a {
-  color: #6aabf1;
+  color: var(--enlace);
 }
 
 .search {
@@ -3557,6 +3558,7 @@ button.plug-nombre:hover {
    ====================================================================== */
 
 :root[data-tema='light'] {
+  --enlace: #0b62d6;
   color-scheme: light;
   --fondo: #f7f7f5;
   --texto: #1f1f1f;
@@ -7220,7 +7222,7 @@ body.temporal .incognito-foot {
 .incognito-more {
   margin-top: 6px;
   padding: 0 4px;
-  color: #6aabf1;
+  color: var(--enlace);
   font-size: 13px;
   line-height: 18px;
 }
@@ -9366,9 +9368,30 @@ button.attached-image { max-width: none; max-height: none; border: 0; }
 button.paso-foto { border-radius: 5px; }
 img.paso-foto { width: 34px; height: 24px; border-radius: 5px; box-shadow: 0 0 0 1px var(--barra-linea); object-fit: cover; }
 .paso-imagenes { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
-.visor-imagen { width: auto; max-width: min(94vw, 1500px); }
-.visor-marco { display: grid; place-items: center; min-width: 200px; min-height: 120px; }
-.visor-marco img { max-width: 100%; max-height: calc(88vh - 90px); border-radius: 8px; object-fit: contain; }
+.dialog.visor-imagen { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #ededed; overflow: hidden; }
+.dialog.visor-imagen::backdrop { background: rgb(0 0 0 / 0.88); }
+.visor-imagen .dialog-head { position: absolute; top: 54px; right: 9px; z-index: 2; margin: 0; padding: 0; border: 0; }
+.visor-imagen .dialog-head h2 { display: none; }
+.visor-imagen .icon-btn { color: #ededed; }
+.visor-imagen .icon-btn:hover { background: rgb(255 255 255 / 0.14); }
+.visor-imagen .icon-btn:disabled { opacity: 0.3; }
+.visor-tira { position: absolute; inset: 0; }
+/* La que se ve va al medio; las vecinas asoman a los costados. */
+.visor-marco { display: grid; position: absolute; inset: 15vh 19.3vw; place-items: center; transition: transform 240ms var(--ease-out), opacity 240ms var(--ease-out); }
+.visor-marco[data-lugar='-2'] { transform: translateX(-155vw); }
+.visor-marco[data-lugar='-1'] { transform: translateX(-77.5vw); }
+.visor-marco[data-lugar='1'] { transform: translateX(77.5vw); }
+.visor-marco[data-lugar='2'] { transform: translateX(155vw); }
+.visor-marco:not([data-lugar='0']) { opacity: 0.5; cursor: pointer; }
+.en-seco .visor-marco { transition: none; }
+.visor-marco img { max-width: 100%; max-height: 70vh; border-radius: 6px; object-fit: contain; }
+.visor-pie { display: grid; position: absolute; inset: auto 24px 24px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 32px; font-size: 13.5px; }
+.visor-atras svg { transform: rotate(90deg); }
+.visor-adelante svg { transform: rotate(-90deg); }
+.visor-pasar { display: flex; align-items: center; gap: 12px; }
+.visor-cuenta { min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .visor-marco { transition: none; } }
+.movimiento-reducido .visor-marco { transition: none; }
 
 /* La pantalla de la primera vez */
 .bien-dialog { width: min(520px, calc(100vw - 40px)); }
@@ -9481,4 +9504,129 @@ body.temporal #lluvia-encima { display: none; }
   0% { opacity: 0; transform: translateY(4px); }
   35% { opacity: 0.6; }
   100% { opacity: 0; transform: translateY(-7px); }
+}
+
+/* ---------- Enlaces ---------- */
+
+/* Azules en todos lados: lo que escribís, las respuestas, el código y las pantallas. */
+a[href]:not(.cite) {
+  color: var(--enlace);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--enlace) 45%, transparent);
+  text-underline-offset: 2px;
+}
+
+a[href]:not(.cite):hover {
+  text-decoration-color: currentColor;
+}
+
+.bubble a {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Páginas de claude.ai ---------- */
+
+.page:has(> .web-pagina):not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.web-pagina {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.page[data-page='explorar'] > .web-pagina {
+  grid-column: 1 / -1;
+}
+
+.page[data-page='explorar'] > .lib-tabs {
+  margin-bottom: 18px;
+}
+
+.web-cabeza {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 16px;
+}
+
+.web-cabeza h1 {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.web-botones {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.web-zona {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+}
+
+.web-aviso {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--texto-suave);
+  text-align: center;
+}
+
+.web-nota {
+  flex: none;
+  padding: 8px 16px;
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.web-nota[hidden] {
+  display: none;
+}
+
+/* Sin verse no dibuja ni gasta. */
+#web-claude:not(.visible) {
+  visibility: hidden;
+}
+
+#web-claude webview {
+  background: var(--fondo);
+}
+
+/* ---------- Logos de plugins y conectores ---------- */
+
+.plug-ico.logo {
+  position: relative;
+  overflow: hidden;
+}
+
+.plug-ico.logo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+}
+
+.plug-ico.logo.listo {
+  background: #ffffff;
+  color: transparent;
+}
+
+.plug-ico.logo.lleno.listo {
+  background: transparent;
+}
+
+.plug-ico.logo.listo img {
+  opacity: 1;
 }

@@ -1,13 +1,13 @@
 // Pantalla de un chat: los mensajes, y la respuesta de Claude mientras llega.
 import { actividad } from './actividad.js';
 import { escucharPermiso } from './voz-permiso.js';
-import { verAdjunto } from './adjuntos.js';
+import { darGaleria, verAdjunto } from './adjuntos.js';
 import { locale, t } from './idioma.js';
 import { openArtifact } from './artifacts.js';
 import { bienvenidaDuet, INTERNOS } from './duet.js';
 import { chatMenu, menuCompartir } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
-import { escapeHtml, renderMarkdown } from './markdown.js';
+import { conEnlaces, escapeHtml, renderMarkdown } from './markdown.js';
 import { alSalir, attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 import { entrar } from './movimiento.js';
@@ -189,7 +189,7 @@ function createUser(message, index) {
     'article',
     { class: 'message user' },
     message.adjuntos.length > 0 && h('div', { class: 'attached' }, message.adjuntos.map(verAdjunto)),
-    message.texto && h('div', { class: 'bubble' }, message.texto),
+    message.texto && h('div', { class: 'bubble' }, conEnlaces(message.texto)),
     h('div', { class: 'actions' }, message.texto && copyButton, iconButton('nuevo', 'Editar', () => editMessage(element, message, index))),
   );
   return element;
@@ -321,6 +321,7 @@ onRoute(async ({ mode, view, id }) => {
 });
 
 onData(renderTitle);
+darGaleria(() => (aLaVista() ? chat.mensajes.flatMap(({ adjuntos }) => adjuntos ?? []) : []));
 
 // Claude Duet escribió primero: se vuelve a leer el hilo si se está viendo.
 window.rusty.alRecargar(async (id) => {

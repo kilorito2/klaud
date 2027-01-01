@@ -11,6 +11,8 @@ const acerca = require('./acerca');
 const chats = require('./chats');
 const artefactos = require('./artefactos');
 const fondo = require('./fondo');
+const logos = require('./logos');
+const webClaude = require('./web-claude');
 const navegador = require('./navegador');
 const datos = require('./datos');
 const variante = require('./variante');
@@ -131,15 +133,18 @@ function confine(contents, win) {
 function protegerNavegador(win) {
   let sesionNueva = null;
   win.webContents.on('will-attach-webview', (event, preferencias, params) => {
+    const deClaude = params.partition === webClaude.PARTICION && !variante.distribuible && webClaude.esDeClaude(params.src);
     const sesion = /^navegador-([\w-]{1,80})$/.exec(params.partition ?? '')?.[1];
-    if (!sesion || !/^https?:\/\//i.test(params.src ?? '')) { event.preventDefault(); return; }
-    sesionNueva = sesion;
+    if (!deClaude && (!sesion || !/^https?:\/\//i.test(params.src ?? ''))) { event.preventDefault(); return; }
+    sesionNueva = deClaude ? null : sesion;
     delete preferencias.preload;
     Object.assign(preferencias, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false });
+    if (deClaude) { preferencias.partition = `persist:${webClaude.PARTICION}`; return; }
     const cookies = chats.preferenciasCodigo().cookies;
     preferencias.partition = cookies === 'compartidas' ? 'persist:navegador' : cookies === 'sesion' ? `persist:navegador-${sesion}` : 'navegador';
   });
   win.webContents.on('did-attach-webview', (_event, contenido) => {
+    if (!sesionNueva) { webClaude.preparar(contenido, (que) => win.webContents.send('orden', 'web-claude', que)); return; }
     navegador.registrar(sesionNueva, contenido);
     contenido.session.setPermissionRequestHandler((_contenido, _permiso, responder) => responder(false));
     contenido.setWindowOpenHandler(({ url }) => {
@@ -588,6 +593,7 @@ app.whenReady().then(async () => {
   });
   artefactos.iniciar();
   fondo.iniciar();
+  logos.iniciar();
   avisos.iniciar({ ventana: () => mainWindow, abrir: (destino) => mostrarPrincipal(destino) });
   energia.iniciar({ trabajando: chats.trabajando });
   await chats.iniciar({

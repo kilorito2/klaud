@@ -5,7 +5,7 @@ import { accionesConector, agregarConector, CONECTORES_CONOCIDOS, editarMcp, EST
 import { locale, t } from './idioma.js';
 import { startDraft } from './composer.js';
 import { conFoco, desplegable, empty, head, redibujar } from './pagina.js';
-import { attempt, data, navigate, request } from './store.js';
+import { attempt, data, navigate, refresh, request } from './store.js';
 import { confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, toast } from './ui.js';
 
 const HERRAMIENTAS = [
@@ -33,6 +33,10 @@ let categoria = '';
 let local = null; // { disponible, instalados, skills, populares, categorias, total, error }
 let cuenta = null; // conectores de la cuenta de Claude
 let cuentaError = null;
+let dePlugins = null; // conectores que traen los plugins activos
+let conectoresError = null;
+let skillsChat = []; // las que se pueden usar en los chats
+let conectando = null; // clave del que espera al navegador
 let hallados = null; // { plugins, total } de la búsqueda o del catálogo
 let ocupado = null; // id del plugin que se está cambiando
 let version = 0; // cambia cada vez que llega algo: hace que la pantalla se vuelva a dibujar
@@ -46,8 +50,12 @@ async function pedir(fresco) {
   pedidoEn = Date.now();
   const listo = request('plugins:ver', { fresco }).then((nuevo) => { local = nuevo; }, (error) => { local ??= { disponible: true, instalados: [], skills: [], populares: [], categorias: [], total: 0 }; local.error = error.message; });
   const conectados = request('plugins:cuenta', { fresco }).then((lista) => { cuenta = lista; cuentaError = null; }, (error) => { cuenta ??= []; cuentaError = error.message; });
-  await listo; llego();
+  const suyos = request('plugins:conectores', { fresco }).then((lista) => { dePlugins = lista; conectoresError = null; }, (error) => { dePlugins ??= []; conectoresError = error.message; });
+  await listo;
+  skillsChat = await request('plugins:skills').catch(() => skillsChat);
+  llego();
   await conectados; llego();
+  await suyos; llego();
 }
 
 let numeroBusqueda = 0;
@@ -68,6 +76,25 @@ function buscarCatalogo({ sumar = false, demora = 0 } = {}) {
 /* ---------- Filas ---------- */
 
 const TONOS = ['#7a4a3a', '#3f5f7d', '#4c6b4a', '#6a4f82', '#7d6433', '#3d6b6b', '#7b4560'];
+const conLogo = new Set(); // los que ya se vieron: al redibujar no parpadean
+const PROGRAMAS = [[/^obsidian/i, 'obsidianmd'], [/^roblox/i, 'roblox']]; // servidores de esta computadora: no hay sitio que mirar
+const ALOJADOS = /\.(supabase\.co|vercel\.app|netlify\.app|workers\.dev|pages\.dev|onrender\.com|fly\.dev|herokuapp\.com|run\.app|github\.io)$/; // el ícono sería el del alojamiento
+const AGENTES = { 'googleapis.com': 'google.com', 'modelcontextprotocol.io': 'modelcontextprotocol.io' };
+// Para un conector, el ícono del sitio al que se conecta.
+const logoDeSitio = (url) => {
+  const host = url && lugarDe({ url: url.includes('://') ? url : `https://${url}` })?.split(':')[0];
+  if (!host || /^[\d.]+$|^localhost$/.test(host) || ALOJADOS.test(host)) return null;
+  return `logo://sitio/${Object.entries(AGENTES).find(([fin]) => host.endsWith(fin))?.[1] ?? host}`;
+};
+const logoDePrograma = (nombre) => { const dueno = PROGRAMAS.find(([es]) => es.test(nombre))?.[1]; return dueno ? `logo://dueno/${dueno}` : null; };
+function logo(nombre, src) {
+  const letra = inicial(nombre);
+  if (!src) return letra;
+  letra.classList.add('logo', ...(src.startsWith('logo://dueno/') ? ['lleno'] : []));
+  letra.classList.toggle('listo', conLogo.has(src));
+  letra.append(h('img', { src, alt: '', draggable: false, onload: () => { conLogo.add(src); letra.classList.add('listo'); }, onerror: (event) => { event.target.remove(); letra.classList.remove('logo', 'lleno', 'listo'); } }));
+  return letra;
+}
 const inicial = (nombre) => {
   const tono = TONOS[[...nombre].reduce((suma, letra) => suma + letra.codePointAt(0), 0) % TONOS.length];
   return h('span', { class: 'plug-ico', style: `--tono:${tono}`, 'aria-hidden': 'true', 'data-propio': '' }, nombre.replace(/[^\p{L}\p{N}]/gu, '').charAt(0).toUpperCase() || '·');
@@ -76,10 +103,10 @@ const partes = (...lista) => h('small', { class: 'plug-sub' }, lista.filter(Bool
 const propio = (valor) => valor && h('span', { 'data-propio': '' }, valor);
 const compacto = (numero) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(numero);
 
-function filaPlugin({ nombre, titulo = nombre, icono, descripcion, sub, estado, acciones = [], menu, abrir, clase = '' }) {
+function filaPlugin({ nombre, titulo = nombre, icono, imagen, descripcion, sub, estado, acciones = [], menu, abrir, clase = '' }) {
   const mas = menu && iconButton('puntos', `Opciones de ${titulo}`, () => openMenu(mas, menu()));
   return h('li', { class: `plug-fila ${clase}` },
-    icono ? h('span', { class: 'plug-ico sistema', 'aria-hidden': 'true' }, icon(icono)) : inicial(titulo),
+    icono ? h('span', { class: 'plug-ico sistema', 'aria-hidden': 'true' }, icon(icono)) : logo(titulo, imagen),
     h('div', { class: 'plug-texto' },
       abrir ? h('button', { class: 'plug-nombre', 'data-propio': '', onclick: abrir }, titulo) : h('b', { class: 'plug-nombre', 'data-propio': '' }, titulo),
       descripcion && h('p', { class: 'plug-desc', 'data-propio': '' }, descripcion),
@@ -95,7 +122,7 @@ const propios = () => (data.conectores ?? []).map((servidor) => ({
   tipo: 'conector', nombre: servidor.nombre, buscar: `${servidor.nombre} ${servidor.comando ?? ''} ${servidor.url ?? ''} ${servidor.herramientas.map((tool) => tool.nombre).join(' ')}`,
   activo: servidor.estado !== 'detenido', atencion: ['sesion', 'error', 'conectando'].includes(servidor.estado),
   fila: () => filaPlugin({
-    nombre: servidor.nombre, clase: 'connector', abrir: () => verFicha('conector', servidor.nombre),
+    nombre: servidor.nombre, clase: 'connector', imagen: logoDeSitio(servidor.url) ?? logoDePrograma(servidor.nombre), abrir: () => verFicha('conector', servidor.nombre),
     sub: partes(servidor.url ? 'Conector' : 'Servidor local', propio(lugarDe(servidor) ?? servidor.comando?.split(/[\\/]/).at(-1)), servidor.herramientas.length > 0 && `${servidor.herramientas.length} herramientas`),
     estado: h('span', { class: `estado estado-${servidor.estado}` }, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado),
     acciones: accionesConector(servidor),
@@ -108,12 +135,12 @@ const usoEnChat = (clave, id, nombre) => ({
   label: enElChat(clave, id) ? 'Dejar de usar en el chat' : 'Usar en el chat', icon: 'comentarios',
   action: async () => { const usa = await elegirParaChat(clave, id); llego(); toast(usa ? `${nombre} ya se puede usar en tus chats.` : `${nombre} ya no se usa en tus chats.`); },
 });
-const deLaCuenta = () => (cuenta ?? []).map(({ nombre, estado, herramientas }) => {
+const deLaCuenta = () => (cuenta ?? []).map(({ nombre, estado, herramientas, lugar }) => {
   const [clase, rotulo] = ESTADOS_CUENTA[estado] ?? ['detenido', estado];
   return {
     tipo: 'conector', nombre, buscar: `${nombre} ${herramientas.join(' ')}`, activo: estado === 'connected', atencion: estado === 'needs-auth' || estado === 'failed', deCuenta: true,
     fila: () => filaPlugin({
-      nombre, abrir: () => verFicha('cuenta', nombre), sub: partes('Conector de tu cuenta', herramientas.length > 0 && `${herramientas.length} herramientas`, enElChat('chatConectores', nombre) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
+      nombre, imagen: logoDeSitio(lugar), abrir: () => verFicha('cuenta', nombre), sub: partes('Conector de tu cuenta', herramientas.length > 0 && `${herramientas.length} herramientas`, enElChat('chatConectores', nombre) ? 'Se usa en Code y en el chat' : 'Se usa en Code'),
       estado: h('span', { class: `estado estado-${clase}` }, rotulo),
       menu: () => [usoEnChat('chatConectores', nombre, nombre), { label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/connectors') }],
     }),
@@ -130,6 +157,8 @@ async function cambiar(plugin, accion, aviso) {
   ocupado = null;
   if (nuevo) {
     local = nuevo;
+    skillsChat = await request('plugins:skills').catch(() => skillsChat);
+    request('plugins:conectores', { fresco: true }).then((lista) => { dePlugins = lista; llego(); }, () => {});
     if (hallados) hallados = { ...hallados, plugins: hallados.plugins.filter(({ id }) => !nuevo.instalados.some((otro) => otro.id === id)) };
     toast(aviso);
   }
@@ -138,7 +167,7 @@ async function cambiar(plugin, accion, aviso) {
 
 async function instalar(plugin) {
   const aceptado = await confirmDialog(`Instalar ${plugin.nombre}`,
-    `Se instala «${plugin.id}» en Claude Code, para tus sesiones de Code y la terminal. Un plugin puede ejecutar programas en tu computadora con tus permisos: instalá solo los de autores en los que confíes.`, 'Instalar');
+    `Se instala «${plugin.id}» en Claude Code, para tus sesiones de Code y la terminal; sus Skills también se pueden usar en el chat. Un plugin puede ejecutar programas en tu computadora con tus permisos: instalá solo los de autores en los que confíes.`, 'Instalar');
   if (aceptado) cambiar(plugin, 'instalar', `${plugin.nombre} quedó instalado. Se usa en las sesiones de Code nuevas.`);
 }
 
@@ -150,6 +179,7 @@ const cuantos = (numero, uno, varios) => numero > 0 && (numero === 1 ? `1 ${uno}
 const deAutor = ({ autor, marketplace }) => (autor ? h('span', {}, 'De ', propio(autor)) : propio(marketplace));
 
 const menuPlugin = (plugin) => [
+  ...(susSkills(plugin).length ? [{ label: usaEnChat(plugin) ? 'Dejar de usar sus Skills en el chat' : 'Usar sus Skills en el chat', icon: 'comentarios', action: () => skillsAlChat(plugin) }] : []),
   ...(plugin.deLaCuenta ? [{ label: 'Administrar en claude.ai', icon: 'web', action: () => abrirWeb('https://claude.ai/settings/capabilities') }] : [
     plugin.activo
       ? { label: 'Desactivar', icon: 'parar', action: () => cambiar(plugin, 'desactivar', `${plugin.nombre} quedó desactivado.`) }
@@ -159,12 +189,57 @@ const menuPlugin = (plugin) => [
   ...(plugin.deLaCuenta ? [] : ['hr', { label: 'Desinstalar…', icon: 'papelera', danger: true, action: () => desinstalar(plugin) }]),
 ];
 
+// Los conectores que trae cada plugin: se conectan desde acá, sin abrir una sesión de Code.
+const deEste = (plugin) => (plugin.activo ? dePlugins ?? [] : []).filter((uno) => uno.plugin === plugin.id.slice(0, plugin.id.lastIndexOf('@')));
+const faltaIngresar = (plugin) => deEste(plugin).filter(({ estado }) => estado === 'needs-auth');
+
+async function conectar({ clave, nombre }) {
+  conectando = clave;
+  llego();
+  toast('Terminá de iniciar sesión en tu navegador. Después volvé a Clawst.');
+  const lista = await attempt('plugins:conectar', clave);
+  if (conectando === clave) conectando = null;
+  if (lista) { dePlugins = lista; toast(`${nombre} quedó conectado. Se usa en las sesiones de Code nuevas.`); }
+  llego();
+}
+
+function filaDePlugin(uno) {
+  const [clase, rotulo] = ESTADOS_CUENTA[uno.estado] ?? ['detenido', uno.estado];
+  const esperando = conectando === uno.clave;
+  const noAnota = /client registration/i.test(uno.error ?? '');
+  return filaPlugin({
+    nombre: uno.nombre, imagen: logoDeSitio(uno.lugar),
+    sub: partes('Conector', propio(lugarDe({ url: uno.lugar })), uno.herramientas.length > 0 && `${uno.herramientas.length} herramientas`),
+    descripcion: null,
+    estado: h('span', { class: `estado estado-${esperando ? 'iniciando' : clase}`, title: uno.error ?? '' }, esperando ? 'Esperando al navegador…' : noAnota ? 'No acepta conexiones' : rotulo),
+    acciones: esperando ? [h('button', { class: 'btn-light', onclick: () => request('plugins:cancelar-conectar') }, 'Cancelar')]
+      : uno.estado === 'needs-auth' ? [h('button', { class: 'btn-light', disabled: Boolean(conectando), onclick: () => conectar(uno) }, 'Conectar')] : [],
+  });
+}
+
+// Las Skills de un plugin activo también se pueden usar en los chats.
+const susSkills = (plugin) => skillsChat.filter(({ id }) => id.startsWith(`${plugin.id}/`)).map(({ id }) => id);
+const usaEnChat = (plugin) => { const ids = susSkills(plugin); return ids.length > 0 && ids.every((id) => enElChat('chatSkills', id)); };
+async function skillsAlChat(plugin) {
+  const ids = susSkills(plugin);
+  const saca = usaEnChat(plugin);
+  const otras = (data.ajustes.chatSkills ?? []).filter((id) => !ids.includes(id));
+  if ((await attempt('ajustes:cambiar', { chatSkills: saca ? otras : [...otras, ...ids] })) === undefined) return;
+  await refresh();
+  llego();
+  toast(saca ? `Las Skills de ${plugin.nombre} ya no se usan en tus chats.` : `Las Skills de ${plugin.nombre} ya se pueden usar en tus chats.`);
+}
+
 const instalados = () => (local?.instalados ?? []).map((plugin) => ({
+  atencion: plugin.errores.length > 0 || faltaIngresar(plugin).length > 0,
   tipo: 'plugin', nombre: plugin.nombre, buscar: `${plugin.nombre} ${plugin.id} ${plugin.descripcion} ${plugin.autor}`, activo: plugin.activo, skills: plugin.trae.skills,
   fila: () => filaPlugin({
-    nombre: plugin.nombre, abrir: () => verFicha('plugin', plugin.id),
+    nombre: plugin.nombre, imagen: plugin.logo, abrir: () => verFicha('plugin', plugin.id),
     sub: partes('Plugin', deAutor(plugin), cuantos(plugin.trae.skills, 'Skill', 'Skills'), cuantos(plugin.trae.comandos, 'comando', 'comandos'), cuantos(plugin.trae.agentes, 'agente', 'agentes'), cuantos(plugin.trae.conectores, 'conector', 'conectores')),
-    estado: ocupado === plugin.id ? h('span', { class: 'estado estado-iniciando' }, 'Un momento…') : !plugin.activo && h('span', { class: 'estado' }, 'Desactivado'),
+    estado: ocupado === plugin.id ? h('span', { class: 'estado estado-iniciando' }, 'Un momento…') : !plugin.activo ? h('span', { class: 'estado' }, 'Desactivado')
+      : plugin.errores.length ? h('span', { class: 'estado estado-error', title: plugin.errores.join('\n') }, 'Error')
+      : faltaIngresar(plugin).length > 0 && h('span', { class: 'estado estado-sesion' }, 'Requiere iniciar sesión'),
+    acciones: plugin.activo && faltaIngresar(plugin).length > 0 ? [h('button', { class: 'btn-light', onclick: () => { verFicha('plugin', plugin.id); parte = 'conectores'; redibujar(); } }, 'Conectar')] : [],
     menu: () => menuPlugin(plugin),
   }),
 }));
@@ -180,7 +255,7 @@ const skills = () => (local?.skills ?? []).map((skill) => ({
 function filaCatalogo(plugin) {
   const espera = ocupado === plugin.id;
   return filaPlugin({
-    nombre: plugin.nombre, descripcion: plugin.descripcion, clase: 'del-catalogo',
+    nombre: plugin.nombre, imagen: plugin.logo, descripcion: plugin.descripcion, clase: 'del-catalogo',
     sub: partes('Plugin', deAutor(plugin), plugin.instalaciones > 0 && `${compacto(plugin.instalaciones)} instalaciones`),
     abrir: () => { delCatalogo = plugin; verFicha('plugin', plugin.id); },
     acciones: [espera ? h('span', { class: 'estado estado-iniciando' }, 'Instalando…') : iconButton('mas', `Instalar ${plugin.nombre}`, () => instalar(plugin), 'icon-btn plug-sumar')],
@@ -193,7 +268,7 @@ const conocidos = () => {
   return CONECTORES_CONOCIDOS.filter(({ nombre, url }) => !puestos.has(nombre.toLowerCase()) && !direcciones.has(url));
 };
 const filaConocido = (conector) => filaPlugin({
-  nombre: conector.nombre, descripcion: conector.descripcion, clase: 'del-catalogo', sub: partes('Conector', propio(lugarDe(conector))),
+  nombre: conector.nombre, imagen: logoDeSitio(conector.url), descripcion: conector.descripcion, clase: 'del-catalogo', sub: partes('Conector', propio(lugarDe(conector))),
   acciones: [iconButton('mas', `Agregar ${conector.nombre}`, async () => {
     const aceptado = await confirmDialog(`Agregar ${conector.nombre}`, `Clawst se va a conectar a ${lugarDe(conector)}. ${conector.sinSesion ? 'No pide iniciar sesión.' : 'Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.'}`, 'Agregar');
     if (aceptado) sumarConector({ nombre: conector.nombre, url: conector.url }).catch((error) => toast(error.message));
@@ -223,11 +298,20 @@ function filaPolitica(clave, nombre, { descripcion, soloLee }) {
       POLITICAS.map(([id, label]) => h('option', { value: id, selected: id === valor }, label))));
 }
 
-// En el chat se usa lo que se eligió para los chats; los plugins se usan en Code.
-async function probarEnChat({ clave, id, nombre, texto: pedido }) {
+// En el chat se usa lo que se eligió para los chats; de un plugin, sus Skills.
+async function probarEnChat({ clave, id, nombre, texto: pedido, antes }) {
+  await antes?.();
   if (clave && !enElChat(clave, id)) await elegirParaChat(clave, id);
   startDraft({ text: pedido ?? t('Usá {0} para ').replace('{0}', nombre) });
 }
+
+// Un conector que apunta a esta computadora falla casi siempre porque su programa está cerrado.
+const consejoLocal = ({ url }) => {
+  const lugar = lugarDe({ url });
+  if (!/^(127\.0\.0\.1|localhost)(:|$)/.test(lugar ?? '')) return null;
+  return /:2712[34]$/.test(lugar) ? 'Lo atiende Obsidian: abrilo con el complemento «Local REST API» activado y actualizá la lista de herramientas.'
+    : 'Lo atiende un programa de esta computadora: abrilo y actualizá la lista de herramientas.';
+};
 
 // Los datos de la ficha según qué es: { titulo, rotulo, estado, descripcion, datos, herramientas, acciones, menu, enlace }
 function datosFicha(tipo, id) {
@@ -235,6 +319,7 @@ function datosFicha(tipo, id) {
     const servidor = (data.conectores ?? []).find(({ nombre }) => nombre === id);
     return servidor && {
       titulo: id, rotulo: servidor.url ? 'Conector' : 'Servidor local', estado: [servidor.estado, ESTADOS_CONECTOR[servidor.estado] ?? servidor.estado],
+      imagen: logoDeSitio(servidor.url) ?? logoDePrograma(id), consejo: servidor.estado === 'error' && consejoLocal(servidor),
       descripcion: CONECTORES_CONOCIDOS.find(({ url }) => url === servidor.url)?.descripcion, error: servidor.error, enlace: servidor.url,
       datos: [['Origen', servidor.url ?? [servidor.comando, ...(servidor.argumentos ?? [])].join(' ')], ['Sesión', servidor.conSesion ? 'Iniciada' : servidor.estado === 'sesion' ? 'Hay que iniciarla' : 'No hace falta'], ['Seguridad', servidor.url ? 'Lo que Claude le mande sale a ese servidor. Su sesión se guarda cifrada en esta computadora.' : 'Es un programa de esta computadora y corre con tus permisos.']],
       herramientas: servidor.herramientas.map((tool) => ({ ...tool, clave: `${id}:${tool.nombre}` })),
@@ -244,7 +329,7 @@ function datosFicha(tipo, id) {
   if (tipo === 'cuenta') {
     const conector = (cuenta ?? []).find(({ nombre }) => nombre === id);
     return conector && {
-      titulo: id, rotulo: 'Conector de tu cuenta', estado: ESTADOS_CUENTA[conector.estado] ?? ['detenido', conector.estado], enlace: conector.lugar && `https://${conector.lugar}`,
+      titulo: id, imagen: logoDeSitio(conector.lugar), rotulo: 'Conector de tu cuenta', estado: ESTADOS_CUENTA[conector.estado] ?? ['detenido', conector.estado], enlace: conector.lugar && `https://${conector.lugar}`,
       datos: [['Origen', conector.lugar ?? 'claude.ai'], ['Sesión', conector.estado === 'needs-auth' ? 'Se inicia en claude.ai' : 'La guarda tu cuenta de Claude'], ['Seguridad', 'Lo que Claude le mande sale a ese servicio. Conectarlo o quitarlo se hace en claude.ai.']],
       herramientas: conector.herramientas.map((nombre) => ({ nombre, clave: `${conector.clave}:${nombre}`, soloLee: conector.leen.includes(nombre) })),
       probar: conector.estado === 'connected' && { clave: 'chatConectores', id, nombre: id },
@@ -264,7 +349,8 @@ function datosFicha(tipo, id) {
   const puesto = local?.instalados.find((uno) => uno.id === id);
   const plugin = puesto ?? [...(local?.populares ?? []), ...(hallados?.plugins ?? []), delCatalogo].find((uno) => uno?.id === id);
   return plugin && {
-    titulo: plugin.nombre, rotulo: 'Plugin', descripcion: plugin.descripcion, enlace: plugin.sitio, plugin, puesto,
+    titulo: plugin.nombre, imagen: plugin.logo, error: puesto?.errores.join('\n'), rotulo: 'Plugin', descripcion: plugin.descripcion, enlace: plugin.sitio, plugin, puesto,
+    probar: puesto?.activo && susSkills(puesto).length > 0 && { nombre: plugin.nombre, antes: () => usaEnChat(puesto) || skillsAlChat(puesto) },
     estado: !puesto ? null : puesto.activo ? ['lista', 'Agregado'] : ['detenido', 'Desactivado'],
     datos: [['Autor', plugin.autor || null], ['Marketplace', plugin.marketplace], ['Versión', plugin.version || null], ['Categoría', plugin.categoria && (CATEGORIAS[plugin.categoria] ?? plugin.categoria)], ['Instalaciones', plugin.instalaciones > 0 && compacto(plugin.instalaciones)]].filter(([, valor]) => valor),
     acciones: ocupado === id ? [h('span', { class: 'estado estado-iniciando' }, 'Un momento…')] : puesto ? [] : [h('button', { class: 'btn-light', onclick: () => instalar(plugin) }, 'Instalar')],
@@ -280,11 +366,12 @@ function ficha(tipo, id) {
   if (!ver) return [(tipo === 'cuenta' ? cuenta : tipo === 'conector' ? true : local) === null ? cargando('Leyendo…') : empty('Ya no está en esta computadora ni en tu cuenta.')];
   const { puesto } = ver;
   const mas = ver.menu.length > 0 && iconButton('puntos', `Opciones de ${ver.titulo}`, () => openMenu(mas, ver.menu));
-  const partesFicha = [['resumen', 'Resumen'], ['permisos', 'Permisos'], ...(puesto?.trae.nombres?.conectores.length ? [['conectores', 'Conectores']] : [])];
+  const partesFicha = [['resumen', 'Resumen'], ['permisos', 'Permisos'], ...(puesto && (puesto.trae.nombres?.conectores.length || deEste(puesto).length) ? [['conectores', 'Conectores']] : [])];
   if (!partesFicha.some(([cual]) => cual === parte) || (!ver.herramientas && !puesto)) parte = 'resumen';
   const cuerpos = {
     resumen: () => [
       ver.descripcion && h('p', { class: 'ficha-descripcion', 'data-propio': '' }, ver.descripcion),
+      ver.consejo && h('p', { class: 'hint' }, ver.consejo),
       ver.error && h('pre', { class: 'connector-error' }, ver.error),
       h('dl', { class: 'ficha-datos' }, ver.datos.map(dato)),
       ver.herramientas && (ver.herramientas.length ? lista('Herramientas', ver.herramientas.map(({ nombre }) => nombre)) : h('p', { class: 'hint' }, 'Todavía no informó ninguna herramienta.')),
@@ -298,10 +385,19 @@ function ficha(tipo, id) {
       h('p', {}, 'Lo que traen sus Skills, comandos y conectores pide permiso según el modo de cada sesión de Code.'),
       puesto.trae.automatizaciones > 0 && h('p', { class: 'form-error' }, 'Este plugin trae automatizaciones (hooks): se ejecutan solas, con tus permisos y sin preguntar.'),
     ]),
-    conectores: () => [lista('Conectores', puesto.trae.nombres.conectores), h('p', { class: 'hint' }, 'Se conectan al abrir una sesión de Code. Si alguno pide iniciar sesión, se hace ahí con /mcp.')],
+    conectores: () => {
+      const suyos = deEste(puesto);
+      return [
+        !puesto.activo ? h('p', { class: 'hint' }, 'Activá el plugin para conectarlos.')
+          : dePlugins === null ? cargando('Mirando cómo están…') : h('p', { class: 'hint' }, 'Se usan en las sesiones de Code. Al conectar, iniciás sesión en tu navegador y Claude Code guarda el permiso.'),
+        conectoresError && h('p', { class: 'form-error' }, conectoresError),
+        suyos.length ? h('ul', { class: 'plug-filas' }, suyos.map(filaDePlugin)) : lista('Conectores', puesto.trae.nombres.conectores),
+        suyos.some(({ error }) => /client registration/i.test(error ?? '')) && h('p', { class: 'hint' }, '«No acepta conexiones»: el servidor de ese servicio rechaza a Claude Code. No se arregla desde esta computadora; los demás conectores andan igual.'),
+      ];
+    },
   };
   return [
-    h('header', { class: 'ficha-cabeza' }, inicial(ver.titulo),
+    h('header', { class: 'ficha-cabeza' }, logo(ver.titulo, ver.imagen),
       h('div', { class: 'plug-texto' }, h('h1', { 'data-propio': '' }, ver.titulo), h('small', { class: 'plug-sub' }, h('span', {}, ver.rotulo), ver.plugin && deAutor(ver.plugin))),
       ver.estado && h('span', { class: `estado estado-${ver.estado[0]}` }, ver.estado[1]),
       h('div', { class: 'ficha-acciones' }, ver.acciones,

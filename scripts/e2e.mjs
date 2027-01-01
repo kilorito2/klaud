@@ -191,6 +191,13 @@ const libre = (servidor) => new Promise((done) => servidor.listen(0, '127.0.0.1'
 const apiPort = await libre(api);
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 
+// En lugar de claude.ai: una página que intenta salir a otro sitio.
+const claudeWeb = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html' });
+  res.end(`<title>Comunidad</title><h1>De prueba ${req.url}</h1><a id="ajeno" href="https://accounts.google.com/x">Google</a><a id="propio" href="/otra">Otra</a><script>document.title = [typeof window.rusty, typeof window.require].join()</script>`);
+});
+const claudeWebUrl = `http://127.0.0.1:${await libre(claudeWeb)}`;
+
 const sonda = net.createServer();
 const debugPort = await libre(sonda);
 await new Promise((done) => sonda.close(done));
@@ -208,6 +215,8 @@ const entorno = {
   USERPROFILE: fakeHome,
   HOME: fakeHome,
   RUSTY_SIN_MIGRACION: '1',
+  RUSTY_CLAUDE_WEB: claudeWebUrl,
+  RUSTY_LOGOS_URL: claudeWebUrl,
   RUSTY_IMPORT_POLL_MS: '600000',
   RUSTY_DUET_MS: '300',
   RUSTY_CLAUDE_DESKTOP_DIR: fakeDesktopDir,
@@ -516,7 +525,10 @@ try {
   await page.click('.mode[data-mode="chat"]');
   await page.click('#btn-more');
   await page.click('#flyout-items .side-item[data-id="duet"]');
+  await until('primero, el de la cuenta', () => page.eval(`document.querySelector('#web-claude webview.actual')?.getURL() === '${claudeWebUrl}/duet'`));
+  await page.clickTexto('.web-cabeza button', 'En esta computadora');
   await until('bienvenida', () => enDuet('Te damos la bienvenida a Claude Duet'));
+  assert.equal(await page.eval(`document.querySelector('#web-claude').classList.contains('visible')`), false);
   await foto(page, '06-duet-inicio');
   await page.click('.duet-seguir');
   for (let i = 1; i <= 7; i += 1) {
@@ -556,6 +568,7 @@ try {
   await page.fill('#prompt-chat', 'hola canal');
   await page.click('#btn-send');
   await until('el canal contesta', async () => (await page.ipcResultado('chat:abrir', (await page.ipcResultado('datos:todo')).duet.canales[0].chat)).mensajes.length === 2);
+  await until('y la respuesta se ve', () => page.eval(`document.querySelector('#messages .assistant .markdown') && !document.querySelector('#messages .working')`));
   await foto(page, '06e-duet-canal');
   await page.clickTexto('#side-duet .side-item', 'Crear');
   await until('Crear', () => enDuet('Crea algo que funcione para ti'));
@@ -956,7 +969,18 @@ try {
   await page.click('.paso-fotos button');
   await until('imagen en grande', () => page.eval(`document.querySelector('.visor-imagen[open] img')?.naturalWidth > 0`));
   assert.equal(await page.eval(`[...document.querySelectorAll('.step.paso')].at(-1).open`), false, 'Tocar la imagen no abre los pasos');
-  await page.eval(`document.querySelector('.visor-imagen').close()`);
+  // Se recorren todas las de la conversación, también las que no entran en la miniatura.
+  const visor = () => page.eval(`document.querySelector('.visor-cuenta').innerText + '|' + document.querySelectorAll('.visor-marco').length + '|' + document.querySelector('.visor-pasar button:last-child').disabled`);
+  assert.equal(await visor(), '3 de 5|5|false');
+  await page.click('.visor-pasar button:last-child');
+  await sleep(300);
+  await foto(page, '13y-visor');
+  await page.eval(`document.querySelector('.visor-imagen').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  assert.equal(await visor(), '5 de 5|3|true');
+  const medio = await page.eval(`(() => { const r = document.querySelector('.visor-marco[data-lugar="0"] img').getBoundingClientRect(); return [(r.left + r.right) / 2 - innerWidth / 2, (r.top + r.bottom) / 2 - innerHeight / 2].map(Math.round); })()`);
+  assert.deepEqual(medio, [0, 0], 'la imagen queda en el centro');
+  await page.eval(`document.querySelector('.visor-tira').click()`);
+  await until('un clic afuera cierra', () => page.eval(`!document.querySelector('.visor-imagen[open]')`));
   const encolar = (prompt, extra) => appendFileSync(transcripcion, `${JSON.stringify({ type: 'attachment', uuid: randomUUID(), timestamp: new Date().toISOString(), sessionId: idViva, attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt, ...extra } })}\n`);
   const cola = (operation, content) => appendFileSync(transcripcion, `${JSON.stringify({ type: 'queue-operation', operation, content, timestamp: new Date().toISOString(), sessionId: idViva })}\n`);
   const esperando = () => page.eval(`[...document.querySelectorAll('.en-espera')].map((x) => x.innerText.trim().replace(/\\s+/g, ' ')).join('|')`);
@@ -1378,7 +1402,7 @@ try {
   await sleep(80);
   await page.enviar('Input.dispatchMouseEvent', { type: 'mouseMoved', x: puntoComentarios.x, y: puntoComentarios.y, button: 'none' });
   await sleep(250);
-  assert.equal(await page.eval(`getComputedStyle([...document.querySelectorAll('#menu button')].find((n) => n.innerText.includes('Enviar comentarios'))).backgroundColor`), 'rgb(79, 79, 79)');
+  await until('el renglón se resalta', async () => (await page.eval(`getComputedStyle([...document.querySelectorAll('#menu button')].find((n) => n.innerText.includes('Enviar comentarios'))).backgroundColor`)) === 'rgb(79, 79, 79)'); // entra con una transición
   await foto(page, '23-perfil-menu');
   await page.enviar('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 300, button: 'none' });
   // Ayuda abre un submenú dentro del mismo menú y «Volver» regresa.
@@ -1509,6 +1533,20 @@ try {
 
   paso('Explorar: carrusel, ejemplos que funcionan y copias propias');
   await page.click('.side-nav .side-item[data-id="explorar"]');
+  const comunidad = `document.querySelector('#web-claude webview.actual')`;
+  await until('la comunidad de claude.ai', () => page.eval(`document.querySelector('#web-claude').classList.contains('visible') && ${comunidad}.getURL() === '${claudeWebUrl}/explore' && !${comunidad}.isLoading()`));
+  assert.equal(await page.eval(`${comunidad}.getTitle()`), 'undefined,undefined', 'la página no llega a Clawst ni al sistema');
+  const [zona, marco] = await page.eval(`['.web-zona', '#web-claude'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })`);
+  assert.deepEqual(marco, zona, 'la página ocupa justo su lugar');
+  await page.eval(`${comunidad}.executeJavaScript('document.querySelector("#ajeno").click()', true).then(() => true)`);
+  await page.see('Google y Apple no dejan iniciar sesión');
+  assert.equal(await page.eval(`${comunidad}.getURL()`), `${claudeWebUrl}/explore`, 'no sale de claude.ai');
+  await page.eval(`${comunidad}.executeJavaScript('document.querySelector("#propio").click()', true).then(() => true)`);
+  await until('se navega adentro', () => page.eval(`${comunidad}.getURL().endsWith('/otra')`));
+  await page.click('.web-botones [aria-label="Atrás"]');
+  await until('vuelve atrás', () => page.eval(`${comunidad}.getURL().endsWith('/explore')`));
+  await foto(page, '27-explorar-comunidad');
+  await page.clickTexto('.web-cabeza button', 'Ejemplos de Clawst');
   await until('Explorar con estructura oficial', async () => page.eval(`document.querySelector('#view-page h1')?.innerText === 'Explorar' && [...document.querySelectorAll('#view-page .page-actions button')].map((b) => b.innerText.trim()).includes('Crear perfil') && document.querySelectorAll('.explore-card').length === 10`));
   const heroActual = () => page.eval(`document.querySelector('.hero-slide[aria-hidden="false"] h2').innerText`);
   const heroAntes = await heroActual();
@@ -1531,6 +1569,16 @@ try {
   await page.click('.explore-idea');
   await until('una idea escribe el pedido', async () => page.eval(`!document.querySelector('#view-home').hidden && document.querySelector('#prompt-chat').value.length > 20`));
   await page.eval(`(() => { const c = document.querySelector('#prompt-chat'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+  paso('Los enlaces se ven azules y se cortan donde corresponde');
+  assert.deepEqual(await page.eval(`import('./markdown.js').then(({ conEnlaces, renderMarkdown }) => {
+    const caja = document.createElement('div');
+    caja.append(...conEnlaces('Mirá https://a.com/x_(y), (https://b.com/z). <b>no</b> javascript:x'), renderMarkdown('Va \\\`https://c.com/d\\\` y https://e.com'));
+    document.body.append(caja);
+    const v = [[...caja.querySelectorAll('a')].map((a) => a.getAttribute('href')), new Set([...caja.querySelectorAll('a')].map((a) => getComputedStyle(a).color)).size, getComputedStyle(caja.querySelector('a')).color, caja.querySelector('b')];
+    caja.remove();
+    return v;
+  })`), [['https://a.com/x_(y)', 'https://b.com/z', 'https://c.com/d', 'https://e.com'], 1, 'rgb(77, 163, 255)', null]);
 
   paso('Importar datos de Claude: migración local e importación del export ZIP');
   writeFileSync(
@@ -1894,6 +1942,8 @@ try {
     try { socket.close(); } catch { /* nada */ }
   }
   matarArbol(child);
+  claudeWeb.closeAllConnections();
+  claudeWeb.close();
   await new Promise((done) => api.close(done));
   console.log(exito ? 'Limpieza lista.' : 'Limpieza lista tras el fallo.');
 }

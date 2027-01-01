@@ -27,7 +27,7 @@ const PEDIDOS = [
   'actualizar:ver', 'actualizar:buscar', 'actualizar:instalar', 'actualizar:origen',
   'plugins:marketplaces', 'plugins:marketplace', 'plugins:sin-marketplace', 'plugins:crear', 'plugins:elegir', 'plugins:subir',
   'credenciales', 'editor:ver', 'editor:importar', 'voz:escuchar', 'voz:parar', 'skill:grabar', 'skill:escribir', 'skill:guardar',
-  'plugins:ver', 'plugins:buscar', 'plugins:cambiar', 'plugins:skill', 'plugins:cuenta', 'plugins:skills', 'galeria:abrir', 'galeria:copiar',
+  'plugins:ver', 'plugins:buscar', 'plugins:cambiar', 'plugins:skill', 'plugins:cuenta', 'plugins:skills', 'plugins:conectores', 'plugins:conectar', 'plugins:cancelar-conectar', 'galeria:abrir', 'galeria:copiar',
   'conectores:conectar', 'conectores:cancelar', 'conectores:desconectar', 'conectores:agregar', 'conectores:quitar', 'conectores:alternar',
   'fondo:ver', 'fondo:agregar', 'fondo:quitar', 'perfil:ver', 'perfil:guardar', 'perfil:foto', 'perfil:exportar', 'codigo:configuracion',
   'codigo:lateral', 'codigo:pr', 'codigo:git', 'codigo:sandbox', 'codigo:comandos', 'codigo:contexto', 'codigo:modelos', 'codigo:modelo', 'codigo:chrome', 'sistema:elegir-carpeta',

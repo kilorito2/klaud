@@ -25,6 +25,7 @@ const uso = require('./uso');
 const suscripcion = require('./suscripcion');
 const avisos = require('./avisos');
 const fondo = require('./fondo');
+const webClaude = require('./web-claude');
 const perfil = require('./perfil');
 const variante = require('./variante');
 const actualizador = require('./actualizador');
@@ -180,6 +181,7 @@ function verTodo() {
     importacionClaude: importador.estadoPublico(),
     memoria: memoria.ver(),
     variante: variante.nombre,
+    claudeWeb: variante.distribuible ? null : webClaude.BASE,
     actualizacion: actualizador.ver(),
     perfil: perfil.ver(),
   };
@@ -1031,6 +1033,9 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('plugins:subir', plugins.subir);
   atenderPedido('plugins:cuenta', ({ fresco } = {}) => plugins.verCuenta(fresco));
   atenderPedido('plugins:skills', plugins.skillsDelChat);
+  atenderPedido('plugins:conectores', ({ fresco } = {}) => plugins.verConectores(fresco));
+  atenderPedido('plugins:conectar', plugins.conectar);
+  atenderPedido('plugins:cancelar-conectar', plugins.cancelarConectar);
 
   /* ---------- Conectores MCP ---------- */
   atenderPedido('conectores:estado', () => conectores.estados());

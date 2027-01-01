@@ -70,6 +70,7 @@ const same = (a, b) => a.mode === b.mode && a.view === b.view && a.id === b.id;
 
 export function navigate(view, id) {
   // Claude Duet es un chat: su pantalla principal es la conversación.
+  if (view === 'duet' && !id && data.claudeWeb && data.ajustes.duetVista !== 'local') return navigate('duet', 'cuenta');
   if (view === 'duet' && !id && data.duet?.activo) return open({ mode: 'chat', view: 'chat', id: data.duet.chat });
   open({ mode: COMPARTIDAS.has(view) ? route().mode : 'chat', view, id });
 }

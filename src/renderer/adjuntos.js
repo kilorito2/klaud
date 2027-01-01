@@ -1,4 +1,5 @@
 // Archivos de un mensaje: se leen al pegarlos, soltarlos o elegirlos, y se muestran igual en el chat y en Code.
+import { t } from './idioma.js';
 import { attempt, request } from './store.js';
 import { createDialog, h, icon, iconButton, showDialog } from './ui.js';
 
@@ -20,7 +21,49 @@ function imagen(file, clase) {
 
 const ficha = (file, ...resto) => h('span', { class: 'chip' }, icon('archivo'), h('span', { class: 'clip', title: file.nombre, 'data-propio': '' }, file.nombre), ...resto);
 
-const abrirImagen = (file) => showDialog(createDialog('Imagen', h('div', { class: 'visor-marco' }, imagen(file, '')), { className: 'visor-imagen' }));
+// Cada pantalla dice qué imágenes tiene la conversación abierta, en orden, para recorrerlas en grande.
+const galerias = [];
+export const darGaleria = (listar) => galerias.push(listar);
+const soloImagenes = (files) => (files ?? []).filter(({ clase }) => clase === 'imagen');
+
+function abrirImagen(file) {
+  const todas = galerias.map((listar) => soloImagenes(listar())).find((lista) => lista.some(({ id }) => id === file.id)) ?? [file];
+  let actual = todas.findIndex(({ id }) => id === file.id);
+  const puestas = new Map(); // posición → su marco: solo la que se ve y sus vecinas
+  const tira = h('div', { class: 'visor-tira' });
+  const nombre = h('span', { class: 'visor-nombre clip', 'data-propio': '' });
+  const cuenta = h('span', { class: 'visor-cuenta', role: 'status', 'data-propio': '' });
+  const atras = iconButton('abajo', 'Imagen anterior', () => ir(actual - 1), 'icon-btn visor-atras');
+  const adelante = iconButton('abajo', 'Imagen siguiente', () => ir(actual + 1), 'icon-btn visor-adelante');
+  function ir(cual, { enSeco = false } = {}) {
+    if (!todas[cual]) return;
+    actual = cual;
+    tira.classList.toggle('en-seco', enSeco);
+    for (const [i, marco] of puestas) if (Math.abs(i - actual) > 2) { marco.remove(); puestas.delete(i); }
+    for (let i = actual - 2; i <= actual + 2; i += 1) {
+      if (!todas[i]) continue;
+      if (!puestas.has(i)) {
+        const marco = h('div', { class: 'visor-marco', onclick: (event) => { if (i !== actual && event.target !== marco) { event.stopPropagation(); ir(i); } } }, imagen(todas[i], ''));
+        puestas.set(i, marco);
+        tira.append(marco);
+      }
+      puestas.get(i).dataset.lugar = i - actual;
+    }
+    nombre.textContent = todas[actual].nombre;
+    cuenta.textContent = `${actual + 1} ${t('de')} ${todas.length}`;
+    atras.disabled = actual === 0;
+    adelante.disabled = actual === todas.length - 1;
+  }
+  const dialogo = createDialog('Imagen', [tira, h('footer', { class: 'visor-pie' }, nombre, todas.length > 1 && h('div', { class: 'visor-pasar' }, atras, cuenta, adelante))], { className: 'visor-imagen' });
+  // Un clic en lo oscuro cierra; con el teclado se pasa sin animación.
+  dialogo.addEventListener('click', ({ target }) => { if (!target.closest('img, button, .visor-pie')) dialogo.close(); });
+  dialogo.addEventListener('keydown', (event) => {
+    const paso = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (paso) { event.preventDefault(); ir(actual + paso, { enSeco: true }); }
+  });
+  ir(actual);
+  showDialog(dialogo);
+}
 // Está dentro del renglón que abre los pasos: el clic es solo para la imagen.
 const ampliable = (file, clase) => h('button', { type: 'button', class: `ampliable ${clase}`, ariaLabel: 'Ver la imagen en grande', onclick: (event) => { event.preventDefault(); event.stopPropagation(); abrirImagen(file); } }, imagen(file, clase));
 
