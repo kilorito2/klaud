@@ -923,6 +923,24 @@ try {
   await foto(page, '13a-paso-en-curso');
   suelto({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', content: 'ok' }] } });
   await until('el renglón queda con la descripción del comando', () => page.eval(`[...document.querySelectorAll('#code-messages .step summary')].some((x) => x.innerText.trim() === 'Probar todo')`), 10_000);
+  // La respuesta aparece mientras se escribe, con el aviso que Rusty agrega a Claude Code si se activa.
+  const ajustesCli = join(fakeHome, '.claude', 'settings.json');
+  const antesCli = existsSync(ajustesCli) ? readFileSync(ajustesCli, 'utf8') : null;
+  assert.equal((await page.ipcResultado('codigo:todo')).respuestaEnVivo, false, 'No se activa solo');
+  assert.equal((await page.ipcResultado('codigo:configuracion', { respuestaEnVivo: true })).respuestaEnVivo, true);
+  const gancho = JSON.parse(readFileSync(ajustesCli, 'utf8')).hooks.MessageDisplay[0].hooks[0];
+  const escribe = (index, delta, final = false) => fetch(gancho.url, { method: 'POST', headers: gancho.headers, body: JSON.stringify({ hook_event_name: 'MessageDisplay', session_id: idViva, message_id: 'm-vivo', index, final, delta }) });
+  await escribe(0, 'Primer renglón.\n\n');
+  await until('primer renglón en vivo', () => enPantalla('Primer renglón.'), 3000);
+  await escribe(1, 'Segundo renglón.');
+  await until('segundo renglón en vivo', () => enPantalla('Segundo renglón.'), 3000);
+  await foto(page, '13c-respuesta-en-vivo');
+  anotar('assistant', [{ type: 'text', text: 'Primer renglón.\n\nSegundo renglón.\n\nY el final.' }]);
+  await until('respuesta completa', () => enPantalla('Y el final.'), 10_000);
+  assert.equal(await page.eval(`document.querySelector('#code-messages').innerText.split('Primer renglón.').length`), 2, 'No se repite');
+  await page.ipcResultado('codigo:configuracion', { respuestaEnVivo: false });
+  assert.deepEqual(JSON.parse(readFileSync(ajustesCli, 'utf8')), antesCli ? JSON.parse(antesCli) : {}, 'Al apagarla, la configuración queda como estaba');
+  await assert.rejects(escribe(2, 'x'), 'El servidor se cerró');
   await until('compactada y trabajando: todavía sin número', async () => (await cuadro()).uso === 'Contexto: recién compactado', 10_000);
   registrar({ status: 'idle', name: 'Saludo inicial' });
   await until('límite deducido de la terminal', async () => (await cuadro()).uso === 'Contexto: 8% usado', 10_000);

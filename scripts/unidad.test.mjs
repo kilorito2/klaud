@@ -889,6 +889,49 @@ describe('archivos que cambió cada respuesta', () => {
   });
 });
 
+describe('respuesta en vivo de una terminal', () => {
+  const enVivo = pedir('../src/en-vivo.js');
+
+  test('el aviso se agrega y se quita sin tocar los de la persona', () => {
+    const propio = { matcher: '', hooks: [{ type: 'command', command: 'mio' }] };
+    const ajustes = { model: 'opus', hooks: { Stop: [propio], MessageDisplay: [propio] } };
+    const original = structuredClone(ajustes);
+    enVivo.poner(ajustes, { puerto: 1, clave: 'a' });
+    enVivo.poner(ajustes, { puerto: 2, clave: 'b' });
+    assert.deepEqual([ajustes.hooks.MessageDisplay.length, enVivo.leer(ajustes).url], [2, 'http://127.0.0.1:2/rusty-en-vivo']);
+    enVivo.quitar(ajustes);
+    assert.deepEqual(ajustes, original);
+    const limpio = { model: 'opus' };
+    enVivo.poner(limpio, { puerto: 1, clave: 'a' });
+    enVivo.quitar(limpio);
+    assert.deepEqual(limpio, { model: 'opus' });
+  });
+
+  test('solo entra lo que trae la clave, y no lo de los subagentes', async () => {
+    const llego = [];
+    const { puerto, clave } = await enVivo.abrir(null, (aviso) => llego.push(aviso));
+    const mandar = (cuerpo, valor = clave, ruta = '/rusty-en-vivo') => fetch(`http://127.0.0.1:${puerto}${ruta}`, { method: 'POST', headers: { 'X-Rusty': valor }, body: JSON.stringify(cuerpo) }).then((r) => r.status);
+    const aviso = { hook_event_name: 'MessageDisplay', session_id: 's', message_id: 'm', index: 0, delta: 'Hola ñ\n' };
+    assert.deepEqual([await mandar(aviso), await mandar(aviso, 'otra'), await mandar(aviso, clave, '/'), await mandar({ ...aviso, agent_id: 'x' }), await mandar('basura')], [200, 404, 404, 200, 200]);
+    assert.deepEqual(llego, [{ sesion: 's', mensaje: 'm', indice: 0, texto: 'Hola ñ\n' }]);
+    enVivo.cerrar();
+  });
+
+  test('lo que se escribe aparece una sola vez', () => {
+    const dijo = (...textos) => ({ rol: 'assistant', bloques: textos.map((texto) => ({ t: 'texto', texto })), fin: 'listo' });
+    const ver = (mensajes) => enVivo.conPendiente('x', mensajes).flatMap((m) => m.bloques ?? []).map((b) => b.texto);
+    const pregunta = { rol: 'user', texto: 'hola' };
+    enVivo.sumar('x', { mensaje: 'a', indice: 1, texto: 'dos\n' }, [pregunta]);
+    enVivo.sumar('x', { mensaje: 'a', indice: 0, texto: 'uno\n' }, [pregunta]); // pueden llegar cruzados
+    assert.deepEqual(ver([pregunta]), ['uno\ndos']);
+    assert.deepEqual(ver([pregunta, dijo('uno\ndos\ntres')]), ['uno\ndos\ntres']);
+    enVivo.sumar('x', { mensaje: 'b', indice: 0, texto: 'otro' }, [pregunta, dijo('uno\ndos\ntres')]);
+    assert.deepEqual(ver([pregunta, dijo('uno\ndos\ntres')]), ['uno\ndos\ntres', 'otro']);
+    enVivo.olvidar('x');
+    assert.deepEqual(ver([pregunta]), []);
+  });
+});
+
 describe('cambios y terminal de Code', () => {
   const codigo = pedir('../src/codigo.js');
   const consola = pedir('../src/consola.js');

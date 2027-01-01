@@ -17,6 +17,7 @@ const credenciales = require('./credenciales');
 const grabadora = require('./grabadora');
 const contexto = require('./contexto');
 const entregas = require('./entregas');
+const enVivo = require('./en-vivo');
 const motor = require('./motor');
 const navegador = require('./navegador');
 const ssh = require('./ssh');
@@ -216,7 +217,7 @@ function verSesion(sesion) {
     ficha: verFicha(sesion),
     ultracode: vivas.has(sesion.id) ? sesion.ficha?.ultracode === true : sesion.ultracode === true,
     cliId: sesion.cliId ?? null,
-    mensajes: sesion.mensajes.map((mensaje) =>
+    mensajes: (vivas.has(sesion.id) ? enVivo.conPendiente(sesion.id, sesion.mensajes) : sesion.mensajes).map((mensaje) =>
       mensaje.rol === 'assistant'
         ? {
             rol: 'assistant',
@@ -245,6 +246,7 @@ function verTodo() {
     conexiones: ssh.ver(),
     estilos: estilosSalida(),
     remotoInicio: leerAjustesCli().remoteControlAtStartup === true,
+    respuestaEnVivo: Boolean(enVivo.leer(leerAjustesCli())),
     disponible: !comandoCli().falta,
     computadora: computadora.DISPONIBLE,
   };
@@ -303,6 +305,7 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, alPed
   });
   archivarInactivas();
   guardarIndice();
+  retomarEnVivo().catch((error) => console.error('[En vivo]', error.message));
 }
 
 function mostrarAvance(sesion) {
@@ -367,9 +370,9 @@ function estilosSalida() {
   return ['default', 'Explanatory', 'Learning', ...propios];
 }
 
-// Cambia una sola clave de settings.json y conserva el resto. Es la configuración de Claude Code,
+// Cambia solo lo pedido de settings.json y conserva el resto. Es la configuración de Claude Code,
 // así que ante un archivo que no se entiende no se escribe nada.
-function configurarCli({ remotoInicio }) {
+function cambiarAjustesCli(cambiar) {
   const archivo = rutaAjustesCli();
   let actuales = {};
   if (fs.existsSync(archivo)) {
@@ -377,15 +380,47 @@ function configurarCli({ remotoInicio }) {
       throw new Error(`No pude leer ${archivo}: tiene un error de formato. Corregilo antes de cambiarlo desde acá.`);
     }
   }
+  const antes = JSON.stringify(actuales);
+  cambiar(actuales);
+  if (JSON.stringify(actuales) === antes) return actuales;
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  const temporal = `${archivo}.rusty.tmp`;
+  fs.writeFileSync(temporal, `${JSON.stringify(actuales, null, 2)}\n`);
+  fs.renameSync(temporal, archivo);
+  return actuales;
+}
+
+async function configurarCli({ remotoInicio, respuestaEnVivo }) {
   if (typeof remotoInicio === 'boolean') {
-    if (remotoInicio) actuales.remoteControlAtStartup = true;
-    else delete actuales.remoteControlAtStartup;
-    fs.mkdirSync(path.dirname(archivo), { recursive: true });
-    const temporal = `${archivo}.rusty.tmp`;
-    fs.writeFileSync(temporal, `${JSON.stringify(actuales, null, 2)}\n`);
-    fs.renameSync(temporal, archivo);
+    cambiarAjustesCli((ajustes) => { if (remotoInicio) ajustes.remoteControlAtStartup = true; else delete ajustes.remoteControlAtStartup; });
   }
-  return { ruta: archivo, remotoInicio: actuales.remoteControlAtStartup === true };
+  if (respuestaEnVivo === true && !variante.distribuible) {
+    cambiarAjustesCli(() => {}); // Si el archivo está dañado, avisa antes de abrir nada.
+    const acceso = await enVivo.abrir(enVivo.leer(leerAjustesCli()), textoEnVivo);
+    cambiarAjustesCli((ajustes) => enVivo.poner(ajustes, acceso));
+  } else if (respuestaEnVivo === false) {
+    cambiarAjustesCli(enVivo.quitar);
+    enVivo.cerrar();
+  }
+  const ajustes = leerAjustesCli();
+  return { ruta: rutaAjustesCli(), remotoInicio: ajustes.remoteControlAtStartup === true, respuestaEnVivo: Boolean(enVivo.leer(ajustes)) };
+}
+
+// Lo que Claude está escribiendo en una terminal, renglón por renglón.
+function textoEnVivo({ sesion: cliId, ...llegada }) {
+  const sesion = [...sesiones.values()].find((una) => una.cliId === cliId && vivas.has(una.id));
+  if (!sesion) return;
+  if (llegada.indice === 0) sincronizarTranscripcion(sesion); // Lo anterior ya está escrito: no se confunde con esto.
+  enVivo.sumar(sesion.id, llegada, sesion.mensajes);
+  mostrarAvance(sesion);
+}
+
+async function retomarEnVivo() {
+  const gancho = variante.distribuible ? null : enVivo.leer(leerAjustesCli());
+  if (!gancho) return;
+  const acceso = await enVivo.abrir(gancho, textoEnVivo);
+  // Otro programa ocupó el puerto mientras Rusty estaba cerrado: se usa otro.
+  if (!acceso.mismo) cambiarAjustesCli((ajustes) => enVivo.poner(ajustes, acceso));
 }
 
 /* ---------- Ejecución de Claude Code CLI ---------- */
@@ -1442,11 +1477,14 @@ function actualizarViva(id, { sessionId, estado, esperando, url, nombre }, forza
     sesion.titulo = nombre;
     sesion.nombreVivo = nombre;
   }
-  if (sincronizarTranscripcion(sesion) || forzarAviso) avisar('codigo:avance', id, verSesion(sesion), verSesion(sesion).enCurso);
+  const cambio = sincronizarTranscripcion(sesion);
+  if (estado !== 'busy') enVivo.olvidar(id);
+  if (cambio || forzarAviso) avisar('codigo:avance', id, verSesion(sesion), verSesion(sesion).enCurso);
 }
 
 function soltarViva(id) {
   vivas.delete(id);
+  enVivo.olvidar(id);
   const sesion = sesiones.get(id);
   if (!sesion) return;
   sincronizarTranscripcion(sesion);
@@ -1626,6 +1664,7 @@ async function estadoSandbox() {
 
 async function cerrar() {
   entregas.cerrar();
+  enVivo.cerrar();
   computadora.cerrar();
   const sinTerminales = consola.cerrarTodo();
   for (const { cortar } of laterales.values()) cortar?.abort();

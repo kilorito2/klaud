@@ -1051,6 +1051,9 @@ function paneCode() {
     !distribuible() && fila('Conectar las sesiones nuevas a Remote Control', 'Cada «claude» que abras en una terminal se va a poder seguir desde otros dispositivos. Cambia la configuración de Claude Code.', conmutador(
       Boolean(data.codigo?.remotoInicio), async (valor) => { await attempt('codigo:configuracion', { remotoInicio: valor }); await refresh(); renderPane(); }, 'Conectar las sesiones nuevas a Remote Control',
     )),
+    !distribuible() && fila('Ver las respuestas de tus terminales mientras se escriben', 'Van apareciendo por renglones, sin esperar a que terminen. Agrega un aviso a la configuración de Claude Code, que le pasa el texto a Rusty dentro de esta computadora.', conmutador(
+      Boolean(data.codigo?.respuestaEnVivo), async (valor) => { await attempt('codigo:configuracion', { respuestaEnVivo: valor }); await refresh(); renderPane(); }, 'Ver las respuestas de tus terminales mientras se escriben',
+    )),
     !distribuible() && fila('Control remoto de Claude Code', 'Iniciá un servidor y seguí sesiones desde claude.ai/code o la app móvil.', boton('Abrir Control remoto', () => { dialog.close(); openRemote({ carpeta: data.codigo?.carpetas?.[0] ?? '' }); })),
   ];
 }
