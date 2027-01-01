@@ -10,6 +10,7 @@ import { verArtefactos } from './library.js';
 import { addAttachments, dictar, importFolder, salirDeIncognito, startDraft } from './composer.js';
 import { openDevices } from './devices.js';
 import { aplicarFondo } from './fondo.js';
+import { cambiarTema } from './movimiento.js';
 import { abrirPerfil, pintarFotoLateral, tienePerfil } from './profile.js';
 import { newProject } from './projects.js';
 import { openSearch } from './search.js';
@@ -239,6 +240,7 @@ pintarSaludo();
 
 // Tema visual: guarda si es claro u oscuro y resuelve "según el sistema".
 const esquema = matchMedia('(prefers-color-scheme: dark)');
+let temaPuesto = false;
 function applyTheme() {
   // El modo incógnito siempre usa el panel oscuro, aunque el tema elegido sea claro.
   if (document.body.classList.contains('temporal')) {
@@ -247,7 +249,11 @@ function applyTheme() {
   }
   const tema = data.ajustes.tema ?? 'dark';
   const resuelto = tema === 'system' ? (esquema.matches ? 'dark' : 'light') : tema === 'light' ? 'light' : 'dark';
-  document.documentElement.dataset.tema = resuelto;
+  const { dataset } = document.documentElement;
+  if (dataset.tema === resuelto) return;
+  const poner = () => { dataset.tema = resuelto; };
+  if (temaPuesto) cambiarTema(poner); else poner();
+  temaPuesto = true;
 }
 
 // Recordatorio de descanso opcional (Configuración → Bienestar).

@@ -1,4 +1,5 @@
 // Cuadro de texto del chat: mensaje, adjuntos, proyecto, modelo y herramientas.
+import { alSumarse } from './movimiento.js';
 import { readFiles, recibirArchivos, verPendientes } from './adjuntos.js';
 import { t } from './idioma.js';
 import { attempt, data, esEnvio, findChat, findProject, navigate, onData, onRoute, refresh, request, route } from './store.js';
@@ -101,11 +102,14 @@ export function setConversation(chat, isRunning) {
 
 /* ---------- Adjuntos ---------- */
 
+const adjuntosNuevos = alSumarse(10);
+adjuntosNuevos([]);
 function renderChips() {
   chips.replaceChildren(...verPendientes(attachments, uploading > 0, (file) => {
     attachments = attachments.filter((other) => other !== file);
     renderChips();
   }));
+  adjuntosNuevos(attachments.map((file, i) => [file, chips.children[i]]), { y: 6 });
   updateComposer();
 }
 

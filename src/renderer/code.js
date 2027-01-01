@@ -20,7 +20,7 @@ import { alSalir, attempt, data, esEnvio, openMode, onData, onRoute, refresh, re
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
 import { agrupar, carpetaDe, claveCarpeta, CUMPLE, estadoDe, filtrar, hayFiltro, VACIO } from './filtro-sesiones.js';
-import { alSumarse, entrar } from './movimiento.js';
+import { alSumarse, entrar, reordenar } from './movimiento.js';
 import { revelador } from './revelar.js';
 import { pintarVelocidad, velocimetro } from './velocimetro.js';
 
@@ -868,7 +868,7 @@ function renderSesiones() {
   sesionesVisibles = grupos.flatMap((grupo) => grupo.sesiones);
   const filtrando = hayFiltro(filtro);
   botonFiltro.classList.toggle('activo', filtrando || verArchivadas);
-  codeList.replaceChildren(
+  reordenar(codeList, 'data-sesion', grupos.flatMap(({ sesiones: suyas }) => suyas.map(({ id }) => id)), () => codeList.replaceChildren(
     ...(filtrando ? [resumenFiltro(sesionesVisibles.length, sesiones.length)] : []),
     ...(sesionesVisibles.length === 0 ? [h('li', { class: 'list-empty' }, filtrando ? 'Ninguna sesión coincide con el filtro' : 'Todavía no hay sesiones')] : []),
     ...grupos.flatMap(({ clave, sesiones: suyas }) => [
@@ -891,7 +891,7 @@ function renderSesiones() {
         })]).filter(Boolean),
     ...(archivadas.length ? [h('li', { class: 'chat-row' }, h('button', { class: 'side-item suave', onclick: () => { verArchivadas = !verArchivadas; renderSesiones(); } },
       icon(verArchivadas ? 'flecha-izq' : 'archivo', 'tiny'), h('span', { class: 'clip' }, verArchivadas ? 'Volver a recientes' : `Archivadas (${archivadas.length})`)))] : []),
-  );
+  ));
   sesionesNuevas([...codeList.querySelectorAll('[data-sesion]')].map((fila) => [fila.dataset.sesion, fila]), { y: -8 });
   codeList.hidden = !abiertosUi.recientes;
   $('#btn-code-recent').setAttribute('aria-expanded', String(abiertosUi.recientes));

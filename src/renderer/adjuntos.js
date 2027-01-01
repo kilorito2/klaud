@@ -51,6 +51,11 @@ export async function readFiles(files) {
   return saved;
 }
 
+// El cuadro de escribir se enciende mientras hay un archivo encima de la ventana.
+const marcarArrastre = (si) => document.body.classList.toggle('arrastrando-archivo', si);
+window.addEventListener('dragleave', (event) => { if (!event.relatedTarget) marcarArrastre(false); });
+window.addEventListener('drop', () => marcarArrastre(false), true);
+
 // Pegar y soltar archivos. `aqui()` dice si esta pantalla los recibe.
 export function recibirArchivos(campo, aqui, agregar) {
   campo.addEventListener('paste', (event) => {
@@ -63,6 +68,7 @@ export function recibirArchivos(campo, aqui, agregar) {
     if (!aqui()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
+    if (event.dataTransfer.types.includes('Files')) marcarArrastre(true);
   });
   window.addEventListener('drop', (event) => {
     if (!aqui()) return;

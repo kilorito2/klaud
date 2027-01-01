@@ -16,7 +16,7 @@ import { abrirImportarEditor } from './importar-editor.js';
 import { conSugerencias, elegirColor } from './controles.js';
 import { FONDOS, muestraFondo, muestraPropia, previaFondo, seMueve } from './fondo.js';
 import { confirmDialog, copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
-import { entrar, salida } from './movimiento.js';
+import { conControles, conMarca, enFila, llenar, salida } from './movimiento.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -1338,12 +1338,17 @@ function renderNav() {
   navLista.replaceChildren(...nodos);
 }
 
+let seccionPintada = null;
+let seccionDesde = 0;
 function renderPane() {
   if (!paneEl || !dialog?.open) return;
   const constructor = PANES[seccionActual] ?? PANES.cuenta;
   try {
     const contenido = constructor();
-    paneEl.replaceChildren(...contenido.flat().filter((nodo) => nodo !== null && nodo !== undefined && nodo !== false));
+    const pintar = () => paneEl.replaceChildren(...contenido.flat().filter((nodo) => nodo !== null && nodo !== undefined && nodo !== false));
+    if (seccionPintada === seccionActual) conControles(paneEl, pintar);
+    else { pintar(); seccionPintada = seccionActual; seccionDesde = performance.now(); }
+    llenar(paneEl, seccionDesde);
   } catch (error) {
     paneEl.replaceChildren(h('p', { class: 'form-error' }, `No se pudo mostrar esta sección: ${error.message}`));
   }
@@ -1353,9 +1358,9 @@ function irASeccion(id) {
   if (!PANES[id]) return;
   const otra = id !== seccionActual;
   seccionActual = id;
-  renderNav();
+  conMarca(navLista, '.activo', renderNav);
   renderPane();
-  if (otra) entrar(paneEl, { y: 6, duracion: 180 });
+  if (otra) enFila(paneEl.children, { y: 6, cada: 18, tope: 10, duracion: 200 });
   if (paneEl) paneEl.scrollTop = 0;
   if (id === 'uso') consultarUso(false);
 }
@@ -1404,6 +1409,7 @@ function construirDialogo() {
     dialog = null;
     paneEl = null;
     navLista = null;
+    seccionPintada = null;
     buscador = null;
     razon = null;
   });

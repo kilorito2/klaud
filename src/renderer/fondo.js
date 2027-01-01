@@ -1,4 +1,5 @@
 // Fondo de pantalla de la ventana: degradados, escenas dibujadas acá y archivos propios.
+import { lloverEncima } from './lluvia.js';
 import { h, toast } from './ui.js';
 
 // id, nombre, ¿se mueve?
@@ -154,7 +155,8 @@ function animar(id, quieto) {
   medir();
   addEventListener('resize', medir);
   if (!quieto) pedido = requestAnimationFrame(paso);
-  apagar = () => { cancelAnimationFrame(pedido); removeEventListener('resize', medir); };
+  const secar = id === 'lluvia' && !quieto ? lloverEncima() : () => {};
+  apagar = () => { cancelAnimationFrame(pedido); removeEventListener('resize', medir); secar(); };
   return lienzo;
 }
 

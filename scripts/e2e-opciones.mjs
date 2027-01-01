@@ -449,6 +449,36 @@ try {
     const primerCuadro = await cuadro();
     await until('el fondo se mueve', async () => (await cuadro()) !== primerCuadro);
     await foto('fondo-configuracion');
+    // La lluvia moja lo de adelante: charco sobre el cuadro de escribir y gotas en el vidrio, sin tapar los clics.
+    await ajustar({ fondo: 'lluvia' });
+    await cerrarConfig();
+    await page.click('[data-id="crear"]');
+    const mojado = () => page.eval(`(() => {
+      const lienzo = document.querySelector('#lluvia-encima');
+      const caja = [...document.querySelectorAll('.composer')].find((c) => c.checkVisibility())?.getBoundingClientRect();
+      if (!lienzo || !caja) return null;
+      const llenos = (x, y, w, h) => { const d = lienzo.getContext('2d').getImageData(x, y, w, h).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n += 1; return n; };
+      const abajo = document.elementFromPoint(caja.x + 60, caja.y + 20);
+      return { charco: llenos(caja.x + 20, caja.y - 5, caja.width - 40, 5), vidrio: llenos(0, 0, lienzo.width, Math.max(1, caja.y - 160)), tapa: abajo === lienzo };
+    })()`);
+    await until('charcos y gotas', async () => { const m = await mojado(); return m && m.charco > 150 && m.vidrio > 100 && !m.tapa; }, 20_000);
+    // El mouse lo mueve: un clic en el charco salpica bien por encima del nivel del agua.
+    const salpica = await page.eval(`(async () => {
+      const lienzo = document.querySelector('#lluvia-encima');
+      const caja = [...document.querySelectorAll('.composer')].find((c) => c.checkVisibility()).getBoundingClientRect();
+      const contar = () => { const d = lienzo.getContext('2d').getImageData(caja.x + 12, caja.y - 40, caja.width - 24, 26).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n += 1; return n; };
+      const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tocar = (tipo) => { for (let x = 40; x < caja.width - 40; x += 25) window.dispatchEvent(new PointerEvent(tipo, { clientX: caja.x + x, clientY: caja.y - 2 })); };
+      let antes = 0; for (let i = 0; i < 6; i += 1) { antes = Math.max(antes, contar()); await esperar(60); }
+      tocar('pointerdown');
+      let luego = 0; for (let i = 0; i < 6; i += 1) { await esperar(60); luego = Math.max(luego, contar()); }
+      return [antes, luego];
+    })()`);
+    assert.ok(salpica[1] > salpica[0] + 80, `El clic salpica: ${salpica}`);
+    await abrirSeccion('apariencia', 'Fondo de pantalla');
+    await ajustar({ fondoMovimiento: false });
+    await until('quieto, no llueve adelante', () => page.eval(`!document.querySelector('#lluvia-encima')`));
+    await ajustar({ fondoMovimiento: true, fondo: 'bloques' });
     await cerrarConfig();
     await foto('fondo-bloques');
     await ajustar({ fondoMovimiento: false });

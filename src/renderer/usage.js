@@ -2,6 +2,7 @@
 // Los datos se consultan a Claude Code (lo mismo que `/usage`, sin gastar cuota) y se
 // completan con el aviso `rate_limit_event` de cada respuesta. Un porcentaje solo se muestra
 // mientras su ventana sigue vigente.
+import { llenar } from './movimiento.js';
 import { locale } from './idioma.js';
 import { data, onData, request } from './store.js';
 import { h, icon, timeAgo } from './ui.js';
@@ -256,6 +257,7 @@ export function toggleUsagePopover(boton) {
   );
   document.body.append(popover);
   posicionar();
+  llenar(popover);
   popover.focus({ preventScroll: true });
   consultar(false);
   document.addEventListener('pointerdown', alClickFuera, true);

@@ -1,4 +1,5 @@
 // La pantalla de la primera vez: muestra qué hay de Claude en esta computadora y lo trae.
+import { confirmar, festejar } from './movimiento.js';
 import { actividad } from './actividad.js';
 import { data, refresh, request } from './store.js';
 import { resumenImportacion } from './settings.js';
@@ -55,6 +56,7 @@ export async function abrirBienvenida() {
         texto.textContent = alTerminar(resultado);
         if (id === 'export') { falta = !resultado; if (pedir) pedir.hidden = !falta; }
         estado.replaceChildren(icon(id === 'export' && falta ? 'espera' : 'listo'));
+        confirmar(estado.firstElementChild);
       } catch (error) {
         fallas += 1;
         texto.textContent = error.message;
@@ -67,6 +69,7 @@ export async function abrirBienvenida() {
     importar.hidden = true;
     empezar.hidden = false;
     empezar.focus();
+    if (!fallas) festejar(dialog.querySelector('.bien-logo'));
   } }, 'Importar todo');
   const empezar = h('button', { class: 'btn-light', type: 'button', hidden: true, onclick: () => dialog.close() }, 'Empezar');
   const rotulo = () => { importar.textContent = filas.every(({ marca }) => marca.checked) ? 'Importar todo' : 'Importar lo elegido'; importar.disabled = !filas.some(({ marca }) => marca.checked); };

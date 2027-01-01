@@ -1,6 +1,7 @@
 // Fijados y Recientes de la barra lateral.
 import { abrirDividida } from './dividida.js';
 import { chatMenu } from './chat-actions.js';
+import { alSumarse, reordenar } from './movimiento.js';
 import { data, navigate, request, onData, onRoute, route } from './store.js';
 import { $, h, iconButton, openMenu } from './ui.js';
 
@@ -17,6 +18,7 @@ const open = { pinned: false, recent: true, ...JSON.parse(localStorage.getItem(S
 const leer = (id) => request('chat:cambiar', { id, noLeido: false }).catch(() => {});
 const mirando = () => (route().mode === 'chat' && route().view === 'chat' ? data.chats.find(({ id }) => id === route().id) : null);
 let wasRunning = new Set();
+const chatsNuevos = alSumarse();
 
 function createRow(chat) {
   const current = route().mode === 'chat' && route().view === 'chat' && route().id === chat.id;
@@ -53,8 +55,9 @@ function render() {
     const rows = chats();
     button.setAttribute('aria-expanded', String(open[name]));
     list.hidden = !open[name];
-    list.replaceChildren(...(rows.length ? rows.map(createRow) : [h('li', { class: 'list-empty' }, empty)]));
+    reordenar(list, 'data-chat', rows.map(({ id }) => id), () => list.replaceChildren(...(rows.length ? rows.map(createRow) : [h('li', { class: 'list-empty' }, empty)])));
   }
+  chatsNuevos([...document.querySelectorAll('[data-chat]')].map((fila) => [fila.dataset.chat, fila.parentElement]), { y: -8 });
   dot.hidden = open.recent || !data.chats.some(({ noLeido, fijado, archivado }) => noLeido && !fijado && !archivado);
 }
 
