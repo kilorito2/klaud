@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import AdmZip from 'adm-zip';
 import { matarArbol, Remote, sleep, sockets, torcidos, until } from './arnes.mjs';
 import { rutaElectron } from './electron-ruta.mjs';
 
@@ -156,6 +157,34 @@ const entorno = {
 };
 for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
 
+// La primera vez de verdad: sin nada propio y con cosas de Claude en la computadora. Todo es de mentira.
+if (process.env.E2E_PARTE === 'bienvenida') {
+  delete entorno.RUSTY_SIN_MIGRACION;
+  Object.assign(entorno, { RUSTY_DOWNLOADS_DIR: descargas, RUSTY_IMPORT_POLL_MS: '1000' });
+  const sesion = (id, texto) => writeFileSync(join(carpeta('home', '.claude', 'projects', 'C--proyecto'), `${id}.jsonl`), [
+    { type: 'user', sessionId: id, cwd: espacio, message: { role: 'user', content: texto } },
+    { type: 'assistant', sessionId: id, message: { role: 'assistant', content: [{ type: 'text', text: 'Hecho' }] } },
+  ].map((linea) => `${JSON.stringify(linea)}\n`).join(''));
+  sesion('vieja-0001', 'Arreglar el horno');
+  sesion('vieja-0002', 'Pintar la puerta');
+  writeFileSync(join(home, '.claude', 'CLAUDE.md'), 'Hablame de vos.');
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({
+    oauthAccount: { fullName: 'Ana Prueba', displayName: 'Anita' }, mcpServers: { Casero: { command: process.execPath, args: [join(root, 'scripts', 'fake-mcp.mjs')] } },
+  }));
+  writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api' }));
+  writeFileSync(join(carpeta('editores', 'Code', 'User'), 'settings.json'), '{ "editor.fontSize": 16 }');
+}
+// Un export con un solo chat, como el que entrega Claude.
+const dejarExport = (titulo) => {
+  const zip = new AdmZip();
+  const fecha = '2026-05-01T10:00:00Z';
+  zip.addFile('conversations.json', Buffer.from(JSON.stringify([{
+    uuid: randomUUID(), name: titulo, created_at: fecha, updated_at: fecha,
+    chat_messages: [{ uuid: randomUUID(), sender: 'human', text: 'Hola', content: [{ type: 'text', text: 'Hola' }], created_at: fecha }, { uuid: randomUUID(), sender: 'assistant', text: 'Buenas', content: [{ type: 'text', text: 'Buenas' }], created_at: fecha }],
+  }])));
+  zip.writeZip(join(descargas, `data-export-${titulo.replace(/\W/g, '')}.zip`));
+};
+
 let child;
 let page;
 const objetivos = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
@@ -185,8 +214,53 @@ try {
   await abrirApp();
   await page.ipcResultado('ajustes:clave', 'clave-de-prueba');
 
-  // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, ssh, credenciales, grabar, conectores, idioma o marca) permite correrlas a la vez.
-  const toca = (parte) => (process.env.E2E_PARTE ? process.env.E2E_PARTE === parte : parte !== 'marca');
+  // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, ssh, credenciales, grabar, conectores, idioma, marca o bienvenida) permite correrlas a la vez.
+  const toca = (parte) => (process.env.E2E_PARTE ? process.env.E2E_PARTE === parte : !['marca', 'bienvenida'].includes(parte));
+  if (toca('bienvenida')) {
+    paso('Primera vez: pregunta antes de importar, y trae todo');
+    const filas = () => page.eval(`[...document.querySelectorAll('.bien-fila')].map((f) => f.dataset.parte + ': ' + f.querySelector('small').innerText)`);
+    const reabrir = async () => { matarArbol(child); await sleep(1200); await abrirApp(); };
+    await until('pantalla de bienvenida', () => page.eval(`Boolean(document.querySelector('.bien-dialog[open]'))`));
+    await foto('bienvenida');
+    assert.deepEqual((await filas()).map((f) => f.split(':')[0]), ['cuenta', 'sesiones', 'conectores', 'instrucciones', 'editores', 'export']);
+    await sleep(6500); // más de lo que tardaba la importación sin preguntar
+    let ahora = await todo();
+    assert.deepEqual([ahora.codigo.sesiones.length, ahora.ajustes.instruccionesPersonales ?? '', ahora.ajustes.nombrePerfil ?? ''], [0, '', ''], 'No trae nada sin permiso');
+    // Cerrarla sin elegir no es una respuesta: vuelve a preguntar.
+    await page.eval(`document.querySelector('.bien-dialog').close()`);
+    await reabrir();
+    await until('pregunta otra vez', () => page.eval(`Boolean(document.querySelector('.bien-dialog[open]'))`));
+    dejarExport('Chat traido');
+    await page.clickTexto('.bien-dialog button', 'Importar todo');
+    await until('terminó', () => page.eval(`[...document.querySelectorAll('.bien-dialog button')].some((b) => b.innerText === 'Empezar' && !b.hidden)`), 20_000);
+    await foto('bienvenida-lista');
+    assert.equal((await filas())[1], 'sesiones: Sesiones importadas: 2');
+    ahora = await todo();
+    assert.deepEqual(ahora.codigo.sesiones.map(({ cliId }) => cliId).sort(), ['vieja-0001', 'vieja-0002']);
+    assert.deepEqual([ahora.ajustes.instruccionesPersonales, ahora.ajustes.nombrePerfil, ahora.ajustes.tamanoCodigo], ['Hablame de vos.', 'Ana Prueba', 16]);
+    assert.ok(ahora.conectores.some(({ nombre }) => nombre === 'Casero'));
+    assert.ok(ahora.chats.some(({ titulo }) => titulo === 'Chat traido'));
+    await page.clickTexto('.bien-dialog button', 'Empezar');
+    dejarExport('Llego despues');
+    await until('un export nuevo entra solo', async () => (await todo()).chats.some(({ titulo }) => titulo === 'Llego despues'), 15_000);
+    await page.ipcResultado('claude:automatico', false);
+    await reabrir();
+    dejarExport('No debe entrar');
+    await sleep(7500);
+    assert.equal(await page.eval(`Boolean(document.querySelector('.bien-dialog'))`), false, 'No vuelve a preguntar');
+    ahora = await todo();
+    assert.ok(!ahora.chats.some(({ titulo }) => titulo === 'No debe entrar') && ahora.importacionClaude.automatico === false);
+    // Desde Privacidad se abre a mano, y eso no vuelve a prender lo automático.
+    await abrirSeccion('privacidad', 'Traer todo de Claude');
+    await page.clickTexto('button', 'Abrir');
+    await until('abierta a mano', () => page.eval(`Boolean(document.querySelector('.bien-dialog[open]'))`));
+    assert.deepEqual((await filas()).map((f) => f.split(':')[0]), ['cuenta', 'export']);
+    await foto('bienvenida-a-mano');
+    await page.clickTexto('.bien-dialog button', 'Importar todo');
+    await until('entra el export pendiente', async () => (await todo()).chats.some(({ titulo }) => titulo === 'No debe entrar'), 15_000);
+    assert.equal((await todo()).importacionClaude.automatico, false);
+  }
+
   if (toca('chat')) {
     paso('La respuesta se va escribiendo y el velocímetro mide los tokens por segundo');
     const velocidad = () => page.eval(`(() => { const v = document.querySelector('#slot-chat .velocidad'); return v && !v.hidden ? [v.innerText.trim(), v.classList.contains('viva'), v.title].join('|') : ''; })()`);

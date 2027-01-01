@@ -9368,3 +9368,16 @@ img.paso-foto { width: 34px; height: 24px; border-radius: 5px; box-shadow: 0 0 0
 .visor-imagen { width: auto; max-width: min(94vw, 1500px); }
 .visor-marco { display: grid; place-items: center; min-width: 200px; min-height: 120px; }
 .visor-marco img { max-width: 100%; max-height: calc(88vh - 90px); border-radius: 8px; object-fit: contain; }
+
+/* La pantalla de la primera vez */
+.bien-dialog { width: min(520px, calc(100vw - 40px)); }
+.bien-logo { display: block; width: 56px; height: 56px; margin: 4px 0 10px; }
+.bien-filas { display: grid; gap: 2px; margin: 12px 0; }
+.bien-fila { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 10px; border-radius: 9px; }
+.bien-fila:hover { background: var(--panel-hover); }
+.bien-fila b, .bien-fila small { display: block; overflow-wrap: anywhere; }
+.bien-fila b { font-size: 14px; font-weight: 500; }
+.bien-fila small { margin-top: 2px; color: var(--texto-suave); font-size: 12.5px; line-height: 17px; }
+.bien-estado { display: grid; place-items: center; width: 20px; height: 20px; }
+.bien-estado svg { width: 18px; height: 18px; }
+.bien-pedir { justify-self: start; margin-left: 44px; }

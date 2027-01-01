@@ -150,14 +150,41 @@ function recorrerFechas(carpetaActual, nivel, resultado) {
 
 /* ---------- Migración local ---------- */
 
-async function migrarLocal({ auto = true } = {}) {
+// Lo que se puede traer. `estado.omitir` guarda lo que la persona no quiso: el arranque no lo importa.
+const PARTES = ['sesiones', 'conectores', 'instrucciones', 'export'];
+const LOCALES = PARTES.slice(0, 3);
+const permitidas = () => PARTES.filter((parte) => !(estado.omitir ?? []).includes(parte));
+
+// Conectores MCP de Claude Desktop y Claude Code (globales y por proyecto).
+function conectoresLocales() {
+  const cc = configuracionClaudeCode();
+  const de = (servidores, fuente) => Object.entries(servidores ?? {}).map(([nombre, config]) => ({ nombre, config, fuente }));
+  return [
+    ...de(configuracionClaudeDesktop()?.mcpServers, 'Claude Desktop'), ...de(cc?.mcpServers, 'Claude Code'),
+    ...Object.values(cc?.projects ?? {}).flatMap((proyecto) => de(proyecto?.mcpServers, 'Claude Code (proyecto)')),
+  ];
+}
+
+// Qué hay para traer, sin traer nada.
+function revisar() {
+  const ya = datos.leerConfigMcp().mcpServers ?? {};
+  const nuevos = conectoresLocales().filter(({ nombre, config }) => !(nombre in ya) && (typeof config?.command === 'string' || typeof config?.url === 'string'));
+  return {
+    sesiones: codigo.cuantasPorImportar(new Set(estado.sesionesVistas ?? [])),
+    conectores: [...new Set(nuevos.map(({ nombre }) => nombre))],
+    instrucciones: Boolean(leerClaudeMd().trim()) && !String(datos.verAjustes().instruccionesPersonales ?? '').trim(),
+    export: Boolean(buscarExportEnDescargas()),
+  };
+}
+
+async function migrarLocal({ auto = true, partes = LOCALES } = {}) {
   if (!estado) estado = leerEstado();
   if (migracionEnCurso) return migracionEnCurso;
   migracionEnCurso = (async () => {
     const resultado = { tipo: 'local', sesiones: 0, titulos: 0, conectores: [], remotosOmitidos: [], instrucciones: false };
 
     // 1) Sesiones de Claude Code: importa todas las que falten (historial completo) y aplica títulos oficiales.
-    try {
+    if (partes.includes('sesiones')) try {
       const titulos = titulosClaudeCode();
       const vistas = new Set(estado.sesionesVistas ?? []);
       for (const sesion of codigo.verTodo().sesiones) if (sesion.cliId) vistas.add(sesion.cliId);
@@ -172,15 +199,8 @@ async function migrarLocal({ auto = true } = {}) {
     }
 
     // 2) Conectores MCP locales: Claude Desktop + Claude Code (globales y por proyecto).
-    try {
-      const candidatos = [];
-      const escritorio = configuracionClaudeDesktop()?.mcpServers ?? {};
-      for (const [nombre, config] of Object.entries(escritorio)) candidatos.push({ nombre, config, fuente: 'Claude Desktop' });
-      const cc = configuracionClaudeCode();
-      for (const [nombre, config] of Object.entries(cc?.mcpServers ?? {})) candidatos.push({ nombre, config, fuente: 'Claude Code' });
-      for (const proyecto of Object.values(cc?.projects ?? {})) {
-        for (const [nombre, config] of Object.entries(proyecto?.mcpServers ?? {})) candidatos.push({ nombre, config, fuente: 'Claude Code (proyecto)' });
-      }
+    if (partes.includes('conectores')) try {
+      const candidatos = conectoresLocales();
       const actual = datos.leerConfigMcp();
       const servidores = { ...(actual.mcpServers ?? {}) };
       const omitidos = new Set();
@@ -203,7 +223,7 @@ async function migrarLocal({ auto = true } = {}) {
     }
 
     // 3) Instrucciones personales de Claude Code (solo si Clawst no tiene unas propias).
-    try {
+    if (partes.includes('instrucciones')) try {
       const ajustes = datos.verAjustes();
       if (!estado.instruccionesImportadas && !String(ajustes.instruccionesPersonales ?? '').trim()) {
         const markdown = leerClaudeMd().trim();
@@ -1080,6 +1100,9 @@ function estadoPublico() {
   if (!estado) return { listo: false, ultimoLocal: null, ultimoExport: null, manifiesto: null };
   return {
     listo: true,
+    bienvenida: pendiente(),
+    automatico: permitidas().length > 0,
+    exportAutomatico: pendiente() || permitidas().includes('export'),
     ultimoLocal: estado.ultimoLocal ?? null,
     ultimoExport: estado.ultimoExport ?? null,
     manifiesto: infoManifiesto(),
@@ -1091,16 +1114,45 @@ function iniciar({ rutaDatos, avisar: mostrar, avisarCambio: cambio }) {
   raiz = rutaDatos;
   avisar = mostrar;
   avisarCambio = cambio;
+  const primera = !fs.existsSync(archivoEstado()) && datos.chats.size === 0 && codigo.verTodo().sesiones.length === 0;
   estado = leerEstado();
-  temporizadores = [];
-  if (process.env.RUSTY_SIN_MIGRACION === '1') return;
+  if (primera && process.env.RUSTY_SIN_MIGRACION !== '1') {
+    estado.bienvenida = 'pendiente';
+    guardarEstado();
+  }
+  arrancar();
+}
+
+// La primera vez se pregunta antes de traer nada.
+const pendiente = () => estado?.bienvenida === 'pendiente';
+
+// `omitir`: lo que no se quiso traer. Lo demás se sigue importando solo cuando aparece algo nuevo.
+function terminarBienvenida({ omitir = [] } = {}) {
+  estado.bienvenida = 'hecha';
+  estado.omitir = PARTES.filter((parte) => omitir.includes(parte));
+  guardarEstado();
+  arrancar();
+}
+
+function cambiarAutomatico(si) {
+  estado.omitir = si ? [] : [...PARTES];
+  guardarEstado();
+  arrancar();
+}
+
+function arrancar() {
+  detener();
+  if (process.env.RUSTY_SIN_MIGRACION === '1' || pendiente()) return;
+  const partes = permitidas();
 
   // Migración local en segundo plano (no bloquea la ventana).
-  temporizadores.push(setTimeout(() => {
-    migrarLocal({ auto: true }).catch((error) => console.error('[Importar Claude local]', error));
+  const locales = partes.filter((parte) => LOCALES.includes(parte));
+  if (locales.length) temporizadores.push(setTimeout(() => {
+    migrarLocal({ auto: true, partes: locales }).catch((error) => console.error('[Importar Claude local]', error));
   }, 2500));
 
   // Vigilancia de Descargas para el export oficial (por defecto cada 15 s).
+  if (!partes.includes('export')) return;
   const intervalo = Math.max(1000, Number(process.env.RUSTY_IMPORT_POLL_MS) || 15_000);
   temporizadores.push(setTimeout(() => {
     revisarDescargas().catch(() => {});
@@ -1116,5 +1168,5 @@ function detener() {
 }
 
 module.exports = {
-  iniciar, detener, estadoPublico, migrarLocal, importarExport, importarDescargas, buscarExportEnDescargas, revisarDescargas,
+  iniciar, detener, pendiente, revisar, terminarBienvenida, cambiarAutomatico, estadoPublico, migrarLocal, importarExport, importarDescargas, buscarExportEnDescargas, revisarDescargas,
 };

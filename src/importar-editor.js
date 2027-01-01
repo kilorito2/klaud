@@ -125,4 +125,19 @@ function importar({ editor, opciones }) {
   return { importadas: elegidas.length, conectores: Object.keys(nuevos).length };
 }
 
-module.exports = { ver, importar, leerJsonc, EDITORES };
+// Todo lo de todos los editores. Si dos eligen distinto tema o letra, vale el primero de la lista.
+function importarTodo() {
+  const total = { importadas: 0, conectores: 0 };
+  const puestas = new Set();
+  for (const { id, opciones } of ver()) {
+    const nuevas = opciones.map((opcion) => opcion.id).filter((opcion) => !puestas.has(opcion));
+    if (!nuevas.length) continue;
+    for (const opcion of nuevas) puestas.add(opcion);
+    const { importadas, conectores } = importar({ editor: id, opciones: nuevas });
+    total.importadas += importadas;
+    total.conectores += conectores;
+  }
+  return total;
+}
+
+module.exports = { ver, importar, importarTodo, leerJsonc, EDITORES };

@@ -48,6 +48,8 @@ npm run instalador -- distribuible --origen=https://ejemplo.com/rusty
 - **No está firmado**: Windows puede mostrar «Windows protegió su PC». Para sacarlo hace falta un certificado de firma de código, que es pago.
 - **Ejecutar al inicio**: la edición personal instalada lo activa la primera vez que se abre (queda en la bandeja y detecta `claude` en cualquier terminal). Se apaga en Configuración → Aplicación de escritorio. Con `npm start` no toca el arranque de Windows, salvo que lo actives.
 
+**La primera vez** que se abre sin datos propios pregunta si traer lo que haya de Claude: nombre, sesiones de Claude Code, conectores, instrucciones, preferencias del editor y el export de claude.ai. No importa nada hasta que se responde. Después se abre desde Configuración → Privacidad.
+
 **Dos ediciones.** La *personal* usa tu Claude Code. La *distribuible* es para dar a otras personas: usa solo una clave de la API, tiene su propio nombre, ícono y colores, guarda sus datos aparte (`%APPDATA%\Clawst API`) y no incluye la cuenta de claude.ai, el uso del plan ni Control remoto. Es así porque Anthropic no permite ofrecer el inicio de sesión de Claude.ai dentro de productos de terceros. Se prueba en desarrollo con `$env:RUSTY_VARIANTE='distribuible'; npm start`.
 
 ## Acceso: suscripción (recomendado) o clave de API

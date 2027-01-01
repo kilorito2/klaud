@@ -803,7 +803,6 @@ async function ejecutarProgramada({ id, nombre, texto, proyecto, avisar, modo, m
 async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   alCambiar = cambio ?? alCambiar;
   datos.iniciar();
-  if (!variante.distribuible) perfil.copiarDeCuenta();
   datos.recuperarArtefactos(artefactosChat.recorrer);
   uso.iniciar(datos.rutaDatos(), { alCambiar: avisarCambio });
   await suscripcion.refrescarEstado();
@@ -843,6 +842,7 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
       try { await conectores.aplicar(datos.leerConfigMcp()); } catch (error) { console.error('Conectores:', error); }
     },
   });
+  if (!variante.distribuible && !importador.pendiente()) perfil.copiarDeCuenta();
 
   // Los errores vuelven como dato, para que la interfaz muestre solo el mensaje.
   const atenderPedido = (canal, accion, cambia = false) =>
@@ -889,6 +889,22 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
     typeof valor === 'object' && valor ? valor : undefined,
   ), true);
   atenderPedido('claude:importar-local', () => importador.migrarLocal({ auto: false }));
+  // La pantalla de la primera vez: qué hay, traer de a una cosa, y qué sigue entrando solo.
+  atenderPedido('bienvenida:revisar', () => ({
+    ...importador.revisar(),
+    cuenta: variante.distribuible ? '' : perfil.nombresDeCuenta().find(Boolean) ?? '',
+    editores: importarEditor.ver().filter(({ opciones }) => opciones.length).map(({ nombre }) => nombre),
+  }));
+  atenderPedido('bienvenida:traer', async (parte) => {
+    if (parte === 'cuenta') { if (!variante.distribuible) perfil.copiarDeCuenta(); return {}; }
+    if (parte === 'export') return importador.importarExport(null);
+    if (parte !== 'editores') return importador.migrarLocal({ auto: false, partes: [parte] });
+    const resultado = importarEditor.importarTodo();
+    if (resultado.conectores) conectores.aplicar(datos.leerConfigMcp()).catch((error) => console.error('Conectores:', error));
+    return resultado;
+  }, true);
+  atenderPedido('bienvenida:terminar', (valor) => importador.terminarBienvenida(valor), true);
+  atenderPedido('claude:automatico', (si) => importador.cambiarAutomatico(si === true), true);
   atenderPedido('claude:importar', async (valor, win) => {
     let ruta = typeof valor?.ruta === 'string' && valor.ruta.trim() ? valor.ruta.trim() : null;
     if (!ruta && valor?.elegir) {

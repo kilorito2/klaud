@@ -6,6 +6,7 @@ const PEDIDOS = [
   'datos:todo', 'datos:buscar', 'datos:reabrir', 'ajustes:cambiar', 'ajustes:clave',
   'suscripcion:estado', 'suscripcion:iniciar-sesion', 'suscripcion:cerrar-sesion',
   'uso:ver', 'uso:actualizar', 'remoto:ver', 'remoto:iniciar', 'remoto:preferencias', 'remoto:detener', 'codigo:responder', 'remoto:confianza',
+  'bienvenida:revisar', 'bienvenida:traer', 'bienvenida:terminar', 'claude:automatico',
   'claude:importar', 'claude:importar-local', 'claude:estado-importacion',
   'ventana:acerca',
   'chat:abrir', 'chat:enviar', 'chat:detener', 'chat:cambiar', 'chat:bifurcar', 'chat:valorar', 'conectores:politica', 'chat:eliminar', 'memoria:exportar', 'permiso:responder',

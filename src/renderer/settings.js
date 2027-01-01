@@ -11,6 +11,7 @@ import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUs
 import { paneAtajos } from './atajos.js';
 import { colorear, TEMAS_CODIGO } from './colores.js';
 import { abrirCredenciales } from './credenciales.js';
+import { abrirBienvenida } from './bienvenida.js';
 import { abrirImportarEditor } from './importar-editor.js';
 import { conSugerencias, elegirColor } from './controles.js';
 import { FONDOS, muestraFondo, muestraPropia, previaFondo, seMueve } from './fondo.js';
@@ -871,6 +872,7 @@ function panePrivacidad() {
     h('p', { class: 'cfg-parrafo' }, 'Clawst funciona en esta computadora: tus chats, proyectos, adjuntos, conectores y sesiones se guardan localmente. Las peticiones a Claude se envían a la API de Anthropic o a Claude Code según el método de acceso.'),
     h('div', { class: 'cfg-enlaces' }, enlace('Centro de privacidad', 'https://privacy.anthropic.com/'), enlace('Política de privacidad', 'https://www.anthropic.com/legal/privacy')),
     tituloGrupo('Datos de Claude'),
+    fila('Traer todo de Claude', 'Busca lo que haya en esta computadora y lo importa de una vez.', boton('Abrir', () => abrirBienvenida().catch((error) => toast(error.message)))),
     fila(
       'Conversaciones, proyectos, memoria y más',
       'Importá el export oficial (en Claude: Configuración → Privacidad → Exportar datos). Claude entrega un manifiesto JSON con enlaces a ZIP por categoría (conversaciones, proyectos, memorias, chats de diseño, artefactos, Claude Code en la nube…). Descargá esos ZIP desde el navegador donde tengas sesión en claude.ai y dejalos en Descargas: Clawst detecta el manifiesto y los ZIP, importa lo que puede mostrar y archiva el crudo. También podés elegir el manifiesto o un ZIP a mano.',
@@ -880,9 +882,11 @@ function panePrivacidad() {
     textoUltimoExport && h('p', { class: 'cfg-parrafo' }, textoUltimoExport),
     fila(
       'Datos locales de Claude Code',
-      'Al iniciar se importan automáticamente todas las sesiones de Claude Code que falten (con su historial), los títulos de Claude Desktop, los conectores MCP locales y las instrucciones de ~/.claude/CLAUDE.md.',
+      'Las sesiones de Claude Code que falten (con su historial), los títulos de Claude Desktop, los conectores MCP locales y las instrucciones de ~/.claude/CLAUDE.md.',
       boton('Importar ahora', importarLocal, { clase: 'cfg-btn-ghost' }),
     ),
+    fila('Importar lo nuevo automáticamente', 'Al iniciar trae lo local que falte, y revisa Descargas por si aparece un export.',
+      conmutador(importacion.automatico !== false, async (valor) => { if (await attempt('claude:automatico', valor) !== undefined) await refresh(); renderPane(); }, 'Importar lo nuevo automáticamente')),
     ultimoLocal && h('p', { class: 'cfg-parrafo' },
       `Última importación local: ${ultimoLocal.sesiones ?? 0} sesiones nuevas, ${ultimoLocal.titulos ?? 0} títulos aplicados, ${ultimoLocal.conectores?.length ?? 0} conectores añadidos · ${timeAgo(ultimoLocal.fecha)}.` +
       (ultimoLocal.remotosOmitidos?.length ? ` Conectores remotos HTTP no importables al cliente local: ${ultimoLocal.remotosOmitidos.join(', ')}.` : '')),

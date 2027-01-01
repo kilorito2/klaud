@@ -1,3 +1,4 @@
+import { abrirBienvenida } from './bienvenida.js';
 import './conversation.js';
 import './pages.js';
 import './chat-list.js';
@@ -706,6 +707,9 @@ try {
 } catch {
   // Hash inválido: se queda en el inicio.
 }
+
+// Primera vez: pregunta si traer lo que ya hay de Claude.
+if (data.importacionClaude?.bienvenida && !location.hash) abrirBienvenida().catch((error) => toast(error.message));
 
 request('sistema:info').then((info) => {
   if (info?.usuario) {

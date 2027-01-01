@@ -1576,6 +1576,12 @@ function* sesionesPorImportar({ archivos: maxArchivos, saltar, titulos }) {
   }
 }
 
+// Cuántas hay, sin leerlas: alguna puede estar vacía y no importarse.
+function cuantasPorImportar(saltar) {
+  const ya = new Set([...saltar, ...[...sesiones.values()].map((sesion) => sesion.cliId)]);
+  return new Set(listarArchivosCli(2000).map(({ ruta: archivo }) => path.basename(archivo, '.jsonl')).filter((id) => !ya.has(id))).size;
+}
+
 // `limite` es cuántas sesiones nuevas se crean como mucho.
 function importarSesionesCli({ limite = 30, archivos = 120, saltar = null, titulos = null } = {}) {
   const cliIds = [];
@@ -1733,6 +1739,6 @@ module.exports = {
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, sinNube, soltarViva,
   anotarEspera, iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, diffArchivo, cambiosGit,
-  importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
+  cuantasPorImportar, importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
   aplicarTitulosOficiales,
 };

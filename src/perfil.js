@@ -19,12 +19,15 @@ function ver() {
 
 // El nombre de la cuenta de Claude, que Claude Code ya guarda en esta computadora. Se copia una sola
 // vez y solo donde no hay nada: lo que la persona escriba o borre después, queda.
-function copiarDeCuenta() {
-  const perfil = datos.verPerfil();
-  if (perfil.deCuenta) return;
+function nombresDeCuenta() {
   let cuenta;
-  try { cuenta = JSON.parse(readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')).oauthAccount; } catch { return; }
-  const [nombre, apodo] = [cuenta?.fullName, cuenta?.displayName].map((valor) => (typeof valor === 'string' ? valor.trim() : ''));
+  try { cuenta = JSON.parse(readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8')).oauthAccount; } catch { /* sin Claude Code */ }
+  return [cuenta?.fullName, cuenta?.displayName].map((valor) => (typeof valor === 'string' ? valor.trim() : ''));
+}
+
+function copiarDeCuenta() {
+  if (datos.verPerfil().deCuenta) return;
+  const [nombre, apodo] = nombresDeCuenta();
   if (!nombre && !apodo) return;
   const ajustes = datos.verAjustes();
   datos.cambiarAjustes({ ...(!ajustes.nombrePerfil && { nombrePerfil: nombre || apodo }), ...(!ajustes.apodo && { apodo: apodo || nombre }) });
@@ -78,4 +81,4 @@ async function exportar(win) {
   return destino;
 }
 
-module.exports = { copiarDeCuenta, ver, elegirFoto, exportar, guardar: (cambios) => datos.guardarPerfil({ ...cambios, foto: cambios?.foto === null ? null : undefined }), pagina };
+module.exports = { nombresDeCuenta, copiarDeCuenta, ver, elegirFoto, exportar, guardar: (cambios) => datos.guardarPerfil({ ...cambios, foto: cambios?.foto === null ? null : undefined }), pagina };
