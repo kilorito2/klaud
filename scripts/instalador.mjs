@@ -51,8 +51,6 @@ const archivos = await build({
       // La terminal: solo su parte para Windows, sin símbolos de depuración ni fuentes.
       '!node_modules/node-pty/{deps,src,scripts,third_party,typings,binding.gyp}', '!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**', '!node_modules/node-pty/**/*.pdb',
       '!node_modules/@xterm/*/{src,typings}/**', '!node_modules/@xterm/*/lib/*.js',
-      // Capturas personales: no salen de esta computadora.
-      ...(distribuible ? ['!src/renderer/assets/{avatar,artefacto-1,artefacto-2,artefacto-3}.png'] : []),
     ],
     electronLanguages: ['es', 'es-419', 'en-US'],
     npmRebuild: false,

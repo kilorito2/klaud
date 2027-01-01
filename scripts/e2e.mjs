@@ -970,7 +970,7 @@ try {
   // Lo que ya estaba dibujado se aprovecha, y lo que sale de la pantalla deja de moverse.
   await page.eval(`(() => { window.marcado = document.querySelector('#code-messages .message.user'); window.sueltas = [...document.querySelectorAll('.working .actividad i')].flatMap((i) => i.getAnimations()); return true; })()`);
   // Imágenes pegadas en la terminal y mensajes mandados mientras Claude trabaja.
-  const pixel = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(join(root, 'src', 'renderer', 'assets', 'avatar.png')).toString('base64') } };
+  const pixel = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(join(root, 'src', 'assets', 'icon.png')).toString('base64') } };
   const fotos = () => page.eval(`[...document.querySelectorAll('#code-messages .message.user')].map((m) => [m.innerText.trim().split('\\n')[0], m.querySelectorAll('img').length, [...m.querySelectorAll('img')].every((i) => i.complete && i.naturalWidth > 0)].join('|'))`);
   anotar('user', [pixel, { type: 'text', text: 'mirá esta imagen' }]);
   anotar('assistant', [{ type: 'text', text: 'La veo.' }]);

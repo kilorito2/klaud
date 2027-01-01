@@ -7,7 +7,7 @@
 **Your Claude, your way.**
 A desktop app for Windows that looks the way you want.
 
-[**▶ Watch the full video**](docs/readme/klaud.mp4) · [Install it](#install-it) · [Technical docs](docs/TECHNICAL.md)
+[**▶ Watch the full video**](docs/readme/klaud.mp4) · [**Download the alpha**](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.1) · [Technical docs](docs/TECHNICAL.md)
 
 </div>
 
@@ -55,9 +55,19 @@ And when things get awkward…
 - **Session filters.** Find the sessions that are active, working or waiting for you.
 - **Light.** Moving things pause while you use another window.
 
-## Install it
+## Download
 
-You need Windows, [Node.js 24](https://nodejs.org) or newer, and Claude Code with your account signed in. An API key works too.
+**[Get v0.1.0-alpha.1 for Windows](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.1)**
+
+This edition works with an **Anthropic API key**, which is billed separately from Claude Pro or Max. The installer isn't signed, so Windows may show a warning before opening it. Live terminals, plan usage and Remote Control need a Claude subscription, so they are only in the [edition you build yourself](#build-it-yourself).
+
+<img src="docs/readme/installer.png" alt="The installer window: mini Claude dressed as a wizard over the Block world wallpaper, with options for its outfit, its color and the wallpaper" width="720">
+
+Dress up mini Claude and pick a wallpaper right there, and Klaud opens with your choices.
+
+## Build it yourself
+
+To use your **Claude subscription**, run Klaud from the source code. You need Windows, [Node.js 24](https://nodejs.org) or newer, and Claude Code with your account signed in. An API key works too.
 
 ```powershell
 npm install
@@ -70,9 +80,7 @@ To have it as a regular app, build the installer. It ends up in `dist/personal` 
 npm run instalador
 ```
 
-<img src="docs/readme/installer.png" alt="The installer window: mini Claude dressed as a wizard over the Block world wallpaper, with options for its outfit, its color and the wallpaper" width="720">
-
-Dress up mini Claude and pick a wallpaper right there, and Klaud opens with your choices. The installer isn't signed, so Windows may show a warning before opening it.
+If nothing happens when you open it, copy it to your Downloads folder and open it from there.
 
 **Language:** Klaud starts in Spanish and is also available in English. To switch, click your profile at the bottom left, then **Idioma → English**.
 

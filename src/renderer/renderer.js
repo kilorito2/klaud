@@ -77,11 +77,11 @@ function renderHomeArtifacts() {
       ? recent.map((artifact) => h('div', { class: 'reciente' }, createThumbnail(artifact, true, true), h('button', {
         class: 'reciente-quitar', title: 'Quitar de recientes', ariaLabel: 'Quitar de recientes', onclick: () => attempt('ajustes:cambiar', { recientesOcultos: [...(data.ajustes.recientesOcultos ?? []), artifact.id].slice(-60) }),
       }, icon('cerrar'))))
-      : SAMPLES.map(([name, text], index) =>
+      : SAMPLES.map(([name, text]) =>
           h(
             'button',
             { class: 'artifact sample', title: `Ejemplo: ${name}`, ariaLabel: `Ejemplo: ${name}`, onclick: () => startDraft({ text }) },
-            distribuible() ? h('span', { class: 'sample-nombre' }, name) : h('img', { src: `assets/artefacto-${index + 1}.png`, alt: '' }),
+            h('span', { class: 'sample-nombre' }, name),
           ),
         )),
   );

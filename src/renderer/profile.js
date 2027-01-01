@@ -103,7 +103,6 @@ export function perfilPage() {
 export function pintarFotoLateral() {
   const imagen = $('#btn-profile img');
   if (perfil().foto) imagen.src = perfil().foto;
-  else if (data.variante !== 'distribuible') imagen.src = 'assets/avatar.png';
-  imagen.hidden = !perfil().foto && data.variante === 'distribuible';
+  imagen.hidden = !perfil().foto;
 }
 
