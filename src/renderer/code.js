@@ -1,5 +1,6 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
-import { actividad, miniClaude } from './actividad.js';
+import { actividad } from './actividad.js';
+import { miniClaude } from './mini.js';
 import { escucharPermiso } from './voz-permiso.js';
 import { readFiles, recibirArchivos, miniaturas, verAdjunto, verPendientes } from './adjuntos.js';
 import { atajoDe, textoAtajo } from './atajos.js';
@@ -71,7 +72,17 @@ const esfuerzoNombre = (id) => (id ? data.esfuerzos.find((e) => e.id === id)?.no
 /* ---------- Composer ---------- */
 
 // El Claude chiquito es parte de la marca oficial: la edición para distribuir no lo lleva.
-const mini = data.variante === 'distribuible' ? null : miniClaude({ aLaVista: () => homeSlot.checkVisibility() });
+const mini = data.variante === 'distribuible' ? null : miniClaude({ ropa: data.ajustes, titulo: t('Tocalo'), aLaVista: () => mini.elemento.checkVisibility() });
+function acomodarMini() {
+  if (!mini) return;
+  mini.elemento.toggleAttribute('hidden', data.ajustes.miniVisible === false);
+  mini.elemento.dataset.tamano = data.ajustes.miniTamano ?? 'normal';
+  mini.elemento.dataset.lado = data.ajustes.miniLado ?? 'derecha';
+  mini.vestir(data.ajustes);
+  mini.andarSolo(data.ajustes.miniSolo !== false);
+}
+acomodarMini();
+onData(acomodarMini);
 const box = h(
   'div',
   { class: 'code-box', id: 'code-box' },

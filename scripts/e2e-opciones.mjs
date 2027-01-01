@@ -385,6 +385,32 @@ try {
     await foto('fondo-claro');
     await ajustar({ tema: 'dark', fondo: 'propio:../../datos.json', fondoVelo: 500 });
     assert.deepEqual([(await todo()).ajustes.fondo, (await todo()).ajustes.fondoVelo], ['atardecer', 60]);
+    // El ropero del Claude chiquito: todo lo que se ofrece se puede guardar, y lo que no existe no entra.
+    const catalogo = await page.eval(`import('./mini.js').then(({ ROPERO, CONJUNTOS, CUERPOS }) => ({ ropero: ROPERO.map(([clave, , prendas]) => [clave, Object.keys(prendas)]), conjuntos: CONJUNTOS.map(([, ropa]) => ropa), cuerpos: CUERPOS }))`);
+    for (const [clave, prendas] of catalogo.ropero) for (const prenda of prendas) {
+      await page.ipcResultado('ajustes:cambiar', { [clave]: prenda });
+      assert.equal((await todo()).ajustes[clave], prenda, `${clave}: ${prenda}`);
+    }
+    for (const ropa of catalogo.conjuntos) for (const [clave, prenda] of Object.entries(ropa)) assert.ok(catalogo.ropero.find(([una]) => una === clave)?.[1].includes(prenda), `${clave}: ${prenda}`);
+    await ajustar({ miniGorro: 'inventado', miniColor: 'url(x)', miniTamano: 'gigante' });
+    assert.deepEqual(await todo().then(({ ajustes }) => [ajustes.miniGorro, ajustes.miniColor, ajustes.miniTamano]), ['planta', '#d97757', 'normal']);
+    await abrirSeccion('apariencia', 'Claude chiquito');
+    await page.clickTexto('button', 'Sacarle todo');
+    await until('sin ropa', async () => (await todo()).ajustes.miniGorro === 'ninguno');
+    await page.click('.mini-ficha[data-prenda=vaquero]');
+    await until('sombrero puesto', () => page.eval(`document.querySelector('.mini-ficha[data-prenda=vaquero]').getAttribute('aria-pressed') === 'true' && Boolean(document.querySelector('.mini-tarima .mascot path[fill="#8a5a33"]'))`));
+    await page.clickTexto('.mini-gestos button', 'Saludar');
+    await until('saluda en la vista previa', () => page.eval(`document.querySelector('.mini-tarima .mascot').dataset.gesto === 'saludar'`));
+    await foto('claude-chiquito');
+    await page.eval(`document.querySelector('.color-boton[aria-label="Color del cuerpo"]').scrollIntoView({ block: 'center' })`);
+    await page.click('.color-boton[aria-label="Color del cuerpo"]');
+    await page.click('.color-ficha[title="#8ec5ff"]');
+    await until('cuerpo celeste en Code', () => page.eval(`document.querySelector('.composer-wrap > .mascot').style.getPropertyValue('--mini-cuerpo') === '#8ec5ff'`));
+    await ajustar({ miniColor: '#d97757' });
+    await ajustar({ miniVisible: false });
+    assert.equal(await page.eval(`document.querySelector('.composer-wrap > .mascot').hasAttribute('hidden')`), true);
+    await ajustar({ miniVisible: true });
+    await cerrarConfig();
     // Un video propio: se copia, se reproduce y se puede quitar.
     await abrirSeccion('apariencia', 'Fondo de pantalla');
     await ajustar({ fondoMovimiento: true });
@@ -405,8 +431,8 @@ try {
     await page.clickTexto('#menu button', 'Mediano');
     await until('ancho elegido en la lista', async () => (await todo()).ajustes.anchoConversacion === 'estandar');
     await ajustar({ anchoConversacion: 'estrecho' });
-    await page.eval(`document.querySelector('.color-boton').scrollIntoView({ block: 'center' })`);
-    await page.click('.color-boton');
+    await page.eval(`document.querySelector('.color-boton[aria-label="Color de la letra"]').scrollIntoView({ block: 'center' })`);
+    await page.click('.color-boton[aria-label="Color de la letra"]');
     await until('selector de color', () => page.eval(`document.querySelector('.color-caja')?.matches(':popover-open')`));
     await foto('color-propio');
     await page.click('.color-ficha[title="#8ec5ff"]');

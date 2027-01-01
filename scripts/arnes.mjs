@@ -123,7 +123,7 @@ export const torcidos = (page) => page.eval(`(() => {
   const caja = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; };
   const quien = (el) => [el, el.parentElement].map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('')).reverse().join(' > ');
   for (const svg of arriba.querySelectorAll('svg')) {
-    if (!svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || svg.closest('.markdown, .mascot, .greeting, [class*=ilustracion]')) continue;
+    if (!svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || svg.closest('.markdown, .mascot, .mini-muestra, .greeting, [class*=ilustracion]')) continue;
     const dibujo = caja(svg.querySelector('use') ?? svg);
     if (!dibujo.w) continue;
     const boton = svg.closest('button, [role=button], a');

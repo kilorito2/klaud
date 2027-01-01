@@ -1,5 +1,6 @@
 // Configuración: ventana de dos paneles (navegación + sección) con la misma estructura
 // y lenguaje visual que Claude Desktop. Cada control está conectado a una función real.
+import { colorDe, CON_COLOR, CONJUNTOS, CUERPOS, GESTOS, miniClaude, muestraMini, ROPERO, SIN_ROPA } from './mini.js';
 import { locale, t } from './idioma.js';
 import { attempt, data, navigate, onData, refresh, request } from './store.js';
 import { speak } from './composer.js';
@@ -566,6 +567,52 @@ function bloqueFondo() {
   ];
 }
 
+// El Claude chiquito del inicio de Code: se lo viste y se prueba acá mismo.
+const ropasAbiertas = new Set(['miniGorro']);
+function bloqueMini() {
+  const { ajustes } = data;
+  const probador = miniClaude({ ropa: ajustes, cada: 0, titulo: t('Tocalo') });
+  const azar = (lista) => lista[Math.floor(Math.random() * lista.length)];
+  const TINTES = ['#c0353f', '#3f7fd1', '#2f9e6b', '#8a5fd1', '#e08a2e', '#d1609a', '#e0b02e'];
+  // De cada lugar, más o menos la mitad de las veces queda sin nada: si no, es un árbol de Navidad.
+  const alAzar = () => cambiar({
+    ...Object.fromEntries(ROPERO.map(([clave, , prendas]) => [clave, Math.random() < 0.5 ? 'ninguno' : azar(Object.keys(prendas))])),
+    ...Object.fromEntries(ROPERO.filter(([, , , color]) => color).map(([, , , color]) => [color, azar(TINTES)])),
+    miniColor: azar(CUERPOS),
+  });
+  const ficha = (ropa, nombre, puesta, alElegir, id) => h('button', { class: 'fondo-ficha mini-ficha', 'data-prenda': id, 'aria-pressed': String(puesta), onclick: alElegir }, muestraMini({ miniColor: ajustes.miniColor, ...ropa }), h('span', { class: 'clip' }, nombre));
+  const grupo = (clave, titulo, resumen, contenido) => h('details', { class: 'mini-grupo', open: ropasAbiertas.has(clave), ontoggle: ({ target }) => { if (target.open) ropasAbiertas.add(clave); else ropasAbiertas.delete(clave); } },
+    h('summary', {}, h('span', {}, titulo), h('small', {}, resumen), icon('abajo')), contenido);
+  const conjuntoPuesto = (ropa) => Object.entries({ ...SIN_ROPA, ...ropa }).every(([clave, valor]) => (ajustes[clave] ?? 'ninguno') === valor);
+  return [
+    tituloGrupo('Claude chiquito'),
+    filaAjuste('miniVisible', 'Mostrar al Claude chiquito', 'Está en el inicio de Code, parado sobre el cuadro de escribir. Si lo tocás, te contesta.'),
+    ...(ajustes.miniVisible === false ? [] : [
+      h('div', { class: 'mini-probador' }, h('div', { class: 'mini-tarima' }, probador.elemento),
+        h('div', { class: 'mini-gestos', role: 'group', 'aria-label': 'Ver qué hace' }, Object.entries(GESTOS).map(([id, [nombre]]) => boton(nombre, () => probador.hacer(id), { clase: 'cfg-btn-ghost' })))),
+      h('div', { class: 'cfg-acciones mini-acciones' }, boton('Vestirlo al azar', alAzar), boton('Sacarle todo', () => cambiar({ ...SIN_ROPA, miniColor: CUERPOS[0] }), { clase: 'cfg-btn-ghost' })),
+      grupo('conjuntos', 'Conjuntos armados', CONJUNTOS.find(([, ropa]) => conjuntoPuesto(ropa))?.[0] ?? '', h('div', { class: 'fondo-lista', role: 'group', 'aria-label': 'Conjuntos armados' }, CONJUNTOS.map(([nombre, ropa]) => ficha(ropa, nombre, conjuntoPuesto(ropa), () => cambiar({ ...SIN_ROPA, ...ropa }))))),
+      ...ROPERO.map(([clave, titulo, prendas, claveColor]) => {
+        const actual = ajustes[clave] ?? 'ninguno';
+        const ropa = (id) => ({ ...(claveColor && { [claveColor]: ajustes[claveColor] }), [clave]: id });
+        return grupo(clave, titulo, prendas[actual]?.[0] ?? 'Nada', [
+          h('div', { class: 'fondo-lista', role: 'group', 'aria-label': titulo }, ficha({}, 'Nada', actual === 'ninguno', () => cambiar({ [clave]: 'ninguno' }), 'ninguno'),
+            ...Object.entries(prendas).map(([id, [nombre]]) => ficha(ropa(id), nombre, actual === id, () => cambiar({ [clave]: id }), id))),
+          claveColor && CON_COLOR.has(actual) && fila('Color de la prenda', null, botonColor('Color de la prenda', colorDe(ajustes, claveColor), {
+            alMover: (hex) => probador.vestir({ ...ajustes, [claveColor]: hex }), alElegir: (hex) => cambiar({ [claveColor]: hex }) })),
+        ]);
+      }),
+      fila('Color del cuerpo', null, h('span', { class: 'cfg-color' }, (ajustes.miniColor ?? CUERPOS[0]) !== CUERPOS[0] && boton('El de siempre', () => cambiar({ miniColor: CUERPOS[0] })),
+        botonColor('Color del cuerpo', ajustes.miniColor ?? CUERPOS[0], { alMover: (hex) => probador.vestir({ ...ajustes, miniColor: hex }), alElegir: (hex) => cambiar({ miniColor: hex }) }))),
+      fila('Nombre', 'Aparece al dejar el mouse encima.', h('input', { class: 'cfg-input', type: 'text', value: ajustes.miniNombre ?? '', maxLength: 24, spellcheck: false, ariaLabel: 'Nombre', placeholder: 'p. ej. Rusty', onchange: ({ target }) => cambiar({ miniNombre: target.value.trim() }) })),
+      filaLista('miniTamano', 'Tamaño', null, [['chico', 'Chico'], ['normal', 'Normal'], ['grande', 'Grande'], ['enorme', 'Enorme']]),
+      filaLista('miniLado', 'Dónde se para', null, [['izquierda', 'Izquierda'], ['centro', 'Centro'], ['derecha', 'Derecha']]),
+      filaLista('miniRitmo', 'Ritmo', 'Qué tan rápido se mueve.', [['tranquilo', 'Tranquilo'], ['normal', 'Normal'], ['rapido', 'Rápido']]),
+      filaAjuste('miniSolo', 'Que haga cosas solo', 'Cada tanto usa la computadora, saluda, baila o se duerme. Apagado, se mueve solo si lo tocás.'),
+    ]),
+  ];
+}
+
 function botonColor(titulo, valor, acciones) {
   const muestra = h('span', { class: 'color-muestra' });
   muestra.style.background = valor;
@@ -611,6 +658,7 @@ function paneApariencia() {
       String(ajustes.zoomInterfaz ?? 1), (valor) => cambiar({ zoomInterfaz: Number(valor) }), { etiqueta: 'Zoom' },
     )),
     ...bloqueFondo(),
+    ...(distribuible() ? [] : bloqueMini()),
     ...bloqueLetra(),
     tituloGrupo('Código'),
     fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', conFuentes(h('input', {

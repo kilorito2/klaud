@@ -53,6 +53,28 @@ const AJUSTES = {
   fondoVelo: 60, // % que tapa el color del tema, para que se lea
   fondoDesenfoque: 0,
   fondoAjuste: 'cubrir',
+  miniVisible: true, // el Claude chiquito del inicio de Code
+  miniSolo: true, // hace cosas sin que lo toquen
+  miniGorro: 'ninguno', // la ropa está en renderer/mini.js
+  miniAnteojos: 'ninguno',
+  miniCara: 'ninguno',
+  miniBufanda: 'ninguno',
+  miniTraje: 'ninguno',
+  miniMano: 'ninguno',
+  miniZapatos: 'ninguno',
+  miniEspalda: 'ninguno',
+  miniAmigo: 'ninguno',
+  miniEfecto: 'ninguno',
+  miniColor: '#d97757',
+  miniColorGorro: '#c0353f',
+  miniColorBufanda: '#3f7fd1',
+  miniColorMano: '#e0434f',
+  miniColorZapatos: '#3f7fd1',
+  miniColorEspalda: '#2f9e6b',
+  miniNombre: '',
+  miniTamano: 'normal',
+  miniLado: 'derecha',
+  miniRitmo: 'normal',
   vozLectura: '', // nombre de una voz de Windows; vacío: la primera del idioma
   velocidadVoz: 1,
   aprobarPorVoz: false,
@@ -98,6 +120,7 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const FUENTES = ['predeterminada', 'sistema', 'atkinson', 'dislexia', 'bloques', 'consola', 'mano'];
 // Qué valores acepta cada ajuste. Lo que no pasa la regla se ignora y queda como estaba.
 const una = (opciones) => (valor) => (opciones.includes(valor) ? valor : undefined);
+const color = (valor) => (/^#[0-9a-f]{6}$/i.test(valor) ? valor : undefined);
 const entre = (desde, hasta) => (valor) => (Number.isInteger(valor) && valor >= desde && valor <= hasta ? valor : undefined);
 const logico = (valor) => (typeof valor === 'boolean' ? valor : undefined);
 const texto = (largo) => (valor) => (typeof valor === 'string' ? valor.trim().slice(0, largo) : undefined);
@@ -127,6 +150,26 @@ const REGLAS = {
   fondoVelo: entre(0, 90),
   fondoDesenfoque: entre(0, 30),
   fondoAjuste: una(['cubrir', 'contener', 'mosaico']),
+  miniGorro: una(['ninguno', 'lana', 'gorra', 'copa', 'vaquero', 'fiesta', 'corona', 'navidad', 'mago', 'chef', 'pirata', 'vikingo', 'boina', 'graduado', 'auriculares', 'gato', 'conejo', 'diablo', 'aureola', 'flor', 'cresta', 'planta']),
+  miniAnteojos: una(['ninguno', 'sol', 'lectura', 'redondos', 'tresd', 'corazones', 'monoculo', 'ninja', 'parche']),
+  miniCara: una(['ninguno', 'bigote', 'barba', 'cachetes', 'sonrisa', 'nariz', 'barbijo']),
+  miniBufanda: una(['ninguno', 'lisa', 'rayada', 'corbata', 'cadena', 'panuelo', 'medalla', 'mono']),
+  miniTraje: una(['ninguno', 'etiqueta', 'capa', 'rayas', 'overol', 'futbol', 'medico', 'astronauta', 'ninja', 'hawaiana', 'campera']),
+  miniMano: una(['ninguno', 'cafe', 'globo', 'espada', 'varita', 'ramo', 'bandera', 'guitarra', 'pizza', 'mate']),
+  miniZapatos: una(['ninguno', 'zapatillas', 'botas', 'medias', 'patines']),
+  miniEspalda: una(['ninguno', 'alas', 'murcielago', 'mochila', 'cohete', 'caparazon']),
+  miniAmigo: una(['ninguno', 'pollito', 'gatito', 'perrito', 'fantasma', 'limo', 'robot', 'cactus']),
+  miniEfecto: una(['ninguno', 'brillos', 'corazones', 'notas', 'nieve', 'fuego']),
+  miniColor: color,
+  miniColorGorro: color,
+  miniColorBufanda: color,
+  miniColorMano: color,
+  miniColorZapatos: color,
+  miniColorEspalda: color,
+  miniNombre: texto(24),
+  miniTamano: una(['chico', 'normal', 'grande', 'enorme']),
+  miniLado: una(['izquierda', 'centro', 'derecha']),
+  miniRitmo: una(['tranquilo', 'normal', 'rapido']),
   vozLectura: texto(120),
   velocidadVoz: (valor) => ([0.75, 1, 1.25, 1.5, 2].includes(Number(valor)) ? Number(valor) : undefined),
   recuerdos: texto(20_000),
@@ -148,7 +191,7 @@ const REGLAS = {
 for (const clave of ['chatConectores', 'chatSkills', 'recientesOcultos']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
-for (const clave of ['sombraLetra', 'fondoMovimiento', 'conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'aprobarPorVoz', 'chromeChat', 'llamarAtencion', 'silencioActivo',
+for (const clave of ['miniVisible', 'miniSolo', 'sombraLetra', 'fondoMovimiento', 'conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'aprobarPorVoz', 'chromeChat', 'llamarAtencion', 'silencioActivo',
   'ejecutarAlInicio', 'mantenerActiva', 'enterNuevaLinea', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;

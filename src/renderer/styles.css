@@ -8592,10 +8592,34 @@ body.dividida.sin-lateral #app {
 .actividad svg { display: block; width: 22px; height: 22px; margin: -1px; overflow: visible; fill: none; stroke: var(--marca); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; animation: none; }
 /* El Claude chiquito, parado en el borde del cuadro de escribir de Code */
 .mascot { position: absolute; right: 23px; bottom: 100%; width: 52.5px; height: 35.6px; overflow: visible; pointer-events: none; stroke: none; shape-rendering: crispEdges; }
-.mini-cuerpo { fill: #d97757; }
-.mini-sombra { fill: #bd684c; }
+.mascot path { pointer-events: auto; cursor: pointer; }
+.mascot[hidden] { display: none; }
+.mascot[data-tamano='chico'] { width: 39.4px; height: 26.7px; }
+.mascot[data-tamano='grande'] { width: 78.8px; height: 53.4px; }
+.mascot[data-tamano='enorme'] { width: 105px; height: 71.25px; }
+.mascot[data-lado='izquierda'] { right: auto; left: 23px; }
+.mascot[data-lado='centro'] { right: 50%; translate: 50% 0; }
+.mini-amigo { animation: mini-salto 1.6s steps(2, jump-none) infinite; }
+@keyframes mini-salto { 50% { transform: translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) { .mini-amigo { animation: none; } }
+.mini-cuerpo { fill: var(--mini-cuerpo, #d97757); }
+.mini-sombra { fill: color-mix(in srgb, var(--mini-cuerpo, #d97757), #000 13%); }
 .mini-ojo { fill: #1c1210; }
 .mini-compu { fill: #8b8b89; }
+/* El ropero, en Apariencia */
+.mini-muestra { display: block; width: 100%; height: 62px; stroke: none; shape-rendering: crispEdges; border-radius: 7px; background: var(--panel-hover); }
+.mini-probador { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: center; margin: 12px 0 4px; }
+.mini-tarima { position: relative; height: 150px; overflow: hidden; border-radius: 12px; background: linear-gradient(var(--panel-hover) 78%, var(--barra-linea) 78%); }
+.mini-tarima .mascot { right: auto; left: 22px; bottom: 22%; width: 147px; height: 99.75px; }
+.mini-gestos { display: flex; flex-wrap: wrap; gap: 8px; }
+.mini-grupo { border-top: 1px solid var(--barra-linea); }
+.mini-grupo > summary { display: flex; align-items: center; gap: 10px; min-height: 42px; cursor: pointer; list-style: none; font-size: 13.5px; }
+.mini-grupo > summary small { margin-left: auto; color: var(--texto-suave); font-size: 12.5px; }
+.mini-grupo > summary svg { width: 15px; height: 15px; color: var(--texto-suave); transition: transform 160ms var(--ease-out); }
+.mini-grupo[open] > summary svg { transform: rotate(180deg); }
+.mini-grupo > .fondo-lista { padding-top: 2px; padding-bottom: 14px; }
+.mini-acciones { margin: 12px 0 14px; }
+@media (max-width: 760px) { .mini-probador { grid-template-columns: 1fr; } }
 .tiempo-vivo { color: var(--texto-suave); font-variant-numeric: tabular-nums; }
 
 /* Archivos que cambió Claude, al final de cada respuesta de Code */
