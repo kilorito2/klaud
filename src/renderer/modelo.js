@@ -21,7 +21,7 @@ export function nombreModelo(id) {
 }
 
 // En el plan Pro, los Fable se pagan aparte.
-const conCreditos = (id) => /^claude-fable-/.test(id) && String(data.suscripcion?.activa ? data.suscripcion.plan : '').toLowerCase() === 'pro';
+export const conCreditos = (id) => /^claude-fable-/.test(id) && String(data.suscripcion?.activa ? data.suscripcion.plan : '').toLowerCase() === 'pro';
 
 function fila({ nombre, elegido, derecha, insignia, simbolo, tono, alElegir, ...resto }) {
   return h('button', { class: 'side-item mm-fila', type: 'button', role: elegido === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': elegido === undefined ? null : String(elegido), onclick: alElegir, ...resto },

@@ -360,6 +360,10 @@ svg .fill {
   margin-right: 2px;
 }
 
+#btn-panel[aria-expanded='true'] {
+  background: var(--barra-hover);
+}
+
 .whats-new {
   height: 28px;
   padding: 0 4px;
@@ -3757,38 +3761,139 @@ body.sin-lateral {
   z-index: 2;
   flex-direction: column;
   width: var(--code-panel-ancho);
-  background: #1b1b1b;
+  background: var(--fondo);
   border-left: 1px solid var(--barra-linea);
+  container-name: code-panel;
+  container-type: inline-size;
 }
 
 .code-panel-head {
   height: 44px;
-  padding: 0 8px 0 10px;
-  gap: 8px;
+  justify-content: flex-start;
+  padding: 0 8px;
+  gap: 4px;
+  border-bottom: 0;
 }
 
-.code-panel-head .tabs {
+.code-panel-head--activo {
+  border-bottom: 1px solid var(--barra-linea);
+}
+
+.code-panel .code-panel-mas {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.code-panel .code-panel-mas svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
+
+.code-panel .code-panel-mas:hover:enabled,
+.code-panel .code-panel-mas[aria-expanded='true'] {
+  background: var(--modo-fondo);
+}
+
+.code-panel-titulo {
   flex: 1;
   min-width: 0;
-  margin-right: 0;
-  padding: 2px;
-  gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding-left: 6px;
+  color: var(--texto);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
 }
 
-.code-panel-head .tab {
-  display: flex;
-  flex: 1;
+.code-panel-cerrar {
+  margin-left: auto;
+}
+
+.code-panel-inicio {
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  padding: 0 20px calc(var(--titlebar) + 40px);
+}
+
+.code-panel-lanzador {
+  display: grid;
+  width: min(272px, 100%);
+}
+
+.code-panel-opcion {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--texto);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.code-panel-opcion:hover {
+  background: var(--barra-hover);
+}
+
+.code-panel-opcion-icono {
+  width: 18px;
+  height: 18px;
+}
+
+.code-panel-opcion-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.code-panel-head .tab svg {
-  width: 14px;
-  height: 14px;
+.code-panel-atajo {
+  justify-self: end;
+  color: var(--texto-suave);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.menu.panel-menu {
+  width: 233px;
+  min-width: 233px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+}
+
+.panel-menu .side-item {
+  height: 28px;
+  min-height: 28px;
+  padding: 3px 6px;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.panel-menu .side-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.panel-menu .menu-shortcut {
+  padding-left: 12px;
+  color: var(--texto-suave);
+}
+
+@container code-panel (max-width: 340px) {
+  .code-panel-inicio {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .code-panel-atajo {
+    display: none;
+  }
 }
 
 .code-panel-body {
@@ -4036,10 +4141,6 @@ body.sin-lateral {
 .mcp-dialog,
 .tarea-dialog,
 .changelog-dialog,
-.shortcuts-dialog {
-  width: 560px;
-}
-
 .settings-grid {
   display: grid;
   gap: 18px;
@@ -4108,12 +4209,6 @@ body.sin-lateral {
 .config-json {
   font: calc(12px * var(--escala-codigo)) / 1.5 var(--fuente-codigo);
   white-space: pre;
-}
-
-.shortcuts kbd {
-  flex: 0 0 210px;
-  color: var(--texto-suave);
-  font: calc(12px * var(--escala-codigo)) / normal var(--fuente-codigo);
 }
 
 .changelog {
@@ -7641,4 +7736,187 @@ body.dividida.sin-lateral #app {
   font-size: 12.5px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* ---------- Atajos de teclado ---------- */
+
+.atajo-ruta,
+.atajo-barra,
+.atajo-teclas,
+.atajo-todos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.atajo-ruta {
+  margin-bottom: 14px;
+  font-size: 13.5px;
+}
+
+.atajo-ruta b {
+  font-weight: 500;
+}
+
+.atajo-ruta .cfg-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atajo-ruta svg,
+.atajo-todos svg {
+  width: 14px;
+  height: 14px;
+}
+
+.atajo-barra .cfg-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.atajo-barra [aria-pressed='true'] {
+  background: var(--cfg-control);
+}
+
+.atajo-fila .cfg-row-ctl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atajo-teclas {
+  gap: 3px;
+}
+
+.atajo-teclas kbd {
+  min-width: 20px;
+  padding: 1px 5px;
+  border: 1px solid var(--barra-linea);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.atajo-o {
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.atajo-campo {
+  width: 190px;
+}
+
+.atajo-todos {
+  margin-top: 16px;
+  color: var(--texto);
+  font-size: 13.5px;
+}
+
+.atajo-todos[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+/* ---------- Sesiones que esperan y Entorno ---------- */
+
+.code-espera {
+  display: grid;
+  gap: 2px;
+  margin-top: 14px;
+}
+
+.code-espera-fila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--texto-suave);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.code-espera-fila:hover {
+  background: var(--barra-hover);
+}
+
+.code-espera-fila svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.code-espera-fila b {
+  flex: none;
+  color: var(--aviso);
+  font-weight: 400;
+}
+
+.code-panel-inicio {
+  position: relative;
+}
+
+.code-entorno {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding: 0 12px;
+}
+
+.code-entorno h3 {
+  margin: 6px 8px;
+  color: var(--texto);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.code-entorno-fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--texto);
+  font-size: 13.5px;
+}
+
+.code-entorno-fila:hover {
+  background: var(--barra-hover);
+}
+
+.code-entorno-fila svg {
+  width: 17px;
+  height: 17px;
+}
+
+.code-entorno-fila small {
+  margin-left: auto;
+  color: var(--texto-suave);
+  font-size: 12.5px;
+}
+
+.code-entorno-fila small.activo {
+  color: var(--texto);
+}
+
+.menu .side-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.form .tarea-avisar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tarea-avisar small {
+  display: block;
+  color: var(--texto-suave);
 }

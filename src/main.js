@@ -396,6 +396,14 @@ function registrarSistema() {
     createWindow(ruta);
     return true;
   });
+  // Muestra lo mismo en la ventana principal y cierra esta.
+  atenderSistema('ventana:mover-principal', ({ modo, id }, event) => {
+    const origen = BrowserWindow.fromWebContents(event.sender);
+    if (origen === mainWindow) return false;
+    mostrarPrincipal(modo === 'code' ? { sesionId: id } : { chatId: id });
+    origen?.close();
+    return true;
+  });
   atenderSistema('ventana:principal', (opciones) => {
     mostrarPrincipal(opciones && typeof opciones === 'object' ? opciones : {});
     return true;
@@ -543,6 +551,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   datos.alCambiarAjustes((ajustes, cambios) => {
     aplicarNativo(ajustes, cambios);
+    if (cambios.atajos && !Object.hasOwn(cambios, 'idioma')) instalarMenu();
     if (Object.hasOwn(cambios, 'idioma')) {
       instalarMenu();
       ponerMenuBandeja();

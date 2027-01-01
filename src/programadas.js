@@ -65,6 +65,7 @@ async function correr(tarea, { manual = false } = {}) {
       nombre: tarea.nombre,
       texto: tarea.texto,
       proyecto: tarea.proyecto,
+      avisar: tarea.avisar,
       manual,
     });
     if (resultado?.faltaClave) throw new Error('No hay acceso a Claude: inicia sesión en Claude Code o guarda una clave de API.');
@@ -127,7 +128,7 @@ function listar() {
     .sort((a, b) => Number(b.activa) - Number(a.activa) || (a.proxima ?? Infinity) - (b.proxima ?? Infinity));
 }
 
-function guardar({ id, nombre, texto, cuando, repetir = 'no', proyecto = null, activa = true }) {
+function guardar({ id, nombre, texto, cuando, repetir = 'no', proyecto = null, activa = true, avisar = true }) {
   nombre = String(nombre ?? '').trim();
   texto = String(texto ?? '').trim();
   if (!nombre) throw new Error('Ponle un nombre a la tarea.');
@@ -148,6 +149,7 @@ function guardar({ id, nombre, texto, cuando, repetir = 'no', proyecto = null, a
   tarea.repetir = repetir;
   tarea.proyecto = proyecto ?? null;
   tarea.activa = Boolean(activa);
+  tarea.avisar = avisar !== false;
   tarea.modificado = Date.now();
   tarea.ultimoError = null;
   escribir();

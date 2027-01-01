@@ -4,6 +4,8 @@ const path = require('node:path');
 const acerca = require('./acerca');
 const idioma = require('./idioma');
 const variante = require('./variante');
+const atajos = require('./atajos');
+const datos = require('./datos');
 
 // Lo que depende de la cuenta de claude.ai no está en la edición para distribuir.
 const soloPersonal = (...opciones) => (variante.distribuible ? [] : opciones);
@@ -46,29 +48,68 @@ function abrirCarpeta(destino, crear = false) {
   return shell.openPath(destino);
 }
 
+// La última ventana usada va primero. Las que cuelgan de otra (Acerca de) no cuentan.
+const usadas = [];
+app.on('browser-window-focus', (_evento, win) => {
+  if (usadas.includes(win)) usadas.splice(usadas.indexOf(win), 1);
+  usadas.unshift(win);
+});
+
+function irAVentana(paso) {
+  const abiertas = usadas.filter((win) => !win.isDestroyed() && !win.getParentWindow() && (win.isVisible() || win.isMinimized()));
+  usadas.splice(0, usadas.length, ...abiertas);
+  // «Siguiente» recorre todas: la que lleva más tiempo sin usarse.
+  const destino = abiertas.length > 1 ? abiertas.at(paso) : null;
+  if (!destino) return;
+  if (destino.isMinimized()) destino.restore();
+  destino.focus();
+}
+
+function alFrente(_item, win) {
+  if (!win) return;
+  win.setAlwaysOnTop(!win.isAlwaysOnTop());
+  win.webContents.send('orden', 'avisar', idioma.t(win.isAlwaysOnTop() ? 'La ventana queda siempre al frente.' : 'La ventana ya no queda al frente.'));
+}
+
 function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
   const acercar = (_item, win) => cambiarZoom(win, +0.5);
   const alejar = (_item, win) => cambiarZoom(win, -0.5);
 
-  return Menu.buildFromTemplate(idioma.menu([
+  const propios = datos.verAjustes().atajos;
+  const visibles = new Set();
+  const tecla = (id) => {
+    visibles.add(id);
+    const [primera] = atajos.teclasDe(atajos.ACCIONES.find((accion) => accion.id === id), propios);
+    return primera ? { accelerator: primera } : {};
+  };
+  const delMenu = {
+    'ventana-nueva': () => nuevaVentana(),
+    'ventana-principal': () => mostrarPrincipal(),
+    'ventana-ultima': () => irAVentana(1),
+    'ventana-siguiente': () => irAVentana(-1),
+    'al-frente': alFrente,
+    'cerrar-ventana': (_item, win) => win?.close(),
+  };
+
+  const plantilla = [
     {
       label: 'Archivo',
       submenu: [
-        { label: 'Nueva sesión', accelerator: 'Ctrl+N', click: ordenar('crear') },
+        { label: 'Nueva sesión', ...tecla('nueva-sesion'), click: ordenar('crear') },
         { id: 'salir-incognito', label: 'Salir del modo incógnito', visible: false, click: ordenar('salir-incognito') },
-        { label: 'Nueva ventana', accelerator: 'Ctrl+Alt+Shift+N', click: () => nuevaVentana() },
+        { label: 'Nueva ventana', ...tecla('ventana-nueva'), click: () => nuevaVentana() },
         separador,
         { label: 'Nuevo proyecto…', click: ordenar('proyecto-nuevo') },
         separador,
-        { label: 'Abrir archivo…', accelerator: 'Ctrl+Alt+Shift+O', click: ordenar('abrir-archivo') },
-        { label: 'Abrir carpeta…', accelerator: 'Ctrl+Shift+O', click: ordenar('abrir-carpeta') },
+        { label: 'Abrir archivo…', ...tecla('abrir-archivo'), click: ordenar('abrir-archivo') },
+        { label: 'Abrir carpeta…', ...tecla('abrir-carpeta'), click: ordenar('abrir-carpeta') },
         { label: 'Importar datos de Claude…', click: ordenar('importar-claude') },
-        { label: 'Reabrir sesión cerrada', accelerator: 'Ctrl+Shift+T', click: ordenar('reabrir-cerrado') },
+        { label: 'Reabrir sesión cerrada', ...tecla('reabrir'), click: ordenar('reabrir-cerrado') },
         separador,
-        { label: 'Configuración', accelerator: 'Ctrl+,', click: ordenar('configuracion') },
+        { label: 'Configuración', ...tecla('configuracion'), click: ordenar('configuracion') },
         separador,
-        { label: 'Cerrar la sesión de código', accelerator: 'Ctrl+W', click: ordenar('cerrar-code') },
-        { label: 'Cerrar ventana', role: 'close', accelerator: 'Ctrl+Shift+W' },
+        { label: 'Cerrar la sesión de código', ...tecla('cerrar'), click: ordenar('cerrar-code') },
+        { label: 'Cerrar ventana', role: 'close', ...tecla('cerrar-ventana') },
         separador,
         { label: 'Salir', role: 'quit' },
       ],
@@ -85,25 +126,24 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Eliminar', role: 'delete' },
         { label: 'Seleccionar todo', role: 'selectAll' },
         separador,
-        { label: 'Buscar en la conversación…', accelerator: 'Ctrl+F', click: ordenar('buscar-chat') },
-        { label: 'Buscar siguiente', accelerator: 'F3', click: ordenar('buscar-siguiente') },
-        { label: 'Buscar anterior', accelerator: 'Shift+F3', click: ordenar('buscar-anterior') },
+        { label: 'Buscar en la conversación…', ...tecla('buscar-chat'), click: ordenar('buscar-chat') },
+        { label: 'Buscar siguiente', ...tecla('buscar-siguiente'), click: ordenar('buscar-siguiente') },
+        { label: 'Buscar anterior', ...tecla('buscar-anterior'), click: ordenar('buscar-anterior') },
       ],
     },
     {
       label: 'Ver',
       submenu: [
-        { label: 'Paleta de comandos…', accelerator: 'Ctrl+K', click: ordenar('buscar') },
-        { id: 'lateral', label: 'Barra lateral', type: 'checkbox', accelerator: 'Ctrl+B', click: ordenar('lateral') },
-        { label: 'Panel lateral', accelerator: 'Ctrl+.', click: ordenar('panel') },
-        { label: 'Chat lateral', accelerator: 'Ctrl+;', click: ordenar('chat-lateral') },
-        { label: 'Cerrar vista dividida', accelerator: 'Ctrl+Alt+W', click: ordenar('cerrar-division') },
+        { label: 'Paleta de comandos…', ...tecla('paleta'), click: ordenar('buscar') },
+        { id: 'lateral', label: 'Barra lateral', type: 'checkbox', ...tecla('lateral'), click: ordenar('lateral') },
+        { label: 'Panel lateral', ...tecla('panel'), click: ordenar('panel') },
+        { label: 'Chat lateral', ...tecla('chat-lateral'), click: ordenar('chat-lateral') },
+        { label: 'Cerrar vista dividida', ...tecla('cerrar-division'), click: ordenar('cerrar-division') },
         separador,
-        { label: 'Cambios', accelerator: 'Ctrl+Shift+D', click: ordenar('panel-cambios') },
-        { label: 'Navegador', accelerator: 'Ctrl+Shift+B', click: ordenar('panel-navegador') },
-        { label: 'Archivos', accelerator: 'Ctrl+Shift+F', click: ordenar('panel-archivos') },
-        // El signo nombra la tecla física: en un teclado latinoamericano es la barra invertida.
-        { label: 'Terminal', accelerator: 'Ctrl+\\', click: ordenar('panel-terminal') },
+        { label: 'Cambios', ...tecla('cambios'), click: ordenar('panel-cambios') },
+        { label: 'Navegador', ...tecla('navegador'), click: ordenar('panel-navegador') },
+        { label: 'Archivos', ...tecla('archivos'), click: ordenar('panel-archivos') },
+        { label: 'Terminal', ...tecla('terminal'), click: ordenar('panel-terminal') },
         separador,
         ...soloPersonal(
           { label: 'Control remoto de Claude Code…', click: ordenar('control-remoto') },
@@ -126,22 +166,24 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
     {
       label: 'Ir',
       submenu: [
-        { id: 'volver', label: 'Volver', accelerator: 'Alt+Left', click: ordenar('ir', -1) },
-        { id: 'adelante', label: 'Adelante', accelerator: 'Alt+Right', click: ordenar('ir', 1) },
+        { id: 'volver', label: 'Volver', ...tecla('atras'), click: ordenar('ir', -1) },
+        { id: 'adelante', label: 'Adelante', ...tecla('adelante'), click: ordenar('ir', 1) },
         separador,
         { id: 'modo-chat', label: 'Claude', type: 'checkbox', click: ordenar('modo', 'chat') },
         { id: 'modo-code', label: 'Code', type: 'checkbox', click: ordenar('modo', 'code') },
         separador,
-        { label: 'Sesión anterior', accelerator: 'Ctrl+Shift+;', click: ordenar('sesion-anterior') },
-        { label: 'Sesión siguiente', accelerator: 'Ctrl+Shift+=', click: ordenar('sesion-siguiente') },
+        { label: 'Sesión anterior', ...tecla('sesion-anterior'), click: ordenar('sesion-anterior') },
+        { label: 'Sesión siguiente', ...tecla('sesion-siguiente'), click: ordenar('sesion-siguiente') },
         separador,
-        { label: 'Buscar…', accelerator: 'Ctrl+Shift+K', click: ordenar('buscar') },
+        { label: 'Buscar…', ...tecla('buscar'), click: ordenar('buscar') },
       ],
     },
     {
       label: 'Ventana',
       submenu: [
-        { label: 'Abrir en una ventana nueva', click: ordenar('ventana-nueva') },
+        { label: 'Mover a una ventana nueva', ...tecla('mover-nueva'), click: ordenar('ventana-nueva') },
+        { label: 'Mover a la ventana principal', ...tecla('mover-principal'), click: ordenar('mover-principal') },
+        { label: 'Mantener ventana al frente', ...tecla('al-frente'), click: alFrente },
         separador,
         { id: 'ventana-principal', label: 'Ventana principal', type: 'checkbox', checked: true, click: () => mostrarPrincipal() },
       ],
@@ -150,7 +192,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
       label: 'Ayuda',
       submenu: [
         { label: 'Ayuda de Claude', accelerator: 'F1', click: () => abrirExterna(AYUDA) },
-        { label: 'Atajos de teclado', click: ordenar('atajos') },
+        { label: 'Atajos de teclado', ...tecla('atajos'), click: ordenar('atajos') },
         { label: 'Ver registro de cambios', click: ordenar('cambios') },
         separador,
         {
@@ -182,7 +224,12 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Acerca de Claude', click: (_item, win) => acerca.abrir(win) },
       ],
     },
-  ]));
+  ];
+  // Las teclas de más y las acciones que no tienen renglón en el menú funcionan igual.
+  const ocultas = atajos.ACCIONES.flatMap((accion) => atajos.teclasDe(accion, propios).slice(visibles.has(accion.id) ? 1 : 0)
+    .map((accelerator) => atajo(accelerator, accion.orden ? ordenar(...accion.orden) : delMenu[accion.id])));
+  plantilla.find(({ label }) => label === 'Ver').submenu.push(...ocultas);
+  return Menu.buildFromTemplate(idioma.menu(plantilla));
 }
 
 // Abre el menú en (x, y) de la ventana y avisa cuando se cierra.

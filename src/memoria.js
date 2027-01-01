@@ -39,6 +39,12 @@ function ver() {
   return actual && { proyecto: actual.id, cantidad: actual.archivos.length, fecha: actual.modificado };
 }
 
+function exportar() {
+  const todos = recuerdos();
+  if (!todos.length) throw new Error('Todavía no hay memoria para exportar.');
+  return todos.map(({ nombre, descripcion, cuerpo }) => `# ${nombre}\n\n${descripcion ? `_${descripcion}_\n\n` : ''}${cuerpo}\n`).join('\n---\n\n');
+}
+
 const HERRAMIENTAS = [{
   name: 'leer_memoria',
   description: 'Lee recuerdos completos de la memoria del usuario, por su nombre del índice. Úsala cuando el tema de uno venga al caso o cuando pregunte qué sabes de él o de un proyecto suyo.',
@@ -77,4 +83,4 @@ function contexto({ conHerramientas }) {
   return partes.join('\n\n');
 }
 
-module.exports = { HERRAMIENTAS, contexto, ver };
+module.exports = { HERRAMIENTAS, contexto, exportar, ver };

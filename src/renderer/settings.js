@@ -6,6 +6,7 @@ import { accionesConector, agregarConector, editarMcp, ESTADOS_CONECTOR } from '
 import { abrirPerfil, avatar, tienePerfil } from './profile.js';
 import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
+import { paneAtajos } from './atajos.js';
 import { h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -518,6 +519,9 @@ function paneTuClaude() {
     memoria && filaAjuste('usarMemoria', 'Usar tu memoria de Claude', 'Claude tiene en cuenta en tus chats lo que trajiste de claude.ai: lo principal va siempre y el resto lo consulta cuando viene al caso. En incógnito no se usa.'),
     memoria && fila(`${memoria.cantidad} recuerdos`, `Son del ${new Date(memoria.fecha).toLocaleDateString(locale(), { dateStyle: 'long' })}. claude.ai no los comparte en vivo: para traer los nuevos, exportá tus datos otra vez e importalos en Privacidad.`,
       h('div', { class: 'cfg-acciones' }, boton('Ver recuerdos', () => { dialog.close(); navigate('proyecto', memoria.proyecto); }), boton('Actualizar', () => irASeccion('privacidad'), { clase: 'cfg-btn-ghost' }))),
+    memoria && fila('Exportar memoria', 'Guarda tus recuerdos en un archivo de texto (Markdown) donde elijas.', boton('Exportar', async () => {
+      if (await attempt('memoria:exportar')) toast('Memoria exportada.');
+    }, { clase: 'cfg-btn-ghost' })),
     !memoria && !distribuible() && fila('Traer tu memoria de Claude', 'Exportá tus datos en claude.ai (Configuración → Privacidad) e importalos en Rusty. Después, Claude los tiene en cuenta en tus chats.', boton('Importar', () => irASeccion('privacidad'))),
   ];
 }
@@ -944,7 +948,7 @@ function paneAplicacion() {
     sistema.atajoError && h('p', { class: 'cfg-aviso' }, `${sistema.atajoError} Podés usar la ventana rápida desde la bandeja o elegir otro atajo.`),
     fila('Atajo de dictado', 'Trae Rusty al frente y empieza a dictar un mensaje con el reconocimiento de voz de Windows.', campoAtajo('atajoDictado', 'Atajo de dictado', 'Dictado sin atajo global.')),
     sistema.dictadoError && h('p', { class: 'cfg-aviso' }, sistema.dictadoError),
-    fila('Atajos de teclado', null, boton('Administrar', () => window.dispatchEvent(new CustomEvent('rusty-atajos')), { clase: 'cfg-btn-ghost' })),
+    fila('Atajos de teclado', null, boton('Administrar', () => irASeccion('atajos'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Descargas'),
     filaAjuste('preguntarDescarga', 'Preguntar dónde guardar las descargas', 'Si se desactiva, van a tu carpeta Descargas. Si el nombre ya existe, se pregunta igual.'),
     tituloGrupo('Solución de problemas'),
@@ -971,6 +975,7 @@ const PANES = {
   plugins: panePlugins,
   code: paneCode,
   aplicacion: paneAplicacion,
+  atajos: () => paneAtajos({ volver: () => irASeccion('aplicacion'), conmutador, redibujar: renderPane }),
 };
 
 /* ---------- Navegación y ventana ---------- */
@@ -980,6 +985,7 @@ function renderNav() {
   const consulta = normalizar(buscador?.value.trim() ?? '');
   const visibles = SECCIONES.filter((seccion) => !(distribuible() && ['facturacion', 'uso'].includes(seccion.id))).filter((seccion) => !consulta || normalizar(`${seccion.label} ${t(seccion.label)} ${seccion.palabras} ${EN_INGLES[seccion.id] ?? ''}`).includes(consulta));
   const nodos = [];
+  const enNav = seccionActual === 'atajos' ? 'aplicacion' : seccionActual;
   let grupoAnterior = null;
   for (const seccion of visibles) {
     if (grupoAnterior !== null && seccion.grupo !== grupoAnterior) nodos.push(h('li', { class: 'cfg-nav-sep', role: 'separator' }));
@@ -990,8 +996,8 @@ function renderNav() {
       h(
         'button',
         {
-          class: `cfg-nav-item${seccion.id === seccionActual ? ' activo' : ''}`, type: 'button',
-          'aria-current': seccion.id === seccionActual ? 'page' : null, onclick: () => irASeccion(seccion.id),
+          class: `cfg-nav-item${seccion.id === enNav ? ' activo' : ''}`, type: 'button',
+          'aria-current': seccion.id === enNav ? 'page' : null, onclick: () => irASeccion(seccion.id),
         },
         svgIcono(ICONOS[seccion.id]),
         h('span', {}, seccion.label),

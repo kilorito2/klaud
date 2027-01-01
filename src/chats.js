@@ -17,6 +17,7 @@ const remoto = require('./remoto');
 const vivas = require('./vivas');
 const importador = require('./claude-import');
 const memoria = require('./memoria');
+const atajos = require('./atajos');
 const { abrirTerminal } = require('./terminal');
 const duet = require('./duet');
 const uso = require('./uso');
@@ -128,8 +129,8 @@ function verMensaje(mensaje, contexto) {
 }
 
 // `automatico`: lo empezó una tarea programada. Los de antes de guardar ese dato se reconocen por el título.
-const resumen = ({ id, titulo, proyecto, fijado, temporal, modificado, automatico }) => ({
-  id, titulo, proyecto, fijado, temporal, modificado, enCurso: enCurso.has(id), automatico: automatico ?? titulo.startsWith('⏰ '),
+const resumen = ({ id, titulo, proyecto, fijado, temporal, modificado, automatico, noLeido }) => ({
+  id, titulo, proyecto, fijado, temporal, modificado, noLeido: Boolean(noLeido), enCurso: enCurso.has(id), automatico: automatico ?? titulo.startsWith('⏰ '),
 });
 
 function verChat(chat) {
@@ -153,6 +154,7 @@ function verTodo() {
       mensajes.flatMap(({ adjuntos = [] }) => adjuntos.map((adjunto) => ({ ...adjunto, chat: id, tituloChat: titulo }))),
     ),
     ajustes: datos.verAjustes(),
+    atajos: atajos.ver(datos.verAjustes().atajos),
     modelos: claude.MODELOS,
     esfuerzos: claude.ESFUERZOS,
     version: app.getVersion(),
@@ -476,6 +478,7 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea,
   clearTimeout(espera);
   enCurso.delete(chat.id);
   chat.modificado = Date.now();
+  chat.noLeido = true; // La ventana que lo está mostrando lo marca leído enseguida.
   // Lo que salió mal o no tenía nada para contar no queda en el hilo de Claude Duet.
   const sobra = proactivo && (turno.error || turno.fin === 'detenido' || (callada && duet.esNada(textoMensaje(turno))));
   if (sobra) chat.mensajes.splice(chat.mensajes.indexOf(turno) - 1, 2);
@@ -499,7 +502,7 @@ function permisoSinPersona({ clave }) {
 }
 
 function avisarFinal({ chat, turno, tarea }) {
-  if (turno.fin === 'detenido') return;
+  if (turno.fin === 'detenido' || (tarea?.avisar === false && !turno.error)) return;
   const respuesta = textoMensaje(turno).replace(/\s+/g, ' ').trim();
   avisos.notificar({
     clase: tarea ? 'programada' : 'completada',
@@ -510,6 +513,19 @@ function avisarFinal({ chat, turno, tarea }) {
     cuerpo: turno.error ?? (chat.temporal ? 'La respuesta está lista.' : respuesta || 'La respuesta está lista.'),
     destino: { chatId: chat.id },
   });
+}
+
+// Un chat aparte con la misma conversación hasta acá: lo que se siga en uno no llega al otro.
+function bifurcarChat(id) {
+  const chat = obtenerChat(id);
+  if (enCurso.has(id)) throw new Error('Espera a que termine la respuesta, o detenla.');
+  if (chat.temporal) throw new Error('Un chat de incógnito no se guarda, así que no se puede bifurcar.');
+  const copia = JSON.parse(JSON.stringify(chat));
+  for (const mensaje of copia.mensajes) if (mensaje.adjuntos) mensaje.adjuntos = mensaje.adjuntos.map(datos.copiarAdjunto);
+  delete copia.duet;
+  const ahora = Date.now();
+  datos.restaurarChat(Object.assign(copia, { id: randomUUID(), titulo: `${chat.titulo.slice(0, 100)} (bifurcación)`, fijado: false, noLeido: false, creado: ahora, modificado: ahora }));
+  return resumen(copia);
 }
 
 function eliminarChat(id) {
@@ -680,8 +696,8 @@ async function guardarArchivo(win, sugerido, contenido) {
 
 /* ---------- Tareas programadas ---------- */
 
-async function ejecutarProgramada({ id, nombre, texto, proyecto }) {
-  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120), tarea: { id, nombre } });
+async function ejecutarProgramada({ id, nombre, texto, proyecto, avisar }) {
+  const resultado = await enviar({ texto, proyecto, titulo: `⏰ ${nombre}`.slice(0, 120), tarea: { id, nombre, avisar } });
   return { faltaClave: Boolean(resultado.faltaClave), chatId: resultado.chat?.id ?? null };
 }
 
@@ -800,13 +816,19 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('chat:abrir', (id) => verChat(obtenerChat(id)));
   atenderPedido('chat:enviar', (valor) => enviar(valor));
   atenderPedido('chat:detener', (id) => enCurso.get(id)?.cortar.abort());
-  atenderPedido('chat:cambiar', ({ id, titulo, fijado, proyecto }) => {
+  atenderPedido('chat:cambiar', ({ id, titulo, fijado, proyecto, noLeido }) => {
     const chat = obtenerChat(id);
+    if (typeof noLeido === 'boolean') chat.noLeido = noLeido;
     if (typeof titulo === 'string' && titulo.trim()) chat.titulo = titulo.trim().slice(0, 120);
     if (typeof fijado === 'boolean') chat.fijado = fijado;
     if (proyecto !== undefined) chat.proyecto = datos.proyectos.has(proyecto) ? proyecto : null;
     datos.guardarChat(chat);
   }, true);
+  atenderPedido('chat:bifurcar', bifurcarChat, true);
+  atenderPedido('memoria:exportar', (_valor, win) => {
+    const texto = memoria.exportar();
+    return guardarArchivo(win, 'memoria-de-claude.md', Buffer.from(texto, 'utf8'));
+  });
   atenderPedido('chat:eliminar', eliminarChat, true);
   ipcMain.handle('permiso:responder', (_event, { id, decision }) => {
     const pendiente = permisosPendientes.get(id);
@@ -926,6 +948,7 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('codigo:detener', (id) => (vivas.tiene(id) ? vivas.detener(id) : codigo.detener(id)));
   atenderPedido('codigo:eliminar', (id) => codigo.eliminar(id), true);
   atenderPedido('codigo:cambiar', (valor) => codigo.cambiar(valor), true);
+  atenderPedido('codigo:bifurcar', (id) => codigo.bifurcar(id), true);
   atenderPedido('codigo:carpeta', (_valor, win) => codigo.elegirCarpeta(win), true);
   atenderPedido('codigo:preferencias', (valor) => codigo.cambiarPreferencias(valor), true);
   atenderPedido('codigo:configuracion', (valor) => codigo.configurarCli(valor ?? {}), true);

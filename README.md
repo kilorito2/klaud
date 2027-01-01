@@ -179,7 +179,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - Modos de permiso: **Automático**, **Aceptar ediciones**, **Solo planificar**, **Preguntar**, **No preguntar**, **Sin permisos** (hay que habilitarlo en Configuración → Code).
 - Streaming de texto, razonamiento, herramientas (`Read`, `Edit`, `Write`, `Bash`, agentes, etc.) con entrada JSON y resultado plegables, turnos, errores y costo estimado (o «Incluido en tu suscripción» si usás la suscripción).
 - Sesiones persistentes en `datos/codigo/*.json`; lista lateral con fijar, renombrar, eliminar y abrir en ventana nueva; carpetas recientes.
-- Panel lateral (`Ctrl+.` o botón): **Archivos** (árbol con visor), **Cambios** (Git status + diff --stat), **Terminal** (comandos no interactivos en la carpeta, salida e historial), **Navegador** y **Chat lateral**.
+- Barra lateral derecha de Código (`Ctrl+.` o botón): inicio con las cuatro acciones centradas, botón **+** con su menú flotante y atajos visibles. Abre **Cambios** (Git status + diff --stat), **Navegador**, **Archivos** (árbol con visor) o **Terminal** (comandos no interactivos en la carpeta, salida e historial) sin perder ninguna vista. El **Chat lateral** sigue disponible con `Ctrl+;` o `/btw`.
 - **Worktrees** (menú *Local*): la sesión trabaja en una copia aparte del repositorio, con su rama `claude/…` (prefijo, ubicación y rama de partida configurables). `.worktreeinclude` lista archivos ignorados que hay que copiar, como `.env`. Al archivar o eliminar la sesión la copia se quita, salvo que tenga cambios sin confirmar; una rama con commits nunca se borra.
 - **Pull requests** (panel *Cambios*, con la CLI `gh`): muestra qué se va a publicar y lo publica cuando confirmás. En Configuración → Code se puede automatizar, solo para sesiones con worktree: crearlo al terminar, corregir las comprobaciones que fallen (hasta tres veces), unirlo cuando esté listo y archivar la sesión. Todo empieza apagado.
 - **Chat lateral** (`Ctrl+;`, que en teclados en español es la tecla `ñ`, o `/btw pregunta`): Claude contesta conociendo la conversación, pero nada se suma a ella ni cambia archivos.
@@ -258,6 +258,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 ### Tareas programadas
 - **Acceso:** como en la app oficial, la página **Programadas** no está en la barra de Claude; se abre desde **modo Código → Más → Programadas** (o desde la búsqueda global). En Code es uno de los ítems que la oficial también guarda en «Más».
 - Página *Programadas*: crear, editar, pausar/activar, ejecutar ahora y eliminar.
+- **Crear ▾:** *Configurar manualmente* o *Empezar con una plantilla* (cuatro, editables antes de crear). Cada tarea elige si avisa al terminar; si falla, avisa siempre.
 - Repetición: una vez, diaria, semanal o mensual.
 - Al vencer, crea un chat nuevo titulado `⏰ <nombre>` en el proyecto elegido y envía el pedido; registra última ejecución, chat y error (p. ej. falta de clave) y reintenta a los 5 minutos si falla.
 - Se ejecutan **solo mientras la app está abierta** (las vencidas se ejecutan una vez al abrir). No es el programador en la nube de Claude.
@@ -293,6 +294,16 @@ Dos modelos responden en paralelo al mismo pedido, lado a lado. Es una función 
 - Ayuda: atajos de teclado, registro de cambios, informe de diagnóstico en `Descargas\rusty-diagnostico.txt`, copiar ID de instalación, abrir carpetas de registros/datos/`mcp.json`, importar sesiones de Claude Code, reiniciar, borrar caché y reiniciar, aceleración de hardware (persistente, reinicia), restablecer posición de la ventana, enlaces de ayuda/legales, Acerca de.
 - Si el atajo global está ocupado por otra app, el arranque no falla: se avisa en Configuración y la ventana rápida sigue accesible desde la bandeja. Al cambiarlo manualmente sí se valida y revierte con error.
 
+### Menús y atajos según el manual oficial
+
+- **Menú de una sesión de Code** (título o fila): Abrir en › (ventana, copiar comando de terminal, vista dividida), Fijar, Marcar como no leído, Cambiar nombre, Copiar ID, Bifurcar, Modo de permisos ›, Vista de la transcripción ›, Archivar y Eliminar. Con el menú abierto alcanza la letra que muestra cada renglón.
+- **Menú de un chat:** lo mismo que tiene sentido ahí, con *Mover ›* a un proyecto. *Bifurcar* crea otro chat (o sesión) con la conversación hasta ese punto; en Code la copia la hace el SDK de Claude Code. Una sesión con worktree no se bifurca.
+- **No leído** se guarda con el chat o la sesión. El punto del botón Código se prende solo si hay algo sin leer o esperando.
+- **En espera** en la portada de Code y **Requieren atención** en la búsqueda llevan a lo que pide permiso o está sin leer.
+- **Entorno** en el panel lateral dice si esa sesión está conectada a Remote Control.
+- **Configuración → Aplicación de escritorio → Atajos de teclado:** buscar, ver los cambiados, cambiar, quitar o restablecer cada uno. Avisa si choca con otro. *Enter inserta una nueva línea* pasa el envío a `Ctrl+Enter`. `Esc` detiene la respuesta.
+- **Exportar memoria** (Tu Claude) guarda los recuerdos en un archivo Markdown.
+
 ### Atajos principales
 
 | Atajo | Acción |
@@ -307,11 +318,13 @@ Dos modelos responden en paralelo al mismo pedido, lado a lado. Es una función 
 | `Ctrl+F`, `F3`, `Shift+F3` | Buscar en la conversación |
 | `Ctrl+;` (`Ctrl+ñ`) o `/btw` | Chat lateral (modo Código) |
 | `Alt+clic` en la lista / `Ctrl+Alt+W` | Abrir en vista dividida / cerrarla |
-| `Ctrl+W` | Cerrar la sesión de código abierta |
+| `Ctrl+W` | Cerrar el panel o la sesión de código abierta |
 | `Ctrl+Shift+T` | Reabrir el último chat cerrado |
 | `Ctrl+Alt+T` | Ventana rápida (configurable) |
 | `Ctrl+Alt+Shift+O` / `Ctrl+Shift+O` | Abrir archivo / carpeta |
-| `Ctrl+Shift+N` (menú) | Abrir en una ventana nueva |
+| `Ctrl+Shift+N` / `Alt+Shift+O` | Nueva sesión con la misma configuración / mover a una ventana nueva |
+| `Ctrl+Tab` / `F6` | Cambiar entre recientes / pasar el foco de un área a otra |
+| `Ctrl+U` / `Esc` | Subir archivos / detener la respuesta |
 | `F11` / `F5` / `Ctrl+Shift+I` | Pantalla completa / recargar / herramientas de desarrollo |
 
 ## Datos y privacidad

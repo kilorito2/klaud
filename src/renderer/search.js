@@ -2,6 +2,7 @@
 // campo de búsqueda, pestañas por tipo, secciones («Recientes», «Acciones»),
 // resultados agrupados y pie de atajos.
 import { openArtifact } from './artifacts.js';
+import { t } from './idioma.js';
 import { attempt, data, navigate } from './store.js';
 import { h, icon, showDialog } from './ui.js';
 
@@ -80,6 +81,14 @@ export function openSearch() {
     ? [h('p', { class: 'search-heading' }, titulo), ...items.map(fila)]
     : [];
 
+  // Lo que espera un permiso o tiene una respuesta sin leer.
+  const requierenAtencion = () => [
+    ...(data.codigo?.sesiones ?? []).filter((s) => !s.archivada && (s.esperando || s.noLeido))
+      .map((s) => ({ clase: 'codigo', id: s.id, titulo: s.titulo, detalle: s.esperando ? t('Espera tu permiso') : t('Sin leer'), urgente: s.esperando, modificado: s.modificado })),
+    ...data.chats.filter((chat) => chat.noLeido && !chat.temporal).map((chat) => ({ clase: 'chat', id: chat.id, titulo: chat.titulo, detalle: t('Sin leer'), modificado: chat.modificado })),
+  ].filter((item) => tab === 'todo' || TIPO_DE_CLASE[item.clase] === tab)
+    .sort((a, b) => Number(Boolean(b.urgente)) - Number(Boolean(a.urgente)) || (b.modificado ?? 0) - (a.modificado ?? 0)).slice(0, 5);
+
   // Sin consulta: chats y sesiones de código recientes mezclados, como la oficial.
   const recientes = () => {
     const chats = data.chats.filter((chat) => !chat.temporal).slice(0, 8)
@@ -97,7 +106,9 @@ export function openSearch() {
     let contenido = [];
     if (lastQuery.trim() === '') {
       const lista = recientes();
-      contenido = lista.length ? seccion('Recientes', lista) : [h('p', { class: 'search-empty' }, VACIO[tab])];
+      const atencion = requierenAtencion();
+      const resto = lista.filter((item) => !atencion.some(({ id }) => id === item.id));
+      contenido = lista.length || atencion.length ? [...seccion('Requieren atención', atencion), ...seccion('Recientes', resto)] : [h('p', { class: 'search-empty' }, VACIO[tab])];
       if (tab === 'todo') {
         const nueva = h('button', {
           class: 'result search-action', type: 'button', role: 'option', tabIndex: -1, 'data-accion': 'nueva-sesion',

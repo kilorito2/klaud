@@ -4,6 +4,7 @@ const { app, nativeImage, safeStorage } = require('electron');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const atajos = require('./atajos');
 
 const AJUSTES = {
   modelo: 'claude-sonnet-5-6',
@@ -36,6 +37,8 @@ const AJUSTES = {
   conversacionesDinamicas: true,
   bajarAlEnviar: true,
   atajosTecla: true,
+  atajos: {}, // Solo los que la persona cambió (atajos.js)
+  enterNuevaLinea: false,
   fuenteCodigo: '',
   tamanoCodigo: 12,
   buscarChats: true,
@@ -101,7 +104,7 @@ for (const clave of ['chatConectores', 'chatSkills']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
 for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'chromeChat', 'llamarAtencion', 'silencioActivo',
-  'ejecutarAlInicio', 'mantenerActiva', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
+  'ejecutarAlInicio', 'mantenerActiva', 'enterNuevaLinea', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
 const IMAGENES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
@@ -147,6 +150,7 @@ function iniciar() {
   const guardados = leer(ruta('ajustes.json'), {});
   ajustes = { ...AJUSTES, ...guardados, plugins: { ...AJUSTES.plugins, ...guardados.plugins } };
   ajustes.mcpPermisos = { ...(guardados.mcpPermisos ?? {}) };
+  ajustes.atajos = atajos.limpiar(guardados.atajos);
   if (!ajustes.idInstalacion) ajustes.idInstalacion = randomUUID();
   guardarAjustes();
   asegurarConfigMcp();
@@ -191,6 +195,14 @@ function limpiarAdjuntos() {
 const guardarAjustes = () => escribir(ruta('ajustes.json'), ajustes);
 
 function cambiarAjustes(cambios) {
+  // Primero lo que puede rechazarse: si un atajo choca con otro, no cambia nada.
+  if (cambios.atajos !== undefined) {
+    const nuevos = cambios.atajos === null ? {} : atajos.combinar(ajustes.atajos, cambios.atajos);
+    const globales = [ajustes.atajoRapido, ajustes.atajoDictado].map(atajos.normalizar).filter(Boolean);
+    const choca = Object.keys(cambios.atajos ?? {}).map((id) => nuevos[id]).find((tecla) => tecla && globales.includes(tecla));
+    if (choca) throw new Error(`${choca} ya abre Rusty desde cualquier lugar. Elegí otro.`);
+    cambios = { ...cambios, atajos: nuevos };
+  }
   const antes = { ...ajustes, plugins: { ...ajustes.plugins }, mcpPermisos: { ...ajustes.mcpPermisos } };
   for (const clave of ['modelo', 'esfuerzo', 'herramientas', 'tema', 'atajoRapido']) {
     if (typeof cambios[clave] === 'string') ajustes[clave] = cambios[clave];
@@ -215,6 +227,7 @@ function cambiarAjustes(cambios) {
   for (const clave of ['cerrarABandeja', 'aceleracionHardware', 'leerRespuestas', 'saludarPorNombre', 'reducirMovimiento', 'avisosAuto']) {
     if (typeof cambios[clave] === 'boolean') ajustes[clave] = cambios[clave];
   }
+  if (cambios.atajos) ajustes.atajos = cambios.atajos;
   for (const [clave, regla] of Object.entries(REGLAS)) {
     if (!Object.hasOwn(cambios, clave)) continue;
     const valor = regla(cambios[clave]);
@@ -630,6 +643,13 @@ function guardarAdjunto(nombre, contenido) {
   return adjunto;
 }
 
+// Otra copia del mismo archivo, para que borrar un chat no deje sin adjuntos a su bifurcación.
+function copiarAdjunto(adjunto) {
+  const copia = { ...adjunto, id: randomUUID() };
+  try { fs.copyFileSync(rutaAdjunto(adjunto), rutaAdjunto(copia)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return copia;
+}
+
 const leerAdjunto = (adjunto) => fs.readFileSync(rutaAdjunto(adjunto));
 function eliminarAdjunto(adjunto) {
   const archivo = rutaAdjunto(adjunto);
@@ -725,5 +745,5 @@ module.exports = {
   importarProyectoOficial, importarChatOficial,
   guardarProyecto, eliminarProyecto, guardarArtefacto, eliminarArtefacto,
   cambiarArtefacto, idArtefacto, leerGuardado, escribirGuardado, recuperarArtefactos,
-  guardarAdjunto, leerAdjunto, eliminarAdjunto, rutaAdjunto, leerCarpeta,
+  guardarAdjunto, copiarAdjunto, leerAdjunto, eliminarAdjunto, rutaAdjunto, leerCarpeta,
 };

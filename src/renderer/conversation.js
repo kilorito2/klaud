@@ -6,7 +6,7 @@ import { barraDuet, bienvenidaDuet, INTERNOS } from './duet.js';
 import { chatMenu } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
-import { attempt, data, findChat, navigate, onData, onRoute, request, route } from './store.js';
+import { attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
 
 const scroller = $('#app');
@@ -191,7 +191,7 @@ function editMessage(element, message, index) {
       class: 'message editing',
       onkeydown: (event) => {
         if (event.key === 'Escape') cancel();
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        if (esEnvio(event)) {
           event.preventDefault();
           save();
         }

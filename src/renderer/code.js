@@ -1,5 +1,6 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
 import { readFiles, recibirArchivos, verAdjunto, verPendientes } from './adjuntos.js';
+import { textoAtajo } from './atajos.js';
 import { conectarComandos } from './comandos.js';
 import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
 import { t } from './idioma.js';
@@ -9,7 +10,7 @@ import { abrirMenuModelo, nombreModelo } from './modelo.js';
 import { enPanel } from './panel.js';
 import { tarjetaPr } from './pr.js';
 import { openRemote } from './remote.js';
-import { attempt, data, openMode, onData, onRoute, refresh, request, route } from './store.js';
+import { attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
 
@@ -394,7 +395,15 @@ async function abrirSesion(id) {
   }
   const sesion = await attempt('codigo:abrir', id);
   if (!sesion) return showHome();
+  if (sesion.noLeido && !sesion.enCurso) leida(id);
   showSesion(sesion);
+}
+
+// Se marca leída al abrirla, o si termina mientras se la mira.
+function leida(id) {
+  const guardada = data.codigo?.sesiones?.find((sesion) => sesion.id === id);
+  if (guardada) guardada.noLeido = false;
+  request('codigo:cambiar', { id, noLeido: false }).catch(() => {});
 }
 
 let pendingOpen = null;
@@ -404,27 +413,50 @@ let pendingNew = false;
 
 /* ---------- Lista lateral ---------- */
 
+// Lo mismo que hace `claude --resume` en esa carpeta, listo para pegar en cualquier terminal.
+const comandoTerminal = ({ carpeta, cliId }) => `cd "${carpeta}"${/^[a-z]:/i.test(carpeta) ? '; ' : ' && '}claude --resume ${cliId}`;
+
 function menuSesion(sesion) {
+  const volver = ['hr', { label: 'Volver', back: true }];
+  const modo = PERMISOS.find(([id]) => id === permisos()) ?? PERMISOS[0];
   return [
+    { label: 'Abrir en', icon: 'nuevo', submenu: [
+      { label: 'Nueva ventana', tecla: '1', action: () => request('ventana:nueva', { modo: 'code', id: sesion.id }) },
+      { label: 'Terminal (copiar comando)', tecla: '2', disabled: !sesion.cliId, action: async () => { await copyText(comandoTerminal(sesion)); toast('Comando copiado: pegalo en una terminal.'); } },
+      ...(enPanel ? [] : [{ label: 'Vista dividida', tecla: '3', action: () => abrirDividida('code', sesion.id) }]),
+      ...volver,
+    ] },
+    'hr',
+    { label: sesion.fijado ? 'Dejar de fijar' : 'Fijar', icon: 'fijar', tecla: 'P', action: () => attempt('codigo:cambiar', { id: sesion.id, fijado: !sesion.fijado }) },
+    { label: sesion.noLeido ? 'Marcar como leído' : 'Marcar como no leído', icon: 'espera', tecla: 'U', action: () => attempt('codigo:cambiar', { id: sesion.id, noLeido: !sesion.noLeido }) },
     {
       label: 'Cambiar nombre…',
       icon: 'nuevo',
+      tecla: 'R',
       action: async () => {
         const values = await formDialog('Cambiar nombre', [{ name: 'titulo', label: 'Nombre', value: sesion.titulo, required: true }], 'Guardar');
         if (values) await attempt('codigo:cambiar', { id: sesion.id, titulo: values.titulo });
       },
     },
-    { label: sesion.fijado ? 'Dejar de fijar' : 'Fijar', icon: 'fijar', action: () => attempt('codigo:cambiar', { id: sesion.id, fijado: !sesion.fijado }) },
-    { label: sesion.archivada ? 'Desarchivar' : 'Archivar', icon: 'archivo', action: async () => { const { aviso } = (await attempt('codigo:cambiar', { id: sesion.id, archivada: !sesion.archivada })) ?? {}; if (aviso) toast(aviso); } },
-    ...(enPanel ? [] : [{ label: 'Abrir en vista dividida', icon: 'duet', action: () => abrirDividida('code', sesion.id) }]),
-    { label: 'Abrir en una ventana nueva', icon: 'nuevo', action: () => request('ventana:nueva', { modo: 'code', id: sesion.id }) },
+    { label: 'Copiar ID de sesión', icon: 'copiar', tecla: 'C', disabled: !sesion.cliId, action: async () => { await copyText(sesion.cliId); toast('ID copiado.'); } },
     'hr',
-    ...(sesion.id === actualId ? [{ heading: 'Vista de la transcripción' }, ...VISTAS.map(([id, label]) => ({
+    { label: 'Bifurcar', icon: 'cambios', tecla: 'F', disabled: !sesion.cliId || sesion.enCurso || Boolean(sesion.arbol), action: async () => {
+      const copia = await attempt('codigo:bifurcar', sesion.id);
+      if (!copia) return;
+      await refresh();
+      abrirSesion(copia.id);
+    } },
+    // En Rusty el modo vale para todas las sesiones; una terminal abierta conserva el suyo.
+    ...(sesion.viva ? [] : [{ label: 'Modo de permisos', icon: 'ajustes', shortcut: t(modo[1]), submenu: [{ heading: 'Modo de permisos' }, ...menuPermisos(), ...volver] }]),
+    ...(sesion.id === actualId ? [{ label: 'Vista de la transcripción', icon: 'archivo', submenu: [{ heading: 'Vista de la transcripción' }, ...VISTAS.map(([id, label]) => ({
       label, checked: vista() === id, action: async () => { await attempt('codigo:preferencias', { vista: id }); await refresh(); renderMensajes(); },
-    })), 'hr'] : []),
+    })), ...volver] }] : []),
+    'hr',
+    { label: sesion.archivada ? 'Desarchivar' : 'Archivar', icon: 'archivo', tecla: 'A', action: async () => { const { aviso } = (await attempt('codigo:cambiar', { id: sesion.id, archivada: !sesion.archivada })) ?? {}; if (aviso) toast(aviso); } },
     {
       label: 'Eliminar…',
       icon: 'papelera',
+      tecla: 'Backspace',
       danger: true,
       action: async () => {
         const aceptado = await confirmDialog('Eliminar sesión', sesion.arbol && !sesion.arbol.quitado
@@ -462,7 +494,7 @@ function renderSesiones() {
               'button',
               { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${sesion.carpeta}`, onclick: (event) => (event.altKey ? abrirDividida('code', sesion.id) : abrirSesion(sesion.id)) },
               h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo),
-              sesion.esperando ? h('span', { class: 'viva-punto espera', title: 'Espera tu permiso' }) : sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
+              sesion.esperando ? h('span', { class: 'viva-punto espera', title: 'Espera tu permiso' }) : sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.noLeido ? h('span', { class: 'side-dot', title: 'Sin leer' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
               sesion.viva ? h('span', { class: 'remote-mark', title: 'En vivo en una terminal' }, icon('remoto', 'tiny')) : remota && h('span', { class: 'remote-mark', title: `Control remoto activo${remota.estado === 'busy' ? ' · trabajando' : ''}` }, icon('remoto', 'tiny')),
             ),
             mas,
@@ -473,6 +505,13 @@ function renderSesiones() {
   );
   codeList.hidden = !abiertosUi.recientes;
   $('#btn-code-recent').setAttribute('aria-expanded', String(abiertosUi.recientes));
+
+  // El punto del botón Código: hay algo esperando o sin leer.
+  const abiertas = todas.filter((sesion) => !sesion.archivada);
+  $('.mode[data-mode="code"] .dot').hidden = !abiertas.some((sesion) => sesion.esperando || sesion.noLeido);
+  const enEspera = abiertas.filter((sesion) => sesion.esperando);
+  $('#code-espera').replaceChildren(...enEspera.slice(0, 3).map((sesion) => h('button', { class: 'code-espera-fila', type: 'button', onclick: () => abrirSesion(sesion.id) },
+    icon('espera'), h('b', {}, 'En espera'), h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo))));
 
   const carpetas = data.codigo?.carpetas ?? [];
   foldersList.replaceChildren(
@@ -587,6 +626,74 @@ function menuPermisos() {
 
 /* ---------- Panel lateral ---------- */
 
+const HERRAMIENTAS_PANEL = [
+  { id: 'cambios', icono: 'panel-cambios', label: 'Cambios' },
+  { id: 'navegador', icono: 'web', label: 'Navegador' },
+  { id: 'archivos', icono: 'carpeta', label: 'Archivos' },
+  { id: 'terminal', icono: 'terminal', label: 'Terminal' },
+];
+const botonPanel = $('#btn-panel');
+
+function herramientasPanel() {
+  return HERRAMIENTAS_PANEL.filter(({ id }) => id !== 'navegador' || !enPanel).map((una) => ({ ...una, atajo: textoAtajo(una.id) }));
+}
+
+function pintarBotonPanel() {
+  botonPanel?.setAttribute('aria-expanded', String(panelAbierto));
+  botonPanel?.setAttribute('title', panelAbierto ? 'Cerrar panel' : 'Panel lateral');
+  botonPanel?.setAttribute('aria-label', panelAbierto ? 'Cerrar panel' : 'Panel lateral');
+}
+
+function menuPanel() {
+  return herramientasPanel().map(({ id, icono, label, atajo }) => ({
+    label,
+    icon: icono,
+    shortcut: atajo,
+    action: () => abrirHerramientaPanel(id),
+  }));
+}
+
+function abrirHerramientaPanel(tipo) {
+  if (!actual) {
+    toast('Abre o crea una sesión para usar el panel.');
+    return;
+  }
+  if (panelAbierto && panelTipo === tipo) return;
+  panelTipo = tipo;
+  dibujarPanel(true);
+}
+
+// Si esta sesión se puede seguir desde claude.ai o el teléfono, según lo que informa Claude Code.
+function estadoRemoto() {
+  if (actual.viva?.url) return { titulo: 'Conectado', detalle: actual.viva.url, activo: true };
+  const remota = actual.cliId && (data.remoto?.sesiones ?? []).find((otra) => otra.sessionId === actual.cliId);
+  if (remota?.url) return { titulo: 'Conectado', detalle: remota.url, activo: true };
+  return { titulo: 'Sin conectar', detalle: 'Abrir Control remoto', activo: false };
+}
+
+function pintarInicioPanel(cuerpo) {
+  cuerpo.classList.add('code-panel-inicio');
+  const { titulo, detalle, activo } = estadoRemoto();
+  cuerpo.replaceChildren(
+    data.variante !== 'distribuible' && h('section', { class: 'code-entorno', 'aria-label': 'Entorno' },
+      h('h3', {}, 'Entorno'),
+      h('button', { class: 'code-entorno-fila', type: 'button', title: detalle, onclick: () => openRemote({ carpeta: actual.carpeta }) },
+        icon('remoto'), h('span', {}, 'Remote Control'), h('small', { class: activo ? 'activo' : '' }, titulo))),
+    h(
+      'nav',
+      { class: 'code-panel-lanzador', 'aria-label': 'Herramientas del panel' },
+      ...herramientasPanel().map(({ id, icono, label, atajo }) =>
+        h(
+          'button',
+          { class: 'code-panel-opcion', type: 'button', data: { panel: id }, onclick: () => abrirHerramientaPanel(id) },
+          icon(icono, 'code-panel-opcion-icono'),
+          h('span', { class: 'code-panel-opcion-label' }, label),
+          h('span', { class: 'code-panel-atajo' }, atajo),
+        )),
+    ),
+  );
+}
+
 function dibujarPanel(forzar = false) {
   if (!actual) {
     if (forzar) toast('Abre o crea una sesión para usar el panel.');
@@ -596,36 +703,33 @@ function dibujarPanel(forzar = false) {
   panelAbierto = true;
   panelEl.hidden = false;
   document.body.classList.add('con-panel-code');
-  const tabs = [
-    ['archivos', 'archivo', 'Archivos'],
-    ['cambios', 'cambios', 'Cambios'],
-    ['terminal', 'terminal', 'Terminal'],
-    ...(enPanel ? [] : [['navegador', 'web', 'Navegador']]),
-    ['lateral', 'comentarios', 'Chat lateral'],
-  ];
+  pintarBotonPanel();
+  const activo = HERRAMIENTAS_PANEL.find(({ id }) => id === panelTipo)
+    ?? (panelTipo === 'lateral' ? { label: 'Chat lateral' } : null);
   const cuerpo = h('div', { class: 'code-panel-body' });
+  const botonMas = h(
+    'button',
+    { class: 'icon-btn code-panel-mas', id: 'code-panel-mas', type: 'button', title: 'Agregar', 'aria-label': 'Agregar', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    icon('mas'),
+  );
+  botonMas.addEventListener('click', () => openMenu(botonMas, menuPanel(), { className: 'panel-menu' }));
   panelEl.replaceChildren(
     h(
       'header',
-      { class: 'artifact-head code-panel-head' },
-      h(
-        'div',
-        { class: 'tabs' },
-        ...tabs.map(([id, icono, label]) =>
-          h('button', { class: 'tab', 'aria-pressed': String(panelTipo === id), title: label, onclick: () => { panelTipo = id; dibujarPanel(true); } }, icon(icono), h('span', {}, label)),
-        ),
-      ),
-      iconButton('cerrar', 'Cerrar panel', cerrarPanel),
+      { class: `artifact-head code-panel-head${activo ? ' code-panel-head--activo' : ''}` },
+      botonMas,
+      activo && h('h2', { class: 'code-panel-titulo clip' }, activo.label),
+      activo && iconButton('cerrar', 'Cerrar panel', cerrarPanel, 'icon-btn code-panel-cerrar'),
     ),
     cuerpo,
   );
-  if (!panelTipo) panelTipo = 'archivos';
   if (panelTipo === 'archivos') pintarArchivos(cuerpo);
   if (panelTipo === 'cambios') pintarCambios(cuerpo);
   if (panelTipo === 'terminal') pintarTerminal(cuerpo);
   if (panelTipo === 'navegador') pintarNavegador(cuerpo);
   else ubicarNavegadores(null);
   if (panelTipo === 'lateral') pintarLateral(cuerpo);
+  if (!panelTipo) pintarInicioPanel(cuerpo);
 }
 
 function cerrarPanel() {
@@ -635,6 +739,7 @@ function cerrarPanel() {
   panelEl.replaceChildren();
   ubicarNavegadores(null);
   document.body.classList.remove('con-panel-code');
+  pintarBotonPanel();
 }
 
 function alternarPanel(tipo) {
@@ -644,6 +749,19 @@ function alternarPanel(tipo) {
   }
   if (panelAbierto && panelTipo === tipo) return cerrarPanel();
   panelTipo = tipo;
+  dibujarPanel(true);
+}
+
+function alternarBarraPanel() {
+  if (!actual) {
+    toast('Abre o crea una sesión para usar el panel.');
+    return;
+  }
+  if (panelAbierto) {
+    cerrarPanel();
+    return;
+  }
+  panelTipo = null;
   dibujarPanel(true);
 }
 
@@ -883,7 +1001,7 @@ async function pintarLateral(cuerpo) {
     if (abajo) hilo.scrollTop = hilo.scrollHeight;
   };
   campo.addEventListener('keydown', async (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    if (!esEnvio(event)) return;
     event.preventDefault();
     const texto = campo.value.trim();
     if (!texto || lateral.enCurso) return;
@@ -945,7 +1063,7 @@ prompt.addEventListener('keydown', (event) => {
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
     return;
   }
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  if (!esEnvio(event)) return;
   event.preventDefault();
   enviarTexto(prompt.value);
 });
@@ -1038,11 +1156,12 @@ window.addEventListener('code-open', (event) => { if (event.detail) abrirSesion(
 
 window.addEventListener('code-orden', async ({ detail }) => {
   const { orden, valor } = detail;
-  if (orden === 'cerrar-code') {
+  if (orden === 'cerrar-code' && panelAbierto) cerrarPanel();
+  else if (orden === 'cerrar-code') {
     if (actual) showHome();
     else openMode('chat');
   }
-  if (orden === 'panel') alternarPanel(panelTipo ?? 'archivos');
+  if (orden === 'panel') alternarBarraPanel();
   if (orden === 'panel-archivos') alternarPanel('archivos');
   if (orden === 'panel-cambios') alternarPanel('cambios');
   if (orden === 'panel-terminal') alternarPanel('terminal');
@@ -1050,6 +1169,9 @@ window.addEventListener('code-orden', async ({ detail }) => {
   if (orden === 'chat-lateral') alternarPanel('lateral');
   if (orden === 'abrir-carpeta') pickFolder();
   if (orden === 'abrir-archivo') alternarPanel('archivos');
+  if (orden === 'subir') fileInput.click();
+  if (orden === 'crear-igual') nuevaSesionEn(actual?.arbol?.raiz ?? actual?.carpeta ?? carpetaElegida());
+  if (orden === 'detener' && actual && enCurso) attempt('codigo:detener', actual.id);
   if (orden === 'control-remoto') openRemote({ carpeta: actual?.carpeta ?? carpetaElegida() });
   if (orden === 'ventana-nueva') {
     if (actualId) request('ventana:nueva', { modo: 'code', id: actualId });
@@ -1074,6 +1196,7 @@ window.rusty.alAvanceCodigo((id, sesion, live) => {
     actual = sesion;
     enCurso = live;
     renderMensajes();
+    if (termino && sesion.noLeido) leida(id);
     if (termino) mostrarEscrito(sesion);
     if (panelAbierto && panelTipo === 'cambios' && (termino || JSON.stringify(sesion.pr) !== prPintado)) dibujarPanel();
     prPintado = JSON.stringify(sesion.pr);

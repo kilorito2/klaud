@@ -1,11 +1,13 @@
 // Cuadro de texto del chat: mensaje, adjuntos, proyecto, modelo y herramientas.
 import { readFiles, recibirArchivos, verPendientes } from './adjuntos.js';
 import { t } from './idioma.js';
-import { attempt, data, findChat, findProject, navigate, onData, onRoute, refresh, request, route } from './store.js';
+import { attempt, data, esEnvio, findChat, findProject, navigate, onData, onRoute, refresh, request, route } from './store.js';
 import { openSettings } from './settings.js';
 import { newProject } from './projects.js';
 import { $, h, icon, iconButton, openMenu, toast } from './ui.js';
 import { menusDelChat } from './elegidos.js';
+import { conCreditos } from './modelo.js';
+import { textoAtajo } from './atajos.js';
 
 const box = $('#chat-box');
 const input = $('#prompt-chat');
@@ -26,6 +28,8 @@ const TOOLS = [
   { id: 'web', label: 'Buscar en la web', detail: 'Busca siempre antes de responder' },
   { id: 'ninguna', label: 'Sin herramientas', detail: 'Responde solo con lo que sabe' },
 ];
+
+const EXTENSIONES = { html: 'html', react: 'jsx', markdown: 'md', svg: 'svg', mermaid: 'mmd' };
 
 let attachments = [];
 let uploading = 0;
@@ -103,6 +107,12 @@ async function addFiles(files) {
   input.focus();
 }
 
+// El contenido del artefacto va como un archivo más del mensaje.
+async function adjuntarArtefacto(id) {
+  const artefacto = await attempt('artefacto:abrir', id);
+  if (artefacto) addFiles([new File([artefacto.contenido], `${artefacto.titulo.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'artefacto'}.${EXTENSIONES[artefacto.tipo] ?? 'txt'}`)]);
+}
+
 fileInput.addEventListener('change', async () => {
   const files = [...fileInput.files];
   fileInput.value = '';
@@ -151,7 +161,7 @@ async function submit() {
 
 input.addEventListener('input', updateComposer);
 input.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  if (!esEnvio(event)) return;
   event.preventDefault();
   submit();
 });
@@ -170,8 +180,14 @@ export function startDraft({ text, project = null } = {}) {
 
 $('#btn-add').addEventListener('click', (event) =>
   openMenu(event.currentTarget, [
-    { label: 'Agregar archivos o fotos', icon: 'archivo', action: () => fileInput.click() },
+    { label: 'Agregar archivos o fotos', icon: 'archivo', shortcut: textoAtajo('subir'), action: () => fileInput.click() },
+    ...(data.artefactos.length ? [{ label: 'Artefactos', icon: 'biblioteca', submenu: [
+      { heading: 'Adjuntar un artefacto' },
+      ...data.artefactos.slice(0, 12).map((artefacto) => ({ label: artefacto.titulo, propio: true, action: () => adjuntarArtefacto(artefacto.id) })),
+      'hr', { label: 'Volver', back: true },
+    ] }] : []),
     { label: 'Elegir proyecto', icon: 'proyectos', action: () => openProjectMenu() },
+    { label: 'Agregar carpeta…', icon: 'carpeta', action: async () => { const project = await importFolder(); if (project) chooseProject(project.id); } },
     ...menusDelChat(),
     'hr',
     { label: 'Administrar plugins', icon: 'plugins', action: () => navigate('plugins') },
@@ -232,11 +248,15 @@ modelButton.addEventListener('click', () =>
       action: () => attempt('ajustes:cambiar', { modelo: id }),
     })),
     'hr',
-    { heading: 'Esfuerzo' },
-    ...data.esfuerzos.map(({ id, nombre }) => ({
-      label: nombre, checked: id === data.ajustes.esfuerzo,
-      action: () => attempt('ajustes:cambiar', { esfuerzo: id }),
-    })),
+    { label: 'Esfuerzo', shortcut: t(data.esfuerzos.find(({ id }) => id === data.ajustes.esfuerzo)?.nombre), submenu: [
+      { heading: 'Esfuerzo' },
+      ...data.esfuerzos.map(({ id, nombre }) => ({
+        label: nombre, checked: id === data.ajustes.esfuerzo,
+        action: () => attempt('ajustes:cambiar', { esfuerzo: id }),
+      })),
+      'hr', { label: 'Volver', back: true },
+    ] },
+    ...(data.modelos.some(({ id }) => conCreditos(id)) && data.ajustes.modoAcceso !== 'api' ? [{ nota: 'Fable está incluido en los planes Max y Ultra. Con el plan Pro usa créditos aparte.' }] : []),
   ]),
 );
 

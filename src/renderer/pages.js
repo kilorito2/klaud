@@ -44,8 +44,9 @@ function projectsPage() {
   });
   const ordenar = iconButton('cambios', 'Ordenar proyectos', () =>
     openMenu(ordenar, [
-      { label: 'Más recientes', icon: 'refrescar', action: () => { proyectosOrden = 'recientes'; redibujar(); } },
-      { label: 'Nombre (A–Z)', icon: 'proyectos', action: () => { proyectosOrden = 'nombre'; redibujar(); } },
+      ...[['recientes', 'Última actualización'], ['creacion', 'Fecha de creación'], ['nombre', 'Alfabético']].map(([id, label]) => ({
+        label, checked: proyectosOrden === id, action: () => { proyectosOrden = id; redibujar(); },
+      })),
     ]),
   );
   ordenar.dataset.orden = proyectosOrden;
@@ -75,7 +76,7 @@ function projectsPage() {
   }
   const lista = [...data.proyectos].sort((a, b) => (proyectosOrden === 'nombre'
     ? String(a.nombre).localeCompare(String(b.nombre), 'es', { sensitivity: 'base' })
-    : (b.modificado ?? 0) - (a.modificado ?? 0)));
+    : proyectosOrden === 'creacion' ? (b.creado ?? 0) - (a.creado ?? 0) : (b.modificado ?? 0) - (a.modificado ?? 0)));
   requestAnimationFrame(() => {
     filtrarProyectos();
     if (proyectosBuscando) page.querySelector('.proj-search input')?.focus();

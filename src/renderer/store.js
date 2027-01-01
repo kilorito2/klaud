@@ -23,6 +23,10 @@ export async function attempt(channel, value) {
 export const data = await request('datos:todo');
 await fijarIdioma(data.ajustes.idioma ?? 'es', { marcaPropia: data.variante === 'distribuible' });
 
+// La tecla que envía un mensaje, según lo elegido en Atajos de teclado.
+export const esEnvio = (event) => event.key === 'Enter' && !event.isComposing
+  && (data.ajustes.enterNuevaLinea ? event.ctrlKey || event.metaKey : !event.shiftKey);
+
 const dataListeners = [];
 export const onData = (listener) => dataListeners.push(listener);
 

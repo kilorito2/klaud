@@ -211,7 +211,7 @@ const entorno = {
 };
 // El entorno del agente puede traer ELECTRON_RUN_AS_NODE=1, que impide abrir Electron como app.
 delete entorno.ELECTRON_RUN_AS_NODE;
-const child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`, '--disable-features=CalculateNativeWinOcclusion'], {
+const child = spawn(rutaElectron(), [root, `--remote-debugging-port=${debugPort}`, '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], {
   cwd: root,
   env: entorno,
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -367,8 +367,14 @@ try {
   const masDeCode = await page.eval(`document.querySelector('#flyout-items').innerText`);
   assert.ok(masDeCode.includes('Programadas') && masDeCode.includes('Explorar') && !masDeCode.includes('Claude Duet'), masDeCode);
   await page.click('#flyout-items .side-item[data-id="programadas"]');
-  await page.see('Nueva tarea');
-  await page.clickTexto('#view-page button', 'Nueva tarea');
+  await until('botón Crear tarea', async () => page.eval(`Boolean(document.querySelector('#view-page .lib-crear'))`));
+  await page.click('#view-page .lib-crear');
+  await page.clickTexto('#menu button', 'Empezar con una plantilla');
+  await page.clickTexto('#menu button', 'Repaso de la semana');
+  assert.equal(await page.eval(`(() => { const d = document.querySelector('.tarea-dialog'); const v = [d.querySelector('input.field').value, new Date(d.querySelector('[type=datetime-local]').value).getDay(), d.querySelector('select').value].join('|'); d.close(); return v; })()`), 'Repaso de la semana|5|semanal');
+  await until('formulario anterior cerrado', async () => page.eval(`!document.querySelector('.tarea-dialog')`));
+  await page.click('#view-page .lib-crear');
+  await page.clickTexto('#menu button', 'Configurar manualmente');
   await until('diálogo de tarea', async () => page.eval(`Boolean(document.querySelector('.tarea-dialog[open]'))`));
   const cuando = new Date(Date.now() + 3600_000).toISOString();
   await page.eval(`(() => {
@@ -614,25 +620,61 @@ try {
   await until('menú de comandos desde +', async () => page.eval(`document.querySelector('.comandos').hidden === false && document.querySelector('#prompt-code').value === '/'`));
   await page.fill('#prompt-code', '');
 
-  paso('Panel de Código: Archivos, Terminal, Cambios y Navegador');
+  paso('Panel de Código: inicio con +, Archivos, Terminal, Cambios y Navegador');
   await page.click('#btn-panel');
-  await until('panel abierto en Archivos', async () => page.eval(`!document.querySelector('#code-panel').hidden && document.querySelector('#code-panel').innerText.includes('Archivos')`));
+  await until('panel abierto en el inicio', async () => page.eval(`!document.querySelector('#code-panel').hidden && Boolean(document.querySelector('#code-panel .code-panel-lanzador'))`));
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll('.code-panel-opcion')].map((b) => [b.dataset.panel, b.querySelector('.code-panel-opcion-label').textContent, b.querySelector('.code-panel-atajo').textContent])`),
+    [
+      ['cambios', 'Cambios', 'Ctrl+Mayús+D'],
+      ['navegador', 'Navegador', 'Ctrl+Mayús+B'],
+      ['archivos', 'Archivos', 'Ctrl+Mayús+F'],
+      ['terminal', 'Terminal', 'Ctrl+\\'],
+    ],
+  );
+  assert.equal(await page.eval(`document.querySelector('.code-entorno-fila').innerText.replace(/\\s+/g, ' ').trim()`), 'Remote Control Sin conectar');
+  await foto(page, '09-code-panel-inicio');
+  await page.click('#code-title');
+  await until('menú de la sesión', async () => page.eval(`['Abrir en', 'Marcar como no leído', 'Copiar ID de sesión', 'Bifurcar', 'Modo de permisos', 'Archivar'].every((texto) => document.querySelector('#menu').innerText.includes(texto))`));
+  await foto(page, '35-code-menu-sesion');
+  await page.eval(`document.querySelector('#menu').hidePopover()`);
+  await page.click('#code-panel-mas');
+  await until('menú + del panel', async () => page.eval(`Boolean(document.querySelector('.flyout.menu.panel-menu:popover-open'))`));
+  assert.deepEqual(
+    await page.eval(`[...document.querySelectorAll('.flyout.menu.panel-menu:popover-open .side-item')].map((b) => b.innerText.replace(/\\s+/g, ' ').trim())`),
+    ['Cambios Ctrl+Mayús+D', 'Navegador Ctrl+Mayús+B', 'Archivos Ctrl+Mayús+F', 'Terminal Ctrl+\\'],
+  );
+  await foto(page, '09a-code-panel-menu');
+  await page.clickTexto('.flyout.menu.panel-menu .side-item', 'Archivos');
+  await until('Archivos abierto desde +', async () => page.eval(`document.querySelector('#code-panel .code-panel-titulo')?.textContent === 'Archivos' && Boolean(document.querySelector('#code-panel .file-row'))`));
   await page.see('nota.txt');
   await foto(page, '09-code-panel-archivos');
   await page.clickTexto('#code-panel .file-row', 'nota.txt');
   await page.see('hola mundo modificado');
-  await page.clickTexto('#code-panel .tab', 'Terminal');
+  const elegirPanel = async (nombre) => {
+    await page.click('#code-panel-mas');
+    await until(`menú + para ${nombre}`, async () => page.eval(`Boolean(document.querySelector('.flyout.menu.panel-menu:popover-open'))`));
+    await page.clickTexto('.flyout.menu.panel-menu .side-item', nombre);
+  };
+  await elegirPanel('Terminal');
+  await until('Terminal abierto desde +', async () => page.eval(`Boolean(document.querySelector('#code-panel .terminal-input input'))`));
   await page.fill('.terminal-input input', 'echo hola-desde-terminal');
   await page.eval(`(() => { const el = document.querySelector('.terminal-input input'); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
   await page.see('hola-desde-terminal');
   await page.see('listo');
-  await page.clickTexto('#code-panel .tab', 'Cambios');
+  await elegirPanel('Cambios');
   await until('cambios de Git', async () => page.eval(`document.querySelector('#code-panel').innerText.includes('nota.txt') && (document.querySelector('#code-panel').innerText.includes(' M nota.txt') || document.querySelector('#code-panel').innerText.includes('no es un repositorio'))`), 15_000);
   await foto(page, '10-code-panel-cambios');
-  await page.clickTexto('#code-panel .tab', 'Navegador');
+  await elegirPanel('Navegador');
   await until('navegador integrado', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-browser'))`));
   await page.click('#code-panel button[title="Cerrar panel"]');
   await until('panel cerrado', async () => page.eval(`document.querySelector('#code-panel').hidden === true`));
+  await page.click('#btn-panel');
+  await until('panel reabierto en el inicio', async () => page.eval(`Boolean(document.querySelector('#code-panel .code-panel-lanzador'))`));
+  await page.click('.code-panel-opcion[data-panel="terminal"]');
+  await until('Terminal abierto desde el inicio', async () => page.eval(`Boolean(document.querySelector('#code-panel .terminal-input input'))`));
+  await page.click('#btn-panel');
+  await until('panel cerrado con el botón de la barra', async () => page.eval(`document.querySelector('#code-panel').hidden === true && document.querySelector('#btn-panel').getAttribute('aria-expanded') === 'false'`));
 
   paso('Modo Código: error controlado de la CLI y nueva sesión');
   await page.click('#btn-code-new');
@@ -936,8 +978,8 @@ try {
   await until('estado sin resultados en Proyectos', async () => page.eval(`[...document.querySelectorAll('#view-page .card[data-buscar]')].every((e) => e.hidden) && !document.querySelector('.proj-sin-resultados')?.hidden`));
   await page.fill('.proj-search input', '');
   await page.click('#view-page button[title="Ordenar proyectos"]');
-  await until('menú de orden de proyectos', async () => page.eval(`document.querySelector('#menu').matches(':popover-open') && document.querySelector('#menu').innerText.includes('Nombre (A–Z)')`));
-  await page.clickTexto('#menu button', 'Nombre (A–Z)');
+  await until('menú de orden de proyectos', async () => page.eval(`document.querySelector('#menu').matches(':popover-open') && document.querySelector('#menu').innerText.includes('Alfabético')`));
+  await page.clickTexto('#menu button', 'Alfabético');
   await until('proyectos ordenados por nombre', async () => page.eval(`(() => { const b = document.querySelector('#view-page button[title="Ordenar proyectos"]'); const t = [...document.querySelectorAll('#view-page .card[data-buscar] b')].map((e) => e.innerText); return Boolean(b) && b.dataset.orden === 'nombre' && t.length >= 1 && [...t].sort((a, c) => a.localeCompare(c, 'es', { sensitivity: 'base' })).every((v, i) => v === t[i]); })()`));
   await page.click('#view-page button[title="Buscar proyectos"]');
   await page.click('#btn-profile');

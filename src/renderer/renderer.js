@@ -400,6 +400,54 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !findBar.hidden && document.activeElement !== findInput) closeFind();
 });
 
+// Esc detiene la respuesta, si no hay nada abierto que cerrar primero.
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !findBar.hidden) return;
+  if (document.querySelector('dialog[open], :popover-open:not(#toast)') || document.activeElement?.closest('.editing, .code-panel, .artifact-panel')) return;
+  const detener = document.querySelector(route().mode === 'code' ? '#code-stop' : '#btn-stop');
+  if (detener?.checkVisibility()) { event.preventDefault(); detener.click(); }
+});
+
+/* ---------- Moverse sin el mouse ---------- */
+
+// Los chats y sesiones por los que se pasó, del último al primero.
+let vistos = [];
+let quieto = null;
+const abiertoAhora = () => (route().mode === 'code' ? { modo: 'code', id: document.body.dataset.sesion } : route().view === 'chat' ? { modo: 'chat', id: route().id } : {});
+const existe = ({ modo, id }) => (modo === 'code' ? data.codigo?.sesiones ?? [] : data.chats).some((otro) => otro.id === id);
+function anotarVisto() {
+  const actual = abiertoAhora();
+  // Mientras se recorre la lista con Ctrl+Tab no se reordena.
+  if (!actual.id || quieto) return;
+  vistos = [actual, ...vistos.filter(({ id }) => id !== actual.id)].slice(0, 30);
+}
+const irA = ({ modo, id }) => (modo === 'code' ? window.dispatchEvent(new CustomEvent('code-open', { detail: id })) : navigate('chat', id));
+function cambiarReciente(paso) {
+  anotarVisto();
+  const lista = vistos.filter(existe);
+  if (lista.length < 2) return;
+  const desde = lista.findIndex(({ id }) => id === abiertoAhora().id);
+  clearTimeout(quieto);
+  quieto = setTimeout(() => { quieto = null; anotarVisto(); }, 1500);
+  irA(lista.at((desde + paso) % lista.length));
+}
+function cambiarFijado() {
+  const lista = [...data.chats.filter(({ fijado }) => fijado).map(({ id }) => ({ modo: 'chat', id })), ...(data.codigo?.sesiones ?? []).filter(({ fijado, archivada }) => fijado && !archivada).map(({ id }) => ({ modo: 'code', id }))];
+  if (lista.length === 0) return toast('No hay nada fijado.');
+  irA(lista[(lista.findIndex(({ id }) => id === abiertoAhora().id) + 1) % lista.length]);
+}
+onRoute(anotarVisto);
+new MutationObserver(anotarVisto).observe(document.body, { attributeFilter: ['data-sesion'] });
+
+function enfocarArea(paso) {
+  const areas = [['#sidebar', 'button, input'], ['#app', 'textarea, input, button'], ['#artifact-panel', 'button'], ['#code-panel', 'button']]
+    .map(([area, dentro]) => ({ area: $(area), foco: [...($(area)?.querySelectorAll(dentro) ?? [])].find((el) => el.checkVisibility() && !el.disabled) }))
+    .filter(({ area, foco }) => area?.checkVisibility() && foco);
+  if (areas.length === 0) return;
+  const ahora = areas.findIndex(({ area }) => area.contains(document.activeElement));
+  areas.at((ahora + (ahora < 0 && paso < 0 ? 0 : paso)) % areas.length).foco.focus();
+}
+
 /* ---------- Atajos de una sola tecla ---------- */
 
 window.addEventListener('keydown', (event) => {
@@ -420,40 +468,11 @@ window.addEventListener('keydown', (event) => {
 
 /* ---------- Diálogos de ayuda ---------- */
 
-function mostrarAtajos() {
-  const filas = [
-    ['Cualquier letra', 'Empezar a escribir un mensaje'],
-    ['/', 'Buscar'],
-    ['Ctrl+N', 'Nueva sesión de chat'],
-    ['Ctrl+,', 'Configuración'],
-    ['Ctrl+K / Ctrl+Shift+K', 'Buscar chats, proyectos, artefactos, sesiones de código y tareas'],
-    ['Ctrl+B', 'Mostrar u ocultar la barra lateral'],
-    ['Ctrl+.', 'Panel lateral (artefacto o panel de código)'],
-    ['Ctrl+Shift+F / D / B', 'Panel de Archivos, Cambios o Navegador en modo Código'],
-    ['Ctrl+\\', 'Panel de Terminal en modo Código'],
-    ['Ctrl+F / F3 / Shift+F3', 'Buscar en la conversación'],
-    ['Ctrl+0 / Ctrl+= / Ctrl+-', 'Tamaño real, acercar y alejar'],
-    ['Ctrl+; (Ctrl+ñ) o /btw', 'Chat lateral: preguntar sin sumar nada a la sesión'],
-    ['Alt+clic en la lista', 'Abrir al lado, en vista dividida'],
-    ['Ctrl+Alt+W', 'Cerrar la vista dividida'],
-    ['Ctrl+W', 'Cerrar la sesión de código abierta'],
-    ['Ctrl+Shift+T', 'Reabrir el último chat cerrado'],
-    ['Control+Alt+T', 'Abrir o cerrar la ventana rápida (configurable)'],
-    ['F11', 'Pantalla completa'],
-    ['F5', 'Recargar'],
-    ['Ctrl+Shift+I', 'Herramientas de desarrollo'],
-    ['Ctrl+Shift+N', 'Abrir en una ventana nueva'],
-  ];
-  const dialog = createDialog(
-    'Atajos de teclado',
-    h('ul', { class: 'rows shortcuts' }, ...filas.map(([tecla, accion]) => h('li', { class: 'row' }, h('kbd', {}, tecla), h('span', {}, accion)))),
-    { className: 'shortcuts-dialog' },
-  );
-  showDialog(dialog);
-}
+const mostrarAtajos = () => openSettings(undefined, 'atajos');
 
 function mostrarCambios() {
   const novedades = [
+    ['Atajos a tu gusto y menús nuevos', 'Escribí en Atajos de teclado cuál querés para cada acción. Los chats y las sesiones se marcan como no leídos, se bifurcan y muestran qué está esperando.'],
     ['Instalador y actualizaciones', 'Rusty ya se instala como cualquier programa, puede iniciarse con Windows en la bandeja y avisa cuando hay una versión nueva. Nunca la instala sin que lo pidas.'],
     ['Avisos de Windows', 'Te avisa cuando Claude pide permiso, hace una pregunta, termina, o cuando corre o falla una tarea programada. Se eligen en Configuración → Notificaciones, con horas de silencio.'],
     ['Conectores con inicio de sesión', 'Los conectores remotos que piden una cuenta se conectan desde tu navegador y la sesión queda cifrada en esta computadora.'],
@@ -503,6 +522,21 @@ window.rusty.alOrdenar(async (orden, valor) => {
   else if (orden === 'buscar') openSearch();
   else if (orden === 'configuracion') openSettings();
   else if (orden === 'atajos') mostrarAtajos();
+  else if (orden === 'reciente') cambiarReciente(valor);
+  else if (orden === 'fijado') cambiarFijado();
+  else if (orden === 'area') enfocarArea(valor);
+  else if (orden === 'otro-modo') openMode(esCodigo ? 'chat' : 'code');
+  else if (orden === 'subir') {
+    if (esCodigo) alCodigo();
+    else $('#file-input').click();
+  } else if (orden === 'crear-igual') {
+    if (esCodigo) alCodigo();
+    else startDraft({ project: data.chats.find((chat) => chat.id === route().id)?.proyecto ?? null });
+  } else if (orden === 'mover-principal') {
+    const { modo, id } = abiertoAhora();
+    if (!id) return toast('Abre un chat o una sesión para moverlos.');
+    if (await attempt('ventana:mover-principal', { modo, id }) === false) toast('Ya está en la ventana principal.');
+  }
   else if (orden === 'cambios') mostrarCambios();
   else if (orden === 'comentarios') abrirComentarios();
   else if (orden === 'cerrar-division') {
@@ -644,7 +678,6 @@ request('sistema:info').then((info) => {
 // La ventana de Configuración puede pedir cambiar de sección o abrir los atajos
 // sin depender de imports circulares entre módulos del renderer.
 window.addEventListener('rusty-config', (evento) => openSettings(undefined, evento.detail?.seccion));
-window.addEventListener('rusty-atajos', () => mostrarAtajos());
 
 // Importación automática de Claude (migración local o ZIP del export en Descargas).
 window.rusty.alImportarClaude(async (resultado) => {

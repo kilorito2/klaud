@@ -146,7 +146,8 @@ function bloquesVisibles(turno) {
   return visibles;
 }
 
-const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr }) => ({
+const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido }) => ({
+  noLeido: Boolean(noLeido),
   id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
   enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id),
   cliId: cliId ?? null, esperando: permisos.has(id),
@@ -663,6 +664,7 @@ async function ejecutar(sesion, turno, contenido, cortar) {
   }
   enCurso.delete(sesion.id);
   sesion.modificado = Date.now();
+  sesion.noLeido = true; // La ventana que la está mostrando la marca leída enseguida.
   guardarSesion(sesion);
   mostrarAvance(sesion);
   avisarCambio();
@@ -886,8 +888,14 @@ async function eliminar(id) {
   return { aviso: await quitarArbol(sesion).catch((error) => error.message) };
 }
 
-async function cambiar({ id, titulo, fijado, archivada }) {
+async function cambiar({ id, titulo, fijado, archivada, noLeido }) {
   const sesion = obtener(id);
+  // Leer no es trabajar en ella: no la mueve de lugar en la lista.
+  if (typeof noLeido === 'boolean') {
+    sesion.noLeido = noLeido;
+    guardarSesion(sesion);
+    return verSesion(sesion);
+  }
   if (archivada === true && enCurso.has(id)) throw new Error('Espera a que termine la respuesta, o detenla.');
   if (typeof titulo === 'string' && titulo.trim()) sesion.titulo = titulo.trim().slice(0, 120);
   if (typeof fijado === 'boolean') sesion.fijado = fijado;
@@ -896,6 +904,28 @@ async function cambiar({ id, titulo, fijado, archivada }) {
   guardarSesion(sesion);
   const aviso = archivada === true ? await quitarArbol(sesion).catch((error) => error.message) : null;
   return { ...verSesion(sesion), aviso };
+}
+
+// Otra sesión con la misma conversación hasta acá. La copia la hace el SDK de Claude Code en su carpeta.
+async function bifurcar(id) {
+  const sesion = obtener(id);
+  sincronizarTranscripcion(sesion);
+  if (enCurso.has(id) || vivas.get(id)?.estado === 'busy') throw new Error('Espera a que termine la respuesta, o detenla.');
+  if (sesion.arbol) throw new Error('Una sesión con worktree no se puede bifurcar: las dos trabajarían sobre la misma copia.');
+  if (!sesion.cliId) throw new Error('Todavía no hay una conversación para bifurcar.');
+  const titulo = `${sesion.titulo.slice(0, 100)} (bifurcación)`;
+  const { forkSession } = await import('@anthropic-ai/claude-agent-sdk');
+  const { sessionId } = await forkSession(sesion.cliId, { title: titulo }).catch((error) => {
+    throw new Error(`Claude Code no pudo bifurcar la sesión: ${error.message}`);
+  });
+  const ahora = Date.now();
+  const plana = JSON.parse(JSON.stringify(sesionPlana(sesion)));
+  for (const mensaje of plana.mensajes) if (mensaje.adjuntos) mensaje.adjuntos = mensaje.adjuntos.map(datosRusty.copiarAdjunto);
+  for (const clave of ['pr', 'sugerencia', 'archivoCli', 'cliNuevo']) delete plana[clave];
+  const copia = { ...plana, id: randomUUID(), titulo, cliId: sessionId, importada: false, fijado: false, archivada: false, noLeido: false, creado: ahora, modificado: ahora };
+  sesiones.set(copia.id, copia);
+  guardarSesion(copia);
+  return verSesion(copia);
 }
 
 async function elegirCarpeta(win) {
@@ -1476,7 +1506,7 @@ module.exports = {
   ajustar, verContexto, modelos, ESFUERZOS, TAMANIOS,
   responder, lateral, pr, infoGit, estadoSandbox,
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
-  iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar,
+  iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, ejecutarComando, cambiosGit,
   importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,
   aplicarTitulosOficiales,

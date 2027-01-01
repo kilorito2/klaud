@@ -4,7 +4,7 @@ import { chatMenu } from './chat-actions.js';
 import { locale } from './idioma.js';
 import { conFoco, desplegable, empty, redibujar } from './pagina.js';
 import { PLANTILLAS, PROPIA, usarPlantilla } from './plantillas.js';
-import { fmtFecha, REPETIR, tareaDialog } from './programadas.js';
+import { fmtFecha, menuCrearTarea, REPETIR, tareaDialog } from './programadas.js';
 import { attempt, data, navigate, route } from './store.js';
 import { confirmDialog, h, icon, iconButton, openMenu, timeAgo } from './ui.js';
 
@@ -211,10 +211,10 @@ function filtros(mode) {
   Object.assign(ordenar.dataset, { foco: 'orden' });
   const verComo = (id, icono, nombre) => h('button', { class: 'icon-btn', title: nombre, ariaLabel: nombre, 'aria-pressed': String(vista === id), onclick: () => elegir({ vista: id }), ...conFoco(`vista-${id}`) }, icon(icono));
   const crear = h('button', { class: 'btn-light lib-crear', onclick: () => {
-    if (tab === 'programadas') tareaDialog();
+    if (tab === 'programadas') menuCrearTarea(crear);
     else if (mode === 'code') window.dispatchEvent(new CustomEvent('code-new'));
     else openMenu(crear, [...PLANTILLAS, PROPIA].map((plantilla) => ({ label: plantilla.label, icon: plantilla.icon, action: () => usarPlantilla(plantilla) })));
-  } }, 'Crear', mode === 'chat' && tab !== 'programadas' && icon('abajo'));
+  } }, 'Crear', (mode === 'chat' || tab === 'programadas') && icon('abajo'));
   return h('div', { class: 'lib-filtros' },
     tab === 'artefactos' && desplegable(tipos, tipo, (id) => elegir({ tipo: id }), openMenu, 'tipo'),
     tab !== 'programadas' && tab !== 'code' && desplegable(PERSONAS, persona, (id) => elegir({ persona: id }), openMenu, 'persona'),

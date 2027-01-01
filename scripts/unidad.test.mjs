@@ -788,3 +788,37 @@ describe('contexto y modelo en Code', () => {
     assert.deepEqual(lista.find(({ nombre }) => nombre === 'Haiku 4.5').esfuerzos, []);
   });
 });
+
+describe('atajos de teclado', () => {
+  const atajos = pedir('../src/atajos.js');
+  const deId = (propios, id) => atajos.ver(propios).find((accion) => accion.id === id);
+
+  test('ningún atajo original se repite ni pisa uno reservado', () => {
+    const todas = atajos.ACCIONES.flatMap(({ teclas }) => teclas);
+    assert.equal(new Set(todas).size, todas.length);
+    for (const { id, teclas } of atajos.ACCIONES) for (const tecla of teclas) if (tecla !== 'Ctrl+`') assert.deepEqual(Object.keys(atajos.combinar({}, { [id]: tecla })), [id]);
+  });
+  test('se escriben siempre igual y se rechaza lo que no sirve', () => {
+    assert.equal(atajos.normalizar('shift+ctrl+p'), 'Ctrl+Shift+P');
+    assert.equal(atajos.normalizar('Control+Alt+T'), 'Ctrl+Alt+T');
+    assert.equal(atajos.normalizar('F7'), 'F7');
+    for (const malo of ['P', 'Shift+P', 'Ctrl+', 'Ctrl', 'Ctrl+Ctrl+P', 'Super+P', '', null, 'Ctrl+ñ']) assert.equal(atajos.normalizar(malo), null, String(malo));
+  });
+  test('cambiar, quitar y volver al original; sin choques', () => {
+    let propios = atajos.combinar({}, { panel: 'Ctrl+Alt+P' });
+    assert.deepEqual([deId(propios, 'panel').teclas, deId(propios, 'panel').cambiado], [['Ctrl+Alt+P'], true]);
+    assert.throws(() => atajos.combinar(propios, { lateral: 'Ctrl+Alt+P' }), /ya se usa/);
+    assert.throws(() => atajos.combinar(propios, { lateral: 'Ctrl+C' }), /no se puede cambiar/);
+    // El que quedó libre se puede usar en otra acción, y entonces el original no puede volver.
+    propios = atajos.combinar(propios, { lateral: 'Ctrl+.' });
+    assert.throws(() => atajos.combinar(propios, { panel: null }), /ya se usa/);
+    propios = atajos.combinar(propios, { lateral: '' });
+    assert.deepEqual(deId(propios, 'lateral').teclas, []);
+    propios = atajos.combinar(propios, { lateral: null, panel: null });
+    assert.deepEqual(propios, {});
+  });
+  test('un archivo editado a mano no rompe nada', () => {
+    assert.deepEqual(atajos.limpiar({ panel: 'x', nada: 'Ctrl+P', lateral: 'Ctrl+Alt+L', cambios: 4 }), { lateral: 'Ctrl+Alt+L' });
+    assert.deepEqual(atajos.limpiar(null), {});
+  });
+});

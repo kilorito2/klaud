@@ -245,9 +245,14 @@ function seccionTuyos(completa) {
   const lista = tuyos();
   const lee = !distribuible() && (tab !== 'skills' && cuenta === null ? 'Leyendo los conectores de tu cuenta…' : tab !== 'conectores' && local === null ? 'Leyendo los plugins de Claude Code…' : null);
   const algunos = completa ? lista : lista.slice(0, RESUMEN);
+  const cuantas = (parte) => filas(parte.map((pieza) => pieza.fila()));
+  const [piden, andan] = [algunos.filter(({ atencion }) => atencion), algunos.filter(({ atencion }) => !atencion)];
   const cuerpo = [
     problemas(),
-    algunos.length > 0 && filas(algunos.map((pieza) => pieza.fila())),
+    // En la lista completa, lo que pide algo va aparte y primero.
+    ...(completa && piden.length > 0
+      ? [seccion('Necesita atención', null, cuantas(piden)), andan.length > 0 && seccion('Activos', null, cuantas(andan))]
+      : [algunos.length > 0 && cuantas(algunos)]),
     !completa && lista.length > RESUMEN && resto(lista.slice(RESUMEN)),
     lee && cargando(lee),
     algunos.length === 0 && !lee && empty(texto.trim() || mostrar !== 'todo' ? 'No hay nada con esos filtros.' : 'Todavía no agregaste nada.'),

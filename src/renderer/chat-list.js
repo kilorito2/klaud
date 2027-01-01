@@ -1,7 +1,7 @@
 // Fijados y Recientes de la barra lateral.
 import { abrirDividida } from './dividida.js';
 import { chatMenu } from './chat-actions.js';
-import { data, navigate, onData, onRoute, route } from './store.js';
+import { data, navigate, request, onData, onRoute, route } from './store.js';
 import { $, h, iconButton, openMenu } from './ui.js';
 
 const STORAGE_KEY = 'secciones';
@@ -13,8 +13,9 @@ const dot = $('#unread-dot');
 // Como en la oficial, «Fijados» arranca colapsado; la persona lo abre si lo necesita.
 const open = { pinned: false, recent: true, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') };
 
-// Chats que terminaron de responder mientras se miraba otra cosa.
-const unread = new Set();
+// «No leído» se guarda con el chat. Se borra al abrirlo, o si termina de responder mientras se mira.
+const leer = (id) => request('chat:cambiar', { id, noLeido: false }).catch(() => {});
+const mirando = () => (route().mode === 'chat' && route().view === 'chat' ? data.chats.find(({ id }) => id === route().id) : null);
 let wasRunning = new Set();
 
 function createRow(chat) {
@@ -33,7 +34,7 @@ function createRow(chat) {
       'button',
       { class: 'side-item', 'aria-current': current ? 'page' : null, onclick: (event) => (event.altKey ? abrirDividida('chat', chat.id) : navigate('chat', chat.id)) },
       h('span', { class: 'clip', title: chat.titulo, 'data-propio': '' }, chat.titulo),
-      chat.enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : unread.has(chat.id) && h('span', { class: 'side-dot', ariaLabel: 'Respuesta nueva' }),
+      chat.enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : chat.noLeido && h('span', { class: 'side-dot', ariaLabel: 'Respuesta nueva' }),
     ),
     more,
   );
@@ -41,9 +42,12 @@ function createRow(chat) {
 
 function render() {
   const running = new Set(data.chats.filter(({ enCurso }) => enCurso).map(({ id }) => id));
-  for (const id of wasRunning) if (!running.has(id)) unread.add(id);
+  const abierto = mirando();
+  if (abierto?.noLeido && wasRunning.has(abierto.id) && !running.has(abierto.id)) {
+    abierto.noLeido = false;
+    leer(abierto.id);
+  }
   wasRunning = running;
-  if (route().mode === 'chat' && route().view === 'chat') unread.delete(route().id);
 
   for (const [name, { button, list, chats, empty }] of Object.entries(SECTIONS)) {
     const rows = chats();
@@ -51,7 +55,7 @@ function render() {
     list.hidden = !open[name];
     list.replaceChildren(...(rows.length ? rows.map(createRow) : [h('li', { class: 'list-empty' }, empty)]));
   }
-  dot.hidden = open.recent || ![...unread].some((id) => data.chats.some((chat) => chat.id === id));
+  dot.hidden = open.recent || !data.chats.some(({ noLeido, fijado }) => noLeido && !fijado);
 }
 
 for (const [name, { button }] of Object.entries(SECTIONS)) {
@@ -62,5 +66,12 @@ for (const [name, { button }] of Object.entries(SECTIONS)) {
   });
 }
 
-onRoute(render);
+onRoute(() => {
+  const abierto = mirando();
+  if (abierto?.noLeido && !abierto.enCurso) {
+    abierto.noLeido = false;
+    leer(abierto.id);
+  }
+  render();
+});
 onData(render);

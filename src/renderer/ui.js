@@ -96,6 +96,8 @@ export function openMenu(at, items, { className = '' } = {}) {
             role: item.checked === undefined ? 'menuitem' : item.mantener ? 'menuitemcheckbox' : 'menuitemradio',
             'aria-checked': item.checked === undefined ? null : String(item.checked),
             'aria-haspopup': item.submenu ? 'menu' : null,
+            'data-tecla': item.tecla ?? null,
+            disabled: item.disabled ?? false,
             onclick: () => {
               if (item.submenu) {
                 pintar(item.submenu);
@@ -122,7 +124,7 @@ export function openMenu(at, items, { className = '' } = {}) {
           },
           item.icon && icon(item.icon),
           h('span', { class: 'menu-label', 'data-propio': item.propio ? '' : null }, item.label, item.detail && h('small', { 'data-propio': item.detallePropio ? '' : null }, item.detail)),
-          item.shortcut && h('span', { class: 'menu-shortcut' }, item.shortcut),
+          (item.shortcut || item.tecla) && h('span', { class: 'menu-shortcut' }, item.shortcut ?? NOMBRE_TECLA[item.tecla] ?? item.tecla),
           item.submenu && h('span', { class: 'menu-chevron' }, icon('abajo')),
           checkable && (item.checked ? icon('listo', 'menu-check') : h('span', { class: 'menu-check' })),
         );
@@ -150,11 +152,18 @@ export function openMenu(at, items, { className = '' } = {}) {
   menu.querySelector('button')?.focus({ focusVisible: false });
 }
 
+const NOMBRE_TECLA = { Backspace: 'Retroceso' };
+
 menu.addEventListener('keydown', (event) => {
+  // Las opciones con `tecla` se eligen con esa letra, salvo que se esté escribiendo en el buscador del menú.
+  if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.target.matches('input')) {
+    const directa = [...menu.querySelectorAll('[data-tecla]:enabled')].find(({ dataset }) => dataset.tecla.toLowerCase() === event.key.toLowerCase());
+    if (directa) { event.preventDefault(); event.stopPropagation(); directa.click(); return; }
+  }
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   event.preventDefault();
-  const buttons = [...menu.querySelectorAll('button:not([hidden])')];
+  const buttons = [...menu.querySelectorAll('button:enabled:not([hidden])')];
   buttons.at((buttons.indexOf(document.activeElement) + step) % buttons.length).focus();
 });
 
