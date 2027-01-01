@@ -206,7 +206,7 @@ function cerrar() {
 // Con «Crear con Claude», el chat puede dejar la tarea hecha.
 const HERRAMIENTAS = [{
   name: 'crear_tarea_programada',
-  description: 'Crea una tarea programada en Rusty: a cada hora indicada se abre un chat nuevo y se envía el pedido. Úsala solo cuando el usuario confirmó el pedido y los horarios.',
+  description: 'Crea una tarea programada en Clawst: a cada hora indicada se abre un chat nuevo y se envía el pedido. Úsala solo cuando el usuario confirmó el pedido y los horarios.',
   input_schema: {
     type: 'object',
     properties: {
@@ -229,7 +229,7 @@ const HERRAMIENTAS = [{
   atender({ nombre, pedido, horarios }) {
     const tarea = guardar({ nombre, texto: pedido, horarios });
     avisarCambio();
-    return `Tarea «${tarea.nombre}» creada. Próxima ejecución: ${new Date(tarea.proxima).toLocaleString('es')}. Corre solo con Rusty abierto o en la bandeja, y se cambia en Programadas.`;
+    return `Tarea «${tarea.nombre}» creada. Próxima ejecución: ${new Date(tarea.proxima).toLocaleString('es')}. Corre solo con Clawst abierto o en la bandeja, y se cambia en Programadas.`;
   },
 }];
 const ASISTENTE = () => `El usuario quiere crear una tarea programada con tu ayuda. Ahora es ${new Date().toLocaleString('es', { dateStyle: 'full', timeStyle: 'short' })}. Pregunta de a una cosa qué quiere que hagas y cuándo; propón el pedido ya redactado y los horarios, y cuando los confirme créala con crear_tarea_programada.`;

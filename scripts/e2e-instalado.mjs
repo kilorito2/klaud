@@ -17,16 +17,16 @@ if (!trabajo || !instalador || !nueva || existsSync(work)) {
   process.exit(2);
 }
 const ps = (guion) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', guion], { encoding: 'utf8', windowsHide: true }).trim();
-const propios = join(process.env.APPDATA, 'Rusty API');
-const registrada = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName -like 'Rusty API*' }).DisplayVersion");
+const propios = join(process.env.APPDATA, 'Clawst API');
+const registrada = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName -like 'Clawst API*' }).DisplayVersion");
 const arranque = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'com.rusty.api'");
 if (registrada() || existsSync(propios)) {
-  console.error('Ya tenés Rusty API instalada o con datos: no la toco.');
+  console.error('Ya tenés Clawst API instalada o con datos: no la toco.');
   process.exit(2);
 }
 mkdirSync(work);
 const destino = join(work, 'app');
-const exe = join(destino, 'Rusty API.exe');
+const exe = join(destino, 'Clawst API.exe');
 const version = () => ps(`(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`);
 const abiertos = () => ps(`(Get-Process | Where-Object { $_.Path -eq '${exe}' }).Id -join ','`);
 const enPantalla = () => ps(`(Get-Process | Where-Object { $_.Path -eq '${exe}' -and $_.MainWindowHandle -ne 0 }).Id -join ','`);
@@ -40,7 +40,7 @@ async function abrir() {
   const puerto = await new Promise((listo) => sonda.listen(0, '127.0.0.1', () => listo(sonda.address().port)));
   await new Promise((listo) => sonda.close(listo));
   child = spawn(exe, ['--oculto', `--remote-debugging-port=${puerto}`, `--user-data-dir=${join(work, 'datos')}`], { env: entorno, stdio: 'ignore' });
-  const objetivo = await until('ventana de Rusty instalada', async () => (await (await fetch(`http://127.0.0.1:${puerto}/json`)).json()).find((t) => t.type === 'page' && t.url.includes('index.html')), 90_000); // El antivirus revisa el programa la primera vez.
+  const objetivo = await until('ventana de Clawst instalada', async () => (await (await fetch(`http://127.0.0.1:${puerto}/json`)).json()).find((t) => t.type === 'page' && t.url.includes('index.html')), 90_000); // El antivirus revisa el programa la primera vez.
   const page = await Remote.open(objetivo.webSocketDebuggerUrl);
   await until('inicio', () => page.eval(`document.readyState === 'complete' && Boolean(document.querySelector('.side-nav .side-item'))`));
   return page;
@@ -69,7 +69,7 @@ try {
   await Promise.race([page.ipc('actualizar:instalar').catch(() => {}), sleep(5000)]);
   await until('programa actualizado', async () => version().startsWith(nueva), 90_000);
   assert.notEqual(vieja, nueva);
-  await until('Rusty abierta otra vez por el instalador', async () => abiertos(), 60_000);
+  await until('Clawst abierta otra vez por el instalador', async () => abiertos(), 60_000);
   await sleep(3000);
   ps(`Get-Process | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force`);
   await until('cerrada', async () => !abiertos());
@@ -90,7 +90,7 @@ try {
   if (child) matarArbol(child);
   paso('Desinstala');
   try {
-    execFileSync(join(destino, 'Uninstall Rusty API.exe'), ['/S'], { stdio: 'ignore', timeout: 60_000 });
+    execFileSync(join(destino, 'Uninstall Clawst API.exe'), ['/S'], { stdio: 'ignore', timeout: 60_000 });
     await until('desinstalada', async () => !existsSync(exe) && !registrada(), 60_000);
     assert.equal(arranque(), '');
     await until('sin copia del instalador', async () => !existsSync(join(process.env.LOCALAPPDATA, 'rusty-api-updater')));

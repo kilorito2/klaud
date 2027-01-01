@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const GUION = `
-Add-Type -Namespace Rusty -Name Teclado -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte tecla, byte codigo, uint accion, UIntPtr extra);'
-foreach ($paso in @(@(0x5B,0),@(0x48,0),@(0x48,2),@(0x5B,2))) { [Rusty.Teclado]::keybd_event($paso[0], 0, $paso[1], [UIntPtr]::Zero) }
+Add-Type -Namespace Clawst -Name Teclado -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte tecla, byte codigo, uint accion, UIntPtr extra);'
+foreach ($paso in @(@(0x5B,0),@(0x48,0),@(0x48,2),@(0x5B,2))) { [Clawst.Teclado]::keybd_event($paso[0], 0, $paso[1], [UIntPtr]::Zero) }
 `;
 
 function iniciar() {

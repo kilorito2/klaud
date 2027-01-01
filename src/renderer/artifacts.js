@@ -7,7 +7,7 @@ import { $, confirmDialog, copyText, h, icon, iconButton, openMenu, toast } from
 const panel = $('#artifact-panel');
 let current = null; // { artefacto, versiones, indice, codigo, marco, error }
 let lastArtifact = null;
-// Artefactos a los que la persona ya les permitió consultarle a Claude (hasta cerrar Rusty).
+// Artefactos a los que la persona ya les permitió consultarle a Claude (hasta cerrar Clawst).
 const conPermiso = new Set();
 
 const frame = (url, props) => h('iframe', { src: url, title: 'Vista previa del artefacto', ...props });

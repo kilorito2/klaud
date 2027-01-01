@@ -1,5 +1,5 @@
 // Ejecuta Claude Code con el SDK oficial: el mismo programa y la misma cuenta que en la terminal,
-// pero Rusty puede contestar los pedidos de permiso y ofrecerle herramientas propias.
+// pero Clawst puede contestar los pedidos de permiso y ofrecerle herramientas propias.
 const { app } = require('electron');
 const { spawn } = require('node:child_process');
 const suscripcion = require('./suscripcion');

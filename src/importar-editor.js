@@ -16,7 +16,7 @@ const EDITORES = [
 ];
 // Las pruebas usan otra carpeta, para no leer los editores de nadie.
 const carpetaApps = () => (!app.isPackaged && process.env.RUSTY_EDITORES_DIR) || app.getPath('appData');
-// Acción del editor → la equivalente de Rusty.
+// Acción del editor → la equivalente de Clawst.
 const ACCIONES = {
   'workbench.action.toggleSidebarVisibility': 'lateral', 'workbench.action.toggleAuxiliaryBar': 'panel', 'workbench.action.terminal.toggleTerminal': 'terminal',
   'workbench.action.quickOpen': 'paleta', 'workbench.action.findInFiles': 'buscar', 'workbench.view.search': 'buscar', 'workbench.view.explorer': 'archivos',

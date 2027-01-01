@@ -176,7 +176,7 @@ function prepararSkills(ids) {
   const carpeta = path.join(app.getPath('userData'), 'skills-chat', huella);
   fs.mkdirSync(path.join(carpeta, '.claude-plugin'), { recursive: true });
   fs.mkdirSync(path.join(carpeta, 'skills'), { recursive: true });
-  fs.writeFileSync(path.join(carpeta, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'rusty', version: '1.0.0', description: 'Skills elegidas para los chats de Rusty' }));
+  fs.writeFileSync(path.join(carpeta, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'rusty', version: '1.0.0', description: 'Skills elegidas para los chats de Clawst' }));
   for (const { corto, carpeta: origen } of conNombre) {
     try { fs.symlinkSync(fs.realpathSync(origen), path.join(carpeta, 'skills', corto), 'junction'); } catch (error) { if (error.code !== 'EEXIST') throw error; }
   }
@@ -238,7 +238,7 @@ const soloLee = (clave) => (recordarCuenta()?.conectores ?? []).some((conector) 
 
 const mismaDireccion = (url) => { try { const { host, pathname } = new URL(url); return `${host}${pathname.replace(/\/+$/, '')}`.toLowerCase(); } catch { return null; } };
 
-// Los conectores de Rusty que Claude Code no tiene ya, por su cuenta o en esa carpeta: si están en los
+// Los conectores de Clawst que Claude Code no tiene ya, por su cuenta o en esa carpeta: si están en los
 // dos lados gana el suyo, que puede tener otra sesión iniciada.
 function conectoresParaCode(propios, carpeta) {
   const config = leerJson(path.join(os.homedir(), '.claude.json')) ?? {};
@@ -255,7 +255,7 @@ function conectoresParaCode(propios, carpeta) {
     .map(({ nombre }) => nombre);
 }
 
-// Comandos de Claude Code que en Rusty no hacen nada útil: cambian la terminal, valen por una sola
+// Comandos de Claude Code que en Clawst no hacen nada útil: cambian la terminal, valen por una sola
 // respuesta o tienen su propio botón.
 const SIN_USO = new Set(['clear', 'color', 'focus', 'fast', 'heapdump', 'model', 'effort', 'rename', 'config', 'agents', 'import', 'output-style', 'auto-mode-setup', 'workflow-launch-exec', 'reload-skills', 'reload-plugins', 'keybindings-help', 'exit', 'login', 'logout', 'extra-usage', 'usage-credits', 'loop', 'advisor', 'autocompact']);
 const comandosVistos = new Map(); // carpeta → { hora, lista }
@@ -368,7 +368,7 @@ async function crear({ nombre, descripcion = '' } = {}) {
   return ver({ fresco: true });
 }
 
-// Una Skill escrita en Rusty (por ejemplo, a partir de una grabación). Nunca pisa otra.
+// Una Skill escrita en Clawst (por ejemplo, a partir de una grabación). Nunca pisa otra.
 function guardarSkill({ nombre, descripcion, instrucciones } = {}) {
   soloPersonal();
   if (!NOMBRE_PLUGIN.test(nombre ?? '')) throw new Error('El nombre va en minúsculas, con números y guiones.');
@@ -383,7 +383,7 @@ function guardarSkill({ nombre, descripcion, instrucciones } = {}) {
   return { id: nombre };
 }
 
-// Lo que se sube queda en un marketplace propio de Rusty, dentro de sus datos.
+// Lo que se sube queda en un marketplace propio de Clawst, dentro de sus datos.
 const SUBIDOS = 'subidos-en-rusty';
 const MAX_SUBIDO = 50 * 1024 * 1024;
 const MAX_ARCHIVOS = 3000;
@@ -455,7 +455,7 @@ async function subir(nombre) {
   descartar();
   const otros = (leerJson(manifiesto)?.plugins ?? []).filter((uno) => uno.name !== nombre);
   fs.mkdirSync(path.dirname(manifiesto), { recursive: true });
-  fs.writeFileSync(manifiesto, JSON.stringify({ name: SUBIDOS, owner: { name: 'Rusty' }, plugins: [...otros, { name: nombre, source: `./plugins/${nombre}`, description: texto(ficha.description) }] }, null, 2));
+  fs.writeFileSync(manifiesto, JSON.stringify({ name: SUBIDOS, owner: { name: 'Clawst' }, plugins: [...otros, { name: nombre, source: `./plugins/${nombre}`, description: texto(ficha.description) }] }, null, 2));
   await cli(marketplaces().some((uno) => uno.nombre === SUBIDOS) ? ['marketplace', 'update', SUBIDOS] : ['marketplace', 'add', base]);
   await cli(ACCIONES.instalar(`${nombre}@${SUBIDOS}`));
   comandosVistos.clear();

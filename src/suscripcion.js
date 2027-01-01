@@ -138,7 +138,7 @@ async function refrescarEstado() {
   }
 }
 
-// Cierra la sesión de Claude Code que Rusty comparte con las terminales del usuario.
+// Cierra la sesión de Claude Code que Clawst comparte con las terminales del usuario.
 async function cerrarSesion() {
   const respuesta = await correrCli(['auth', 'logout']);
   if (!respuesta.ok) {
@@ -307,7 +307,7 @@ function servidorPropio(sdk, { alArtefacto, propias, alBuscarChats, plugins }) {
   return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas, alwaysLoad: true });
 }
 
-// Los conectores con sesión propia pasan por la conexión que ya tiene Rusty: así su token no sale
+// Los conectores con sesión propia pasan por la conexión que ya tiene Clawst: así su token no sale
 // de la app (viajaría a la vista en la línea de comandos de Claude Code) y se renueva solo.
 async function puenteConectores(conectores, nombres) {
   if (nombres.length === 0) return {};
@@ -576,7 +576,7 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alA
     settingSources: [],
     mcpServers,
     strictMcpConfig: true, // ver SOLO_LO_NUESTRO
-    // Rusty ya guarda el chat. Sin esto quedaría otra copia en ~/.claude/projects, incluso en
+    // Clawst ya guarda el chat. Sin esto quedaría otra copia en ~/.claude/projects, incluso en
     // incógnito, y el importador la mostraría como una sesión de Código.
     persistSession: false,
     model: modeloAlias(ajustes.modelo),

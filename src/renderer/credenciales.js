@@ -48,7 +48,7 @@ export function abrirCredenciales() {
       }))) : [h('li', { class: 'cred-vacia' }, 'Todavía no guardaste ninguna.')]));
   };
   const dialog = createDialog('Credenciales', [
-    h('p', { class: 'dialog-text' }, 'Claude puede hacer pedidos a estos sitios o iniciar sesión en el navegador de Code. Rusty agrega la credencial cuando lo aprobás, y nunca la manda a otro sitio.'),
+    h('p', { class: 'dialog-text' }, 'Claude puede hacer pedidos a estos sitios o iniciar sesión en el navegador de Code. Clawst agrega la credencial cuando lo aprobás, y nunca la manda a otro sitio.'),
     lista,
   ], { className: 'cred-dialog', footer: [h('button', { class: 'btn-light', type: 'button', onclick: () => editar(null, pintar) }, 'Agregar credencial')] });
   pintar();

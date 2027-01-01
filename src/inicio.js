@@ -1,4 +1,4 @@
-// «Ejecutar al inicio»: Rusty arranca con Windows, sin ventana, y queda en la bandeja. Así una
+// «Ejecutar al inicio»: Clawst arranca con Windows, sin ventana, y queda en la bandeja. Así una
 // terminal con `claude` se detecta aunque nunca hayas abierto la app.
 const { app } = require('electron');
 const path = require('node:path');

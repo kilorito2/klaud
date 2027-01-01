@@ -1,4 +1,4 @@
-// Traducción de los textos de Rusty. La interfaz está escrita en español y `en.json` tiene, para
+// Traducción de los textos de Clawst. La interfaz está escrita en español y `en.json` tiene, para
 // cada texto, su versión en inglés. `{0}` es un hueco que se copia tal cual; `{0*}`, uno que además
 // se traduce; `{0|uno|varios}`, una cantidad con su palabra. Lo usan la interfaz (idioma.js) y el proceso principal (src/idioma.js).
 
@@ -6,8 +6,8 @@ const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // En la edición para distribuir, las piezas de producto llevan nombre propio.
 const MARCA = [
-  [/Claude Duet/g, 'Rusty Duo'],
-  [/^(Acerca de|About|Reiniciar|Restart) Claude$/, '$1 Rusty'],
+  [/Claude Duet/g, 'Clawst Duo'],
+  [/^(Acerca de|About|Reiniciar|Restart) Claude$/, '$1 Clawst'],
   [/^Ayuda de Claude$/, 'Ayuda'], [/^Claude Help$/, 'Help'],
   [/^Tu Claude$/, 'Personalización'], [/^Your Claude$/, 'Personalization'],
   [/^Claude$/, 'Chat'],

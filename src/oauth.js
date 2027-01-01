@@ -24,7 +24,7 @@ async function abrirNavegador(url) {
   else await shell.openExternal(url.href);
 }
 
-const pagina = (titulo, texto) => `<!doctype html><html lang="es"><meta charset="utf-8"><title>Rusty</title>
+const pagina = (titulo, texto) => `<!doctype html><html lang="es"><meta charset="utf-8"><title>Clawst</title>
 <body style="font:16px system-ui;display:grid;place-content:center;min-height:90vh;text-align:center"><h1 style="font-size:22px">${titulo}</h1><p>${texto}</p></body></html>`;
 
 // Sesión de un conector: implementa OAuthClientProvider del SDK de MCP.
@@ -60,7 +60,7 @@ class SesionOAuth {
 
   get clientMetadata() {
     return {
-      client_name: 'Rusty', redirect_uris: [this.redirectUrl], response_types: ['code'],
+      client_name: 'Clawst', redirect_uris: [this.redirectUrl], response_types: ['code'],
       grant_types: ['authorization_code', 'refresh_token'],
       token_endpoint_auth_method: this.guardado.cliente?.client_secret ? 'client_secret_post' : 'none',
     };
@@ -105,12 +105,12 @@ class SesionOAuth {
       };
       if (pedido.method !== 'GET' || url.pathname !== '/callback') return responder(404, 'No encontrado', '');
       // El `state` prueba que la vuelta corresponde a este inicio de sesión y no a otro.
-      if (!this.estado || url.searchParams.get('state') !== this.estado) return responder(400, 'Enlace no válido', 'Volvé a Rusty y probá de nuevo.');
+      if (!this.estado || url.searchParams.get('state') !== this.estado) return responder(400, 'Enlace no válido', 'Volvé a Clawst y probá de nuevo.');
       if (url.searchParams.get('code')) {
-        responder(200, 'Listo', 'Ya podés cerrar esta pestaña y volver a Rusty.');
+        responder(200, 'Listo', 'Ya podés cerrar esta pestaña y volver a Clawst.');
         return cumplir(url.searchParams.get('code'));
       }
-      responder(200, 'No se inició sesión', 'Podés cerrar esta pestaña y volver a Rusty.');
+      responder(200, 'No se inició sesión', 'Podés cerrar esta pestaña y volver a Clawst.');
       return fallar(new Error('El conector no dio permiso: se canceló el inicio de sesión.'));
     });
     const probar = (puerto) => new Promise((resolve, reject) => {

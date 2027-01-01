@@ -1,4 +1,4 @@
-// Prueba REAL de suscripción: abre Rusty sin clave de API y usa la sesión de
+// Prueba REAL de suscripción: abre Clawst sin clave de API y usa la sesión de
 // Claude Code (claude auth login) a través del SDK oficial de Claude Agent.
 // Consume una cantidad mínima de tu cuota de suscripción y necesita internet.
 // Uso: node scripts/e2e-suscripcion.mjs <carpeta-de-trabajo-nueva>
@@ -135,7 +135,7 @@ async function enviarMensaje() {
 }
 let exito = false;
 try {
-  console.log('▶ Esperando la ventana de Rusty…');
+  console.log('▶ Esperando la ventana de Clawst…');
   const targets = async () => (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
   const target = await until('ventana principal', async () => (await targets()).find((t) => t.type === 'page' && t.url.includes('index.html')), 30_000);
   page = await Remote.open(target.webSocketDebuggerUrl);

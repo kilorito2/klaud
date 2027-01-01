@@ -17,7 +17,7 @@ function guion({ exe, args = [], carpeta }) {
 // En `env`, una clave con valor undefined se quita del entorno heredado.
 function abrirTerminal({ exe, args = [], carpeta = null, env = {}, mantener = true }) {
   if (process.platform !== 'win32') {
-    return Promise.reject(new Error('Abrir una terminal desde Rusty solo está disponible en Windows.'));
+    return Promise.reject(new Error('Abrir una terminal desde Clawst solo está disponible en Windows.'));
   }
   // El guion viaja codificado: ni las rutas ni los argumentos pasan por las comillas de cmd.
   const codificado = Buffer.from(guion({ exe, args, carpeta }), 'utf16le').toString('base64');

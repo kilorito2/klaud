@@ -1,4 +1,4 @@
-// Prueba end-to-end real: abre Rusty en Electron contra una API falsa, un conector MCP
+// Prueba end-to-end real: abre Clawst en Electron contra una API falsa, un conector MCP
 // falso y una CLI falsa de Claude Code. No usa la red ni los datos del usuario.
 // Uso: node scripts/e2e.mjs <carpeta-de-trabajo-nueva>
 import assert from 'node:assert/strict';
@@ -603,7 +603,7 @@ try {
   assert.equal(portadaCode.mascota, true, 'El personaje pixelado debe ser un SVG real y visible');
   assert.equal(portadaCode.chevron, true, 'Los chevrones de las opciones de Code deben ser SVG reales');
   const prefsCode = await page.ipcResultado('datos:todo');
-  assert.equal(prefsCode.codigo.preferencias.modelo, '', 'Rusty no debe tener preferencia propia guardada en la prueba');
+  assert.equal(prefsCode.codigo.preferencias.modelo, '', 'Clawst no debe tener preferencia propia guardada en la prueba');
   assert.equal(prefsCode.codigo.preferencias.modeloEfectivo, 'claude-opus-5-6');
   assert.equal(prefsCode.codigo.preferencias.esfuerzoEfectivo, 'xhigh');
   const etiquetaModelo = await page.eval(`document.querySelector('#code-model-opt').innerText.replace(/\\s+/g, ' ').trim()`);
@@ -854,7 +854,7 @@ try {
   await page.see('Esta sesión está solo en tu computadora');
   await page.eval(`document.querySelector('#menu').hidePopover()`);
   const desdeCero = (await page.ipcResultado('codigo:enviar', { texto: 'Un juego de ñandúes', desdeCero: true })).sesion;
-  assert.ok(desdeCero.carpeta.endsWith(join('Rusty', 'un-juego-de-nandues')) && desdeCero.carpeta.startsWith(fakeHome), desdeCero.carpeta);
+  assert.ok(desdeCero.carpeta.endsWith(join('Clawst', 'un-juego-de-nandues')) && desdeCero.carpeta.startsWith(fakeHome), desdeCero.carpeta);
   await until('termina la nueva', async () => (await page.ipcResultado('codigo:abrir', desdeCero.id)).mensajes.at(-1).fin === 'listo');
   await page.ipcResultado('codigo:eliminar', desdeCero.id);
 
@@ -1041,7 +1041,7 @@ try {
   await foto(page, '13a-paso-en-curso');
   suelto({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', content: 'ok' }] } });
   await until('el renglón queda con la descripción del comando', () => page.eval(`[...document.querySelectorAll('#code-messages .step summary')].some((x) => x.innerText.trim() === 'Probar todo')`), 10_000);
-  // La respuesta aparece mientras se escribe, con el aviso que Rusty agrega a Claude Code si se activa.
+  // La respuesta aparece mientras se escribe, con el aviso que Clawst agrega a Claude Code si se activa.
   const ajustesCli = join(fakeHome, '.claude', 'settings.json');
   const antesCli = existsSync(ajustesCli) ? readFileSync(ajustesCli, 'utf8') : null;
   assert.equal((await page.ipcResultado('codigo:todo')).respuestaEnVivo, false, 'No se activa solo');
@@ -1146,7 +1146,7 @@ try {
   assert.match(rechazado.error ?? '', /no confía en esa carpeta/, JSON.stringify(rechazado));
   await page.click('#btn-remote');
   await until('diálogo de Control remoto', async () => page.eval(`Boolean(document.querySelector('.remote-dialog[open]'))`));
-  await page.see('Abrir en Rusty cada sesión que inicie en una terminal');
+  await page.see('Abrir en Clawst cada sesión que inicie en una terminal');
   assert.equal(await page.eval(`[...document.querySelectorAll('.remote-dialog button')].some((b) => /terminal/i.test(b.innerText))`), false, 'El panel no crea terminales');
   // Servidor en segundo plano.
   await page.click('.remote-servidor > summary');
@@ -1242,15 +1242,15 @@ try {
 
   paso('Ventana Acerca de: nativa 306×421, versión, actualizaciones y cierre');
   const infoAcerca = await page.ipc('ventana:acerca');
-  assert.equal(infoAcerca.titulo, 'Acerca de Claude');
+  assert.equal(infoAcerca.titulo, 'Acerca de Clawst');
   // Con escala fraccionaria Windows redondea a píxeles físicos: al 150 % da 307×423.
   assert.ok(Math.abs(infoAcerca.ancho - 306) <= 2 && Math.abs(infoAcerca.alto - 421) <= 2, JSON.stringify(infoAcerca));
   assert.equal(infoAcerca.abierta, true);
   const acercaTarget = await targetDe('acerca.html');
   const acerca = await Remote.open(acercaTarget.webSocketDebuggerUrl);
-  await until('versión de Rusty en Acerca de', async () => acerca.evalBasico(`document.querySelector('#version')?.innerText.includes('Versión 0.1.0')`));
+  await until('versión de Clawst en Acerca de', async () => acerca.evalBasico(`document.querySelector('#version')?.innerText.includes('Versión 0.1.0')`));
   const textoAcerca = await acerca.evalBasico('document.body.innerText');
-  for (const t of ['Claude', 'Buscar actualizaciones…', 'Ayuda de Claude', 'Obtener soporte', 'Copia local de Rusty']) assert.ok(textoAcerca.includes(t), textoAcerca);
+  for (const t of ['Claude', 'Buscar actualizaciones…', 'Ayuda de Claude', 'Obtener soporte', 'Copia local de Clawst']) assert.ok(textoAcerca.includes(t), textoAcerca);
   await foto(acerca, '30-acerca-de');
   await acerca.evalBasico(`document.querySelector('#buscar').click()`);
   const estadoBuscando = await acerca.evalBasico(`document.querySelector('#estado').innerText`);
@@ -1448,7 +1448,7 @@ try {
   await page.fill('.cfg-buscar', 'atajo');
   await until('el buscador encuentra atajos', async () => page.eval(`document.querySelector('.cfg-lateral').innerText.includes('Aplicación de escritorio')`));
   await page.clickTexto('.cfg-lateral .cfg-nav-item', 'Aplicación de escritorio');
-  await until('sección Aplicación de escritorio', async () => page.eval(`document.querySelector('.cfg-pane').innerText.includes('Atajo de teclado de la Entrada Rápida') && document.querySelector('.cfg-pane').innerText.includes('Mantener Rusty en ejecución en la bandeja')`));
+  await until('sección Aplicación de escritorio', async () => page.eval(`document.querySelector('.cfg-pane').innerText.includes('Atajo de teclado de la Entrada Rápida') && document.querySelector('.cfg-pane').innerText.includes('Mantener Clawst en ejecución en la bandeja')`));
   await foto(page, '15-configuracion-escritorio');
   await page.fill('.cfg-buscar', '');
   await page.click('.cfg-dialog button[title="Cerrar"]');

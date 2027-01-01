@@ -1,8 +1,8 @@
-// Importación de datos de Claude a Rusty.
+// Importación de datos de Claude a Clawst.
 //  - Local: sesiones de Claude Code (historial completo + títulos de Claude Desktop), conectores
 //    MCP locales e instrucciones de ~/.claude/CLAUDE.md.
 //  - Nube: lee el ZIP oficial de «Exportar datos» de Claude (conversations.json, projects.json)
-//    y lo convierte a chats y proyectos de Rusty. Busca el ZIP en Descargas y lo importa solo.
+//    y lo convierte a chats y proyectos de Clawst. Busca el ZIP en Descargas y lo importa solo.
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -202,7 +202,7 @@ async function migrarLocal({ auto = true } = {}) {
       resultado.errorConectores = error.message;
     }
 
-    // 3) Instrucciones personales de Claude Code (solo si Rusty no tiene unas propias).
+    // 3) Instrucciones personales de Claude Code (solo si Clawst no tiene unas propias).
     try {
       const ajustes = datos.verAjustes();
       if (!estado.instruccionesImportadas && !String(ajustes.instruccionesPersonales ?? '').trim()) {
@@ -373,7 +373,7 @@ function importarProyectosOficiales(proyectosOficiales) {
         archivos.push({ ...adjunto, nombre });
         documentos += 1;
       } catch {
-        // Documento vacío o en un formato que Rusty no acepta como adjunto.
+        // Documento vacío o en un formato que Clawst no acepta como adjunto.
       }
     }
     datos.importarProyectoOficial({
@@ -660,7 +660,7 @@ function importarClaudeCodeNube(entradas, modeloPorDefecto) {
   let existente = datos.proyectos.get(proyectoId);
   const archivosProyecto = [];
   if (rutinas.length > 0 || agentes.length > 0 || ejecuciones.length > 0) {
-    let md = '# Claude Code en la nube\n\nImportado del export oficial de Claude. Las rutinas NO se activaron en Rusty; quedan aquí como referencia.\n\n';
+    let md = '# Claude Code en la nube\n\nImportado del export oficial de Claude. Las rutinas NO se activaron en Clawst; quedan aquí como referencia.\n\n';
     if (rutinas.length > 0) {
       md += '## Rutinas\n\n';
       for (const rutina of rutinas) {

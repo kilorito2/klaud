@@ -1,4 +1,4 @@
-// Plugins: conectores, plugins y Skills de Claude Code, y las herramientas de Rusty. Muestra lo que
+// Plugins: conectores, plugins y Skills de Claude Code, y las herramientas de Clawst. Muestra lo que
 // hay de verdad en esta computadora y en la cuenta, y el catálogo de los marketplaces agregados.
 import { enElChat, elegirParaChat } from './elegidos.js';
 import { accionesConector, agregarConector, CONECTORES_CONOCIDOS, editarMcp, ESTADOS_CONECTOR, sumarConector } from './connectors.js';
@@ -195,7 +195,7 @@ const conocidos = () => {
 const filaConocido = (conector) => filaPlugin({
   nombre: conector.nombre, descripcion: conector.descripcion, clase: 'del-catalogo', sub: partes('Conector', propio(lugarDe(conector))),
   acciones: [iconButton('mas', `Agregar ${conector.nombre}`, async () => {
-    const aceptado = await confirmDialog(`Agregar ${conector.nombre}`, `Rusty se va a conectar a ${lugarDe(conector)}. ${conector.sinSesion ? 'No pide iniciar sesión.' : 'Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.'}`, 'Agregar');
+    const aceptado = await confirmDialog(`Agregar ${conector.nombre}`, `Clawst se va a conectar a ${lugarDe(conector)}. ${conector.sinSesion ? 'No pide iniciar sesión.' : 'Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.'}`, 'Agregar');
     if (aceptado) sumarConector({ nombre: conector.nombre, url: conector.url }).catch((error) => toast(error.message));
   }, 'icon-btn plug-sumar')],
 });

@@ -1,6 +1,6 @@
 'use strict';
 // Sesiones de Code en otra máquina, por SSH. Usa el `ssh` de Windows con las claves de la persona (la
-// carpeta .ssh, su agente o un archivo elegido): Rusty no pide ni guarda contraseñas. En la otra
+// carpeta .ssh, su agente o un archivo elegido): Clawst no pide ni guarda contraseñas. En la otra
 // máquina (Linux o macOS) tiene que estar Claude Code con su propia sesión iniciada.
 // Una carpeta de allá se nombra «ssh://<conexión>/ruta», y así la reconocen las demás partes.
 const { app } = require('electron');
@@ -62,7 +62,7 @@ function explicar(error, { nombre }) {
       ? `La identidad de «${nombre}» cambió desde la última vez. Puede ser una reinstalación o alguien haciéndose pasar por ella: confirmalo con quien la administra antes de seguir.`
       : `Todavía no confirmaste la identidad de «${nombre}». Conectate una vez desde la terminal para revisarla y aceptarla.`;
   }
-  if (/permission denied|too many authentication failures/i.test(texto)) return `«${nombre}» no aceptó tu clave. Rusty entra con las claves de tu carpeta .ssh, tu agente SSH o el archivo que elijas: no usa contraseñas.`;
+  if (/permission denied|too many authentication failures/i.test(texto)) return `«${nombre}» no aceptó tu clave. Clawst entra con las claves de tu carpeta .ssh, tu agente SSH o el archivo que elijas: no usa contraseñas.`;
   if (/could not resolve/i.test(texto)) return `No se encontró la máquina «${nombre}». Revisá la dirección.`;
   if (/timed out|refused|unreachable|connection (reset|closed)/i.test(texto)) return `No se pudo conectar con «${nombre}». Revisá que esté encendida, el puerto y la red.`;
   return texto.slice(-600) || `Se cortó la conexión con «${nombre}».`;

@@ -75,7 +75,7 @@ async function leerManifiesto(lugar) {
   if (typeof m.archivo !== 'string' || !/^[\w .()-]+\.exe$/i.test(m.archivo) || !/^[A-Za-z0-9+/]{86}==$/.test(m.sha512 ?? '')) {
     throw new Error('La información de la versión nueva está incompleta.');
   }
-  if ((m.variante ?? 'personal') !== variante.nombre) throw new Error('La versión publicada ahí es de otra edición de Rusty.');
+  if ((m.variante ?? 'personal') !== variante.nombre) throw new Error('La versión publicada ahí es de otra edición de Clawst.');
   comparar(m.version, '0.0.0');
   return m;
 }
@@ -154,7 +154,7 @@ async function bajar(lugar, m) {
   preparado = { archivo: destino, sha512: m.sha512 };
 }
 
-// Ejecuta el instalador en silencio; al terminar, vuelve a abrir Rusty.
+// Ejecuta el instalador en silencio; al terminar, vuelve a abrir Clawst.
 async function instalar(salir) {
   if (estado.fase !== 'lista' || !preparado) throw new Error('Todavía no hay una versión nueva lista para instalar.');
   if (await huella(preparado.archivo) !== preparado.sha512) throw new Error('El instalador cambió después de bajarlo, así que no lo ejecuté.');

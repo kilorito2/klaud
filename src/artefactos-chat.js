@@ -1,5 +1,5 @@
 // Qué artefactos hay en una conversación y cómo fue cambiando cada uno. Entiende las herramientas
-// de Rusty y las de claude.ai, que vienen en los chats importados del export oficial.
+// de Clawst y las de claude.ai, que vienen en los chats importados del export oficial.
 const TIPOS = ['html', 'react', 'svg', 'mermaid', 'markdown', 'codigo'];
 const OFICIALES = {
   'text/html': 'html', 'application/vnd.ant.react': 'react', 'image/svg+xml': 'svg',

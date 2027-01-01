@@ -18,7 +18,7 @@ export function grabarSkill() {
   const dialog = createDialog('Grabar una Skill', [
     h('p', { class: 'dialog-text' }, 'Mostrale a Claude cómo hacés una tarea y la convierte en una Skill que puede repetir.'),
     h('ul', { class: 'grabar-puntos' },
-      h('li', {}, 'Rusty se minimiza y queda una señal a la vista para terminar.'),
+      h('li', {}, 'Clawst se minimiza y queda una señal a la vista para terminar.'),
       h('li', {}, 'Anota en qué programa estás y en qué hacés clic, con una captura de esa ventana.'),
       h('li', {}, 'No graba lo que escribís ni el sonido, y saltea los gestores de contraseñas, los campos de contraseña y las ventanas privadas que reconoce.'),
       h('li', {}, 'Al final elegís qué pasos usar. Recién ahí se mandan a Claude.')),

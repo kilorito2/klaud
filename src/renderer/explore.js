@@ -72,7 +72,7 @@ function carrusel() {
       h('div', { class: 'hero-copy' },
         h('h2', {}, titulo),
         h('p', {}, texto),
-        h('span', { class: 'hero-autor' }, h('img', { src: 'assets/rusty.svg', alt: '' }), h('span', {}, 'Ejemplo de Rusty')),
+        h('span', { class: 'hero-autor' }, h('img', { src: 'assets/clawst.svg', alt: '' }), h('span', {}, 'Ejemplo de Clawst')),
         h('div', { class: 'hero-acciones' },
           h('button', { class: 'btn-light', onclick: () => abrir(id) }, 'Abrir'),
           h('button', { class: 'hero-copiar', onclick: () => copiar(id) }, 'Crear tu propia copia'))),

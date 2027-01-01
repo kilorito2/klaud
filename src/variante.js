@@ -1,4 +1,4 @@
-// Qué edición de Rusty es esta. Se decide al armar el instalador (scripts/instalador.mjs):
+// Qué edición de Clawst es esta. Se decide al armar el instalador (scripts/instalador.mjs):
 //  - «personal»: para tu propia computadora; usa tu sesión de Claude Code.
 //  - «distribuible»: para dar a otras personas; solo clave de la API y marca propia, porque
 //    Anthropic no permite ofrecer el inicio de sesión de Claude.ai dentro de productos de terceros.
@@ -14,5 +14,5 @@ module.exports = {
   distribuible,
   // Carpeta o dirección https donde este instalador busca versiones nuevas.
   origenActualizaciones: typeof rusty.actualizaciones === 'string' ? rusty.actualizaciones : '',
-  producto: distribuible ? 'Rusty' : 'Claude',
+  producto: 'Clawst',
 };

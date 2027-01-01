@@ -7,7 +7,7 @@ import { ponerEnBarra } from './sidebar.js';
 import { attempt, data, forget, navigate, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 
-// Cómo se ve en el hilo cada mensaje que mandó Rusty a la hora programada.
+// Cómo se ve en el hilo cada mensaje que mandó Clawst a la hora programada.
 export const INTERNOS = { resumen: 'Resumen matutino', revision: 'Seguimiento', recordatorio: 'Recordatorio' };
 const REPETIR = { no: 'Una vez', diaria: 'Todos los días', semanal: 'Todas las semanas', mensual: 'Todos los meses' };
 const cuando = (ms) => new Date(ms).toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -54,7 +54,7 @@ export function bienvenidaDuet(id) {
 let paso = 0;
 
 const DATOS = [
-  ['Actúa en tu nombre, incluso cuando no estás', 'Mientras Rusty está abierto o en la bandeja, puede preparar el resumen, hacer seguimiento y mandarte recordatorios sin que escribas. Trabajando solo, únicamente lee con los conectores que ya autorizaste siempre: lo demás queda esperando tu visto bueno.'],
+  ['Actúa en tu nombre, incluso cuando no estás', 'Mientras Clawst está abierto o en la bandeja, puede preparar el resumen, hacer seguimiento y mandarte recordatorios sin que escribas. Trabajando solo, únicamente lee con los conectores que ya autorizaste siempre: lo demás queda esperando tu visto bueno.'],
   ['Usa tu actividad en Claude', 'Ve este hilo, sus canales, las tareas y las notas. Si dejaste activada la búsqueda en chats anteriores o la memoria, también puede consultarlas.'],
   ['Aprende cómo te gusta trabajar', 'Guarda notas cortas con lo que le contás. Se ven y se borran de a una en los ajustes de Claude Duet.'],
   ['Comparte información cuando las tareas la necesitan', 'Lo que escribís y lo que lee de tus conectores se envía a Claude para responder. Un conector recibe datos solo si la tarea lo usa y vos lo permitiste.'],
@@ -71,7 +71,7 @@ async function terminar() {
 }
 
 const RECORRIDO = [
-  diapositiva('tierra', 'repetir', 'Mantén el trabajo en marcha', 'Claude Duet sigue tus cosas mientras Rusty está abierto, aunque sea en la bandeja. Con la computadora apagada no trabaja.'),
+  diapositiva('tierra', 'repetir', 'Mantén el trabajo en marcha', 'Claude Duet sigue tus cosas mientras Clawst está abierto, aunque sea en la bandeja. Con la computadora apagada no trabaja.'),
   diapositiva('noche', 'buscar', 'Claude Duet ve lo que hay que hacer', 'Mira tus tareas abiertas y los conectores que autorizaste, y te escribe solo si hay algo nuevo.'),
   diapositiva('bosque', 'artefacto', 'Reúne todo tu trabajo con Claude', 'El hilo, los canales, las tareas, lo que crearon y tus sesiones de Code, en el mismo lugar.'),
   {
@@ -100,7 +100,7 @@ function bienvenida() {
     h('h1', {}, 'Te damos la bienvenida a Claude Duet'),
     h('p', {}, 'Un agente proactivo para tu mejor trabajo.'),
     !distribuible() && h('div', { class: 'duet-celular' },
-      h('p', {}, 'El Claude Duet de tu cuenta trabaja en la nube y se usa desde el celular. El de Rusty es una versión local: no comparten datos.'),
+      h('p', {}, 'El Claude Duet de tu cuenta trabaja en la nube y se usa desde el celular. El de Clawst es una versión local: no comparten datos.'),
       h('button', { class: 'btn-quiet', onclick: () => abrir('https://claude.ai/duet') }, h('span', {}, 'Abrir claude.ai/duet'), icon('nuevo'))),
     h('button', { class: 'duet-seguir', onclick: () => { paso = 1; redibujar(); } }, icon('local'), h('span', {}, distribuible() ? 'Empezar' : 'O continuar en la aplicación de escritorio')));
 }

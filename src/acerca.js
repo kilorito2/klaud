@@ -1,6 +1,6 @@
 // Ventana nativa «Acerca de Claude», como la de la app oficial (306×421, sin
 // minimizar ni maximizar). En Windows el rol «about» de Electron no hace nada,
-// por eso la ventana se crea a mano desde el menú Ayuda → Acerca de Claude.
+// por eso la ventana se crea a mano desde el menú Ayuda → Acerca de Clawst.
 const { BrowserWindow, app, clipboard, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const actualizador = require('./actualizador');
@@ -24,7 +24,7 @@ function explicar({ disponible, fase, version, actual, error }) {
 const textos = () => Object.fromEntries(Object.entries({
   nombre: variante.producto,
   version: `Versión ${app.getVersion()}`,
-  nota: variante.distribuible ? 'Aplicación independiente que usa la API de Claude. No está afiliada a Anthropic ni cuenta con su respaldo.' : 'Copia local de Rusty. No es la aplicación oficial de Anthropic.',
+  nota: variante.distribuible ? 'Aplicación independiente que usa la API de Claude. No está afiliada a Anthropic ni cuenta con su respaldo.' : 'Copia local de Clawst. No es la aplicación oficial de Anthropic.',
   copiar: 'Copiar versión',
   buscar: 'Buscar actualizaciones…',
   buscando: 'Buscando…',

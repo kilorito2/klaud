@@ -15,7 +15,7 @@ export function escucharPermiso({ sirve, responder }) {
   let reloj = null;
   const apagar = (mensaje) => { aviso.classList.remove('escucha'); texto.textContent = mensaje; };
   const empezar = async () => {
-    // Si Rusty está leyendo en voz alta, se espera: podría responderse solo.
+    // Si Clawst está leyendo en voz alta, se espera: podría responderse solo.
     if (speechSynthesis.speaking) { reloj = setTimeout(empezar, 400); return; }
     const { error } = await window.rusty.pedir('voz:escuchar', { id: propio.id });
     if (error) apagar(error);

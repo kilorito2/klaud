@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-  <title>Rusty</title>
+  <title>Clawst</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -14,12 +14,7 @@
       font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; line-height: 19px;
       text-align: center; user-select: none; cursor: default;
     }
-    .app-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: #d97757; }
-    .app-icon svg { width: 44px; height: 44px; }
-    .app-icon img { display: none; width: 64px; height: 64px; }
-    .propia .app-icon { background: none; }
-    .propia .app-icon svg { display: none; }
-    .propia .app-icon img { display: block; }
+    .app-icon, .app-icon img { display: block; width: 64px; height: 64px; }
     h1 { margin: 14px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: 400; letter-spacing: -0.01em; }
     .version { margin: 0; color: #b5b5b5; font-size: 13px; }
     .copiar { margin-top: 4px; padding: 0; border: 0; background: none; color: #7aa7d9; font: inherit; font-size: 12px; cursor: default; }
@@ -40,10 +35,7 @@
 </head>
 <body>
   <div class="app-icon" aria-hidden="true">
-    <svg viewBox="0 0 34 34">
-      <path d="M17 17 9.5 2M17 17 19 2M17 17 27.5 5M17 17 32 15M17 17 32 20.5M17 17 29 27M17 17 23.5 30.5M17 17 16 32.5M17 17 9 30M17 17 4 25M17 17 1 17M17 17 3.5 8" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
-    </svg>
-    <img src="assets/rusty.svg" alt="" />
+    <img src="assets/clawst.svg" alt="" />
   </div>
   <h1 id="nombre"></h1>
   <p class="version" id="version"></p>

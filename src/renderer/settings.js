@@ -73,7 +73,7 @@ const LETRAS = [
 const NIVELES = [['no', 'Desactivado'], ['insignia', 'Solo insignia'], ['banner', 'Banners']];
 const DIAS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo']];
 export const IDIOMAS = [['es', 'Español'], ['en', 'English']];
-// Palabras para buscar una sección cuando Rusty está en inglés.
+// Palabras para buscar una sección cuando Clawst está en inglés.
 const EN_INGLES = {
   cuenta: 'profile photo name nickname work language access subscription api key sign in', uso: 'usage limits plan weekly session', facturacion: 'billing payment invoices',
   apariencia: 'theme wallpaper background image video letters style color shadow dark light font size width contrast dyslexia motion zoom shortcuts', tuclaude: 'instructions memory search chats', capacidades: 'artifacts charts web search tools voice dictation code',
@@ -112,7 +112,7 @@ export function resumenImportacion(resultado) {
     if (partes.length === 0) {
       if (resultado.conversacionesExistentes > 0) return `El export «${resultado.archivo}» ya estaba importado.`;
       return (resultado.categorias?.length ?? 0) > 0
-        ? `El archivo «${resultado.archivo}» se archivó en Rusty (${resultado.categorias.join(', ')}).`
+        ? `El archivo «${resultado.archivo}» se archivó en Clawst (${resultado.categorias.join(', ')}).`
         : `El export «${resultado.archivo}» no tenía conversaciones nuevas.`;
     }
     return `Importé ${partes.join(', ')} de Claude${resultado.conversaciones > 0 ? ` (${resultado.mensajes} mensajes)` : ''}.`;
@@ -132,8 +132,8 @@ export function resumenImportacion(resultado) {
     const faltan = resultado.faltantes?.length ?? 0;
     if (resultado.yaRegistrado) return '';
     return faltan > 0
-      ? `Claude exportó un manifiesto con ${resultado.total} archivos. Faltan descargar ${faltan}: abrí los enlaces del export en tu navegador y dejalos en Descargas; Rusty los importa solos.`
-      : `El manifiesto de export de Claude ya tiene sus ${resultado.total} archivos en Descargas; Rusty los está importando.`;
+      ? `Claude exportó un manifiesto con ${resultado.total} archivos. Faltan descargar ${faltan}: abrí los enlaces del export en tu navegador y dejalos en Descargas; Clawst los importa solos.`
+      : `El manifiesto de export de Claude ya tiene sus ${resultado.total} archivos en Descargas; Clawst los está importando.`;
   }
   if (resultado.tipo === 'local') {
     const partes = [];
@@ -375,8 +375,8 @@ function paneCuenta() {
     tituloSeccion('Perfil'),
     fila(tienePerfil() ? 'Tu perfil' : 'Perfil', 'Foto, presentación y los artefactos que quieras mostrar. Se guarda en esta computadora.',
       h('span', { class: 'cfg-perfil' }, avatar('perfil-foto chica'), boton(tienePerfil() ? 'Ver perfil' : 'Crear perfil', () => { dialog.close(); abrirPerfil(); }))),
-    fila('Nombre completo', 'Así te llamamos en Rusty. Se guarda solo en esta computadora.', nombre),
-    fila('¿Cómo querés que Claude te llame?', 'Claude lo usa en los chats de Rusty.', h('input', {
+    fila('Nombre completo', 'Así te llamamos en Clawst. Se guarda solo en esta computadora.', nombre),
+    fila('¿Cómo querés que Claude te llame?', 'Claude lo usa en los chats de Clawst.', h('input', {
       class: 'cfg-input', type: 'text', value: ajustes.apodo ?? '', maxLength: 60, spellcheck: false, ariaLabel: '¿Cómo querés que Claude te llame?',
       onchange: (evento) => cambiar({ apodo: evento.target.value }),
     })),
@@ -387,7 +387,7 @@ function paneCuenta() {
     fila('Idioma', 'Idioma de los menús y las pantallas. Claude responde en el idioma en que le escribas.', selector(IDIOMAS, ajustes.idioma ?? 'es', cambiarIdioma, { caja: true, etiqueta: 'Idioma' })),
     fila('Saludarte por tu nombre en esta aplicación', 'Si lo desactivás, el saludo de inicio no usa tu nombre.', conmutador(ajustes.saludarPorNombre !== false, (valor) => cambiar({ saludarPorNombre: valor }), 'Saludarte por tu nombre en esta aplicación')),
     tituloGrupo('Acceso a Claude'),
-    distribuible() ? h('p', { class: 'cfg-parrafo' }, 'Rusty usa tu propia clave de la API de Claude. Se crea en platform.claude.com y el consumo se factura en tu cuenta.') : [
+    distribuible() ? h('p', { class: 'cfg-parrafo' }, 'Clawst usa tu propia clave de la API de Claude. Se crea en platform.claude.com y el consumo se factura en tu cuenta.') : [
     h('div', { class: 'cfg-status-block' }, estado, h('div', { class: 'cfg-acciones' }, comprobar, iniciarSesion)),
     h('p', { class: 'cfg-parrafo' }, 'La suscripción usa el SDK oficial de Claude Agent con tu sesión de Claude Code (plan Pro o Max). La clave de la API es opcional y solo se usa si elegís esa vía o si la suscripción no está disponible en modo Automático.'),
     fila('Método de acceso', 'Automático usa la suscripción si está activa; si no, la clave de la API.', selector(
@@ -405,7 +405,7 @@ function paneCuenta() {
     fila('ID de la instalación', h('code', { class: 'cfg-code cfg-privado' }, ajustes.idInstalacion ?? ''), boton('Copiar', copiarId, { clase: 'cfg-btn-ghost', title: 'Copiar ID de instalación' })),
     ...(distribuible() ? [] : [
       tituloGrupo('Seguridad de tu cuenta'),
-      h('p', { class: 'cfg-parrafo' }, 'Esto es de tu cuenta de Anthropic: Rusty no lo ve ni lo puede cambiar. Cada botón abre claude.ai.'),
+      h('p', { class: 'cfg-parrafo' }, 'Esto es de tu cuenta de Anthropic: Clawst no lo ve ni lo puede cambiar. Cada botón abre claude.ai.'),
       fila('Verificación en dos pasos', 'Pide un código además de tu sesión.', boton('Configurar', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
       fila('Dónde tienes la sesión iniciada', 'Dispositivos, ubicación y última actividad. También se cierran todas las sesiones desde ahí.', boton('Ver', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
       fila('ID de la organización y datos de la cuenta', 'Identificador, correo y eliminación de la cuenta.', boton('Ver', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
@@ -429,12 +429,12 @@ function paneFacturacion() {
       h('div', {}, h('b', {}, plan ?? 'Sin suscripción activa'), h('span', {}, sub.activa ? (sub.metodo === 'claude.ai' ? 'Suscripción de Claude' : `Método: ${sub.metodo}`) : (ajustes.tieneClave ? 'Clave de la API' : 'Iniciá sesión en Cuenta'))),
     ),
     tituloSeccion('Facturación'),
-    fila('Suscripción de Claude', sub.activa ? 'La suscripción se gestiona en claude.ai o en la app móvil; Rusty la usa a través de Claude Code.' : 'No hay una suscripción activa detectada en Claude Code.', boton('Administrar en claude.ai', () => abrirUrl('https://claude.ai/settings/billing'))),
+    fila('Suscripción de Claude', sub.activa ? 'La suscripción se gestiona en claude.ai o en la app móvil; Clawst la usa a través de Claude Code.' : 'No hay una suscripción activa detectada en Claude Code.', boton('Administrar en claude.ai', () => abrirUrl('https://claude.ai/settings/billing'))),
     fila('Sesión de Claude Code', vence ? `Válida hasta el ${vence}.` : 'Sin una sesión de claude.ai detectada.', boton('Abrir Cuenta', () => irASeccion('cuenta'), { clase: 'cfg-btn-ghost' })),
     fila('Método de pago y facturas', 'Agregar o actualizar la tarjeta, ver su vencimiento y descargar facturas.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/billing'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Consumo de la API'),
     fila('Clave de la API de Anthropic', 'Si elegís la clave de API como método de acceso, el consumo se factura y se consulta en la consola de Anthropic.', boton('Abrir consola', () => abrirUrl('https://console.anthropic.com/settings/billing'))),
-    h('p', { class: 'cfg-parrafo' }, 'Rusty no guarda datos de pago ni puede modificar tu suscripción: los cobros y las facturas se administran en claude.ai o en la tienda desde la que te suscribiste.'),
+    h('p', { class: 'cfg-parrafo' }, 'Clawst no guarda datos de pago ni puede modificar tu suscripción: los cobros y las facturas se administran en claude.ai o en la tienda desde la que te suscribiste.'),
   ];
 }
 
@@ -478,7 +478,7 @@ function paneUso() {
     }
   }
   cuerpo.push(tituloGrupo('Uso que cubrimos por ti'));
-  cuerpo.push(h('p', { class: 'cfg-parrafo' }, 'Claude Code no le informa estos saldos a Rusty, así que no se muestran números: se ven en tu cuenta.'));
+  cuerpo.push(h('p', { class: 'cfg-parrafo' }, 'Claude Code no le informa estos saldos a Clawst, así que no se muestran números: se ven en tu cuenta.'));
   const verUso = () => boton('Ver', () => abrirUrl('https://claude.ai/settings/usage'), { clase: 'cfg-btn-ghost' });
   cuerpo.push(fila('Crédito de Claude Duet y límite de 24 horas', 'Cuánto queda y cuándo se restablece.', verUso()));
   cuerpo.push(fila('Restablecimientos de límite', 'Si Anthropic te dio alguno.', verUso()));
@@ -545,7 +545,7 @@ function bloqueFondo() {
       ...fondosPropios.map((uno) => h('div', { class: 'fondo-propio' },
         ficha(`propio:${uno.id}`, uno.nombre, muestraPropia(uno), { movil: seMueve(uno.id), propio: true }),
         iconButton('cerrar', `Quitar ${uno.nombre}`, async () => {
-          if (!(await confirmDialog('¿Quitar este fondo?', 'Se borra la copia que guardó Rusty. Tu archivo original no se toca.', 'Quitar'))) return;
+          if (!(await confirmDialog('¿Quitar este fondo?', 'Se borra la copia que guardó Clawst. Tu archivo original no se toca.', 'Quitar'))) return;
           await attempt('fondo:quitar', uno.id);
           await refresh();
           await cargarFondos();
@@ -556,7 +556,7 @@ function bloqueFondo() {
         await refresh();
         await cargarFondos();
       } }, h('span', { class: 'fondo-muestra fondo-elegir' }, icon('mas')), h('span', { class: 'clip' }, 'Elegir archivo…'))),
-    h('p', { class: 'cfg-row-desc fondo-nota' }, 'Imagen, GIF o video (PNG, JPG, WebP, AVIF, GIF, MP4 o WebM). Rusty guarda una copia en esta computadora.'),
+    h('p', { class: 'cfg-row-desc fondo-nota' }, 'Imagen, GIF o video (PNG, JPG, WebP, AVIF, GIF, MP4 o WebM). Clawst guarda una copia en esta computadora.'),
     ...(actual === 'ninguno' ? [] : [
       seMueve(actual) && fila('Movimiento del fondo', ajustes.reducirMovimiento ? 'Está quieto porque Movimiento está en Reducido.' : 'Apagado, el fondo queda quieto. También se pausa si la ventana está oculta.',
         conmutador(ajustes.fondoMovimiento !== false, (valor) => cambiar({ fondoMovimiento: valor }), 'Movimiento del fondo')),
@@ -604,7 +604,7 @@ function bloqueMini() {
       }),
       fila('Color del cuerpo', null, h('span', { class: 'cfg-color' }, (ajustes.miniColor ?? CUERPOS[0]) !== CUERPOS[0] && boton('El de siempre', () => cambiar({ miniColor: CUERPOS[0] })),
         botonColor('Color del cuerpo', ajustes.miniColor ?? CUERPOS[0], { alMover: (hex) => probador.vestir({ ...ajustes, miniColor: hex }), alElegir: (hex) => cambiar({ miniColor: hex }) }))),
-      fila('Nombre', 'Aparece al dejar el mouse encima.', h('input', { class: 'cfg-input', type: 'text', value: ajustes.miniNombre ?? '', maxLength: 24, spellcheck: false, ariaLabel: 'Nombre', placeholder: 'p. ej. Rusty', onchange: ({ target }) => cambiar({ miniNombre: target.value.trim() }) })),
+      fila('Nombre', 'Aparece al dejar el mouse encima.', h('input', { class: 'cfg-input', type: 'text', value: ajustes.miniNombre ?? '', maxLength: 24, spellcheck: false, ariaLabel: 'Nombre', placeholder: 'p. ej. Clawst', onchange: ({ target }) => cambiar({ miniNombre: target.value.trim() }) })),
       filaLista('miniTamano', 'Tamaño', null, [['chico', 'Chico'], ['normal', 'Normal'], ['grande', 'Grande'], ['enorme', 'Enorme']]),
       filaLista('miniLado', 'Dónde se para', null, [['izquierda', 'Izquierda'], ['centro', 'Centro'], ['derecha', 'Derecha']]),
       filaLista('miniRitmo', 'Ritmo', 'Qué tan rápido se mueve.', [['tranquilo', 'Tranquilo'], ['normal', 'Normal'], ['rapido', 'Rápido']]),
@@ -702,7 +702,7 @@ function paneTuClaude() {
     tituloSeccion('Instrucciones'),
     bloque(
       'Instrucciones para Claude',
-      distribuible() ? 'Claude tendrá en cuenta estas instrucciones en todos los chats de Rusty. Se guardan solo en esta computadora.' : 'Claude tendrá en cuenta estas instrucciones en todos los chats de Rusty (API y suscripción). Se guardan solo en esta computadora y no modifican tu cuenta de claude.ai ni la configuración de Claude Code.',
+      distribuible() ? 'Claude tendrá en cuenta estas instrucciones en todos los chats de Clawst. Se guardan solo en esta computadora.' : 'Claude tendrá en cuenta estas instrucciones en todos los chats de Clawst (API y suscripción). Se guardan solo en esta computadora y no modifican tu cuenta de claude.ai ni la configuración de Claude Code.',
       h('div', { class: 'cfg-campo-fila' }, instrucciones, guardar),
     ),
     tituloGrupo('Memoria'),
@@ -729,7 +729,7 @@ function paneTuClaude() {
     memoria && fila('Exportar memoria', 'Guarda tus recuerdos en un archivo de texto (Markdown) donde elijas.', boton('Exportar', async () => {
       if (await attempt('memoria:exportar')) toast('Memoria exportada.');
     }, { clase: 'cfg-btn-ghost' })),
-    !memoria && !distribuible() && fila('Traer tu memoria de Claude', 'Exportá tus datos en claude.ai (Configuración → Privacidad) e importalos en Rusty. Después, Claude los tiene en cuenta en tus chats.', boton('Importar', () => irASeccion('privacidad'))),
+    !memoria && !distribuible() && fila('Traer tu memoria de Claude', 'Exportá tus datos en claude.ai (Configuración → Privacidad) e importalos en Clawst. Después, Claude los tiene en cuenta en tus chats.', boton('Importar', () => irASeccion('privacidad'))),
   ];
 }
 
@@ -791,7 +791,7 @@ function paneCapacidades() {
 function paneNotificaciones() {
   return [
     tituloSeccion('Notificaciones'),
-    h('p', { class: 'cfg-parrafo' }, 'Avisan cuando no estás mirando Rusty. Al tocarlas se abre el chat o la sesión.'),
+    h('p', { class: 'cfg-parrafo' }, 'Avisan cuando no estás mirando Clawst. Al tocarlas se abre el chat o la sesión.'),
     tituloGrupo('En esta computadora'),
     filaLista('avisoPermiso', 'Solicitudes de permiso', 'Claude necesita tu aprobación para usar una herramienta.', NIVELES),
     !distribuible() && filaLista('avisoPregunta', 'Preguntas', 'Claude Code te pide en una terminal que elijas entre opciones.', NIVELES),
@@ -800,7 +800,7 @@ function paneNotificaciones() {
     filaLista('avisoProgramada', 'Tareas programadas', 'Cuando una tarea programada termina o falla.', NIVELES),
     filaLista('sonidoAviso', 'Sonido de notificación', 'Se reproduce cuando aparece una notificación.', [['sistema', 'Sonido del sistema'], ['ninguno', 'Ninguno']]),
     filaAjuste('llamarAtencion', 'Llamar la atención en las notificaciones', 'Hace parpadear el icono de la barra de tareas cuando Claude necesita tu atención.'),
-    fila('Probar', 'Muestra un aviso de ejemplo. Si no aparece, revisá No molestar y los permisos de Rusty en Windows.', boton('Mostrar un aviso', async () => {
+    fila('Probar', 'Muestra un aviso de ejemplo. Si no aparece, revisá No molestar y los permisos de Clawst en Windows.', boton('Mostrar un aviso', async () => {
       const como = await attempt('sistema:avisar-prueba');
       if (como === 'no') toast('«Tarea completada» está desactivado, así que no se muestra ningún aviso.');
       if (como === 'insignia') toast('Estás en horas de silencio: por ahora no se muestran banners.');
@@ -868,12 +868,12 @@ function panePrivacidad() {
   };
   return [
     tituloSeccion('Privacidad'),
-    h('p', { class: 'cfg-parrafo' }, 'Rusty funciona en esta computadora: tus chats, proyectos, adjuntos, conectores y sesiones se guardan localmente. Las peticiones a Claude se envían a la API de Anthropic o a Claude Code según el método de acceso.'),
+    h('p', { class: 'cfg-parrafo' }, 'Clawst funciona en esta computadora: tus chats, proyectos, adjuntos, conectores y sesiones se guardan localmente. Las peticiones a Claude se envían a la API de Anthropic o a Claude Code según el método de acceso.'),
     h('div', { class: 'cfg-enlaces' }, enlace('Centro de privacidad', 'https://privacy.anthropic.com/'), enlace('Política de privacidad', 'https://www.anthropic.com/legal/privacy')),
     tituloGrupo('Datos de Claude'),
     fila(
       'Conversaciones, proyectos, memoria y más',
-      'Importá el export oficial (en Claude: Configuración → Privacidad → Exportar datos). Claude entrega un manifiesto JSON con enlaces a ZIP por categoría (conversaciones, proyectos, memorias, chats de diseño, artefactos, Claude Code en la nube…). Descargá esos ZIP desde el navegador donde tengas sesión en claude.ai y dejalos en Descargas: Rusty detecta el manifiesto y los ZIP, importa lo que puede mostrar y archiva el crudo. También podés elegir el manifiesto o un ZIP a mano.',
+      'Importá el export oficial (en Claude: Configuración → Privacidad → Exportar datos). Claude entrega un manifiesto JSON con enlaces a ZIP por categoría (conversaciones, proyectos, memorias, chats de diseño, artefactos, Claude Code en la nube…). Descargá esos ZIP desde el navegador donde tengas sesión en claude.ai y dejalos en Descargas: Clawst detecta el manifiesto y los ZIP, importa lo que puede mostrar y archiva el crudo. También podés elegir el manifiesto o un ZIP a mano.',
       h('div', { class: 'cfg-acciones' }, boton('Elegir ZIP o manifiesto…', elegirZip), boton('Buscar en Descargas', importarDeDescargas, { clase: 'cfg-btn-ghost' })),
     ),
     textoManifiesto && h('p', { class: 'cfg-parrafo' }, textoManifiesto),
@@ -886,10 +886,10 @@ function panePrivacidad() {
     ultimoLocal && h('p', { class: 'cfg-parrafo' },
       `Última importación local: ${ultimoLocal.sesiones ?? 0} sesiones nuevas, ${ultimoLocal.titulos ?? 0} títulos aplicados, ${ultimoLocal.conectores?.length ?? 0} conectores añadidos · ${timeAgo(ultimoLocal.fecha)}.` +
       (ultimoLocal.remotosOmitidos?.length ? ` Conectores remotos HTTP no importables al cliente local: ${ultimoLocal.remotosOmitidos.join(', ')}.` : '')),
-    !distribuible() && h('details', { class: 'cfg-detalle' }, h('summary', {}, 'Cómo usa tus datos Rusty'),
+    !distribuible() && h('details', { class: 'cfg-detalle' }, h('summary', {}, 'Cómo usa tus datos Clawst'),
       h('p', {}, 'Lo que escribís, los archivos que adjuntás y lo que Claude lee con una herramienta se mandan a Anthropic para responder. Con tu suscripción pasan por Claude Code; con clave, por la API.'),
-      h('p', {}, 'Un conector recibe lo que Claude le pide. Las valoraciones y los comentarios que escribís en Rusty no se envían a nadie.'),
-      h('p', {}, 'Rusty no manda estadísticas propias. Claude Code, que trae adentro, puede enviar las suyas a Anthropic. Si tus chats sirven para entrenar modelos se decide en tu cuenta.')),
+      h('p', {}, 'Un conector recibe lo que Claude le pide. Las valoraciones y los comentarios que escribís en Clawst no se envían a nadie.'),
+      h('p', {}, 'Clawst no manda estadísticas propias. Claude Code, que trae adentro, puede enviar las suyas a Anthropic. Si tus chats sirven para entrenar modelos se decide en tu cuenta.')),
     !distribuible() && fila('Entrenamiento, ubicación y cookies', 'Son preferencias de tu cuenta de Anthropic.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/privacy'), { clase: 'cfg-btn-ghost' })),
     !distribuible() && fila('Contenido compartido y guardado en Anthropic', 'Chats, artefactos y sesiones de Code compartidos, archivos subidos y borrado de sesiones guardadas en sus servidores.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/privacy'), { clase: 'cfg-btn-ghost' })),
     filaAjuste('modoTransmision', 'Modo de transmisión', 'Tapa tu correo, el ID de instalación y el nombre de tu cuenta al compartir pantalla. No tapa lo que escribas en los chats.'),
@@ -899,7 +899,7 @@ function panePrivacidad() {
       if (resultado?.ruta) toast(`Datos guardados en ${resultado.ruta}`);
     }, { clase: 'cfg-btn-ghost' })),
     fila('Carpeta de datos', 'Contiene chats, adjuntos, proyectos, conectores, tareas y sesiones de código.', boton('Abrir carpeta', () => accionSistema('datos'))),
-    fila('Exportaciones crudas de Claude', 'Los ZIP y manifiestos originales, incluidas las categorías que Rusty no muestra (metadatos de cuenta, facturación, reflexiones…).', boton('Abrir export archivado', () => accionSistema('export'), { clase: 'cfg-btn-ghost' })),
+    fila('Exportaciones crudas de Claude', 'Los ZIP y manifiestos originales, incluidas las categorías que Clawst no muestra (metadatos de cuenta, facturación, reflexiones…).', boton('Abrir export archivado', () => accionSistema('export'), { clase: 'cfg-btn-ghost' })),
     fila('Registros', 'Ayudan a diagnosticar problemas de la aplicación.', boton('Abrir registros', () => accionSistema('registros'), { clase: 'cfg-btn-ghost' })),
     fila('Informe de diagnóstico', 'Genera un archivo de texto con versiones, rutas y ajustes (sin claves).', boton('Generar', async () => {
       const resultado = await attempt('sistema:diagnostico');
@@ -928,11 +928,11 @@ function paneBienestar() {
   return [
     tituloSeccion('Bienestar'),
     tituloGrupo('Tiempo y concentración'),
-    fila('Recordatorios para tomar un descanso', 'Rusty te muestra un aviso suave para hacer una pausa. Podés cambiarlo o desactivarlo cuando quieras.', selector(
+    fila('Recordatorios para tomar un descanso', 'Clawst te muestra un aviso suave para hacer una pausa. Podés cambiarlo o desactivarlo cuando quieras.', selector(
       [['0', 'Ninguno'], ['15', 'Cada 15 minutos'], ['30', 'Cada 30 minutos'], ['45', 'Cada 45 minutos'], ['60', 'Cada 60 minutos'], ['90', 'Cada 90 minutos'], ['120', 'Cada 2 horas'], ['180', 'Cada 3 horas']],
       String(ajustes.descansoCadaMin ?? 0), (valor) => cambiar({ descansoCadaMin: Number(valor) }), { caja: true, etiqueta: 'Recordatorios para tomar un descanso' },
     )),
-    filaAjuste('silencioActivo', 'Horas de silencio', 'En ese horario Rusty no muestra banners ni reproduce sonidos: solo queda la insignia.'),
+    filaAjuste('silencioActivo', 'Horas de silencio', 'En ese horario Clawst no muestra banners ni reproduce sonidos: solo queda la insignia.'),
     ajustes.silencioActivo && fila('Horario', 'Si termina antes de lo que empieza, sigue hasta el día siguiente.', h('span', { class: 'cfg-horas' },
       h('input', { class: 'cfg-input', type: 'time', value: ajustes.silencioDesde, ariaLabel: 'Desde', onchange: (evento) => cambiar({ silencioDesde: evento.target.value }) }),
       h('span', {}, 'a'),
@@ -944,9 +944,9 @@ function paneBienestar() {
         onclick: () => cambiar({ silencioDias: elegido ? ajustes.silencioDias.filter((otro) => otro !== dia) : [...ajustes.silencioDias, dia] }),
       }, letra);
     }))),
-    h('p', { class: 'cfg-parrafo' }, 'Los recordatorios se muestran mientras Rusty esté abierto.'),
+    h('p', { class: 'cfg-parrafo' }, 'Los recordatorios se muestran mientras Clawst esté abierto.'),
     tituloGrupo('Reflexión'),
-    fila('Tu informe', 'Cómo usaste Rusty en los últimos 30 días. Se calcula en esta computadora.', boton('Ver', verInforme, { clase: 'cfg-btn-ghost' })),
+    fila('Tu informe', 'Cómo usaste Clawst en los últimos 30 días. Se calcula en esta computadora.', boton('Ver', verInforme, { clase: 'cfg-btn-ghost' })),
   ];
 }
 
@@ -993,7 +993,7 @@ function panePlugins() {
     h('div', { class: 'cfg-plugins-top' }, campo, boton('Agregar conector', () => agregarConector()), boton('Editar configuración', () => editarMcp(), { clase: 'cfg-btn-ghost' }), boton('Abrir mcp.json', () => accionSistema('mcp'), { clase: 'cfg-btn-ghost', title: 'Abrir mcp.json' })),
     tituloGrupo(`Tus plugins · ${servidores.length} conector${servidores.length === 1 ? '' : 'es'} · ${herramientas} herramienta${herramientas === 1 ? '' : 's'}`),
     lista,
-    h('p', { class: 'cfg-parrafo' }, 'Los conectores se inician con Rusty. Si uno pide iniciar sesión, se abre tu navegador y la sesión queda cifrada en esta computadora. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez; los permisos recordados se administran en la página Plugins de la barra lateral.'),
+    h('p', { class: 'cfg-parrafo' }, 'Los conectores se inician con Clawst. Si uno pide iniciar sesión, se abre tu navegador y la sesión queda cifrada en esta computadora. Sus herramientas se ofrecen a Claude en el chat y piden permiso la primera vez; los permisos recordados se administran en la página Plugins de la barra lateral.'),
   ];
 }
 
@@ -1090,7 +1090,7 @@ function filaCarpetasRemotas() {
       h('td', {}, h('b', { 'data-propio': '', title: una.carpeta }, una.carpeta.split(/[\\/]/).filter(Boolean).at(-1) ?? una.carpeta), h('small', { role: 'status' }, estado)),
       h('td', {}, arbol), h('td', {}, maximo), h('td', {}, h('div', { class: 'cfg-acciones' }, accion, quitar)));
   };
-  return bloque('Carpetas', 'Mientras estén conectadas y Rusty siga abierto, podés empezar sesiones en ellas desde claude.ai/code o el teléfono.',
+  return bloque('Carpetas', 'Mientras estén conectadas y Clawst siga abierto, podés empezar sesiones en ellas desde claude.ai/code o el teléfono.',
     h('p', { class: 'cfg-row-desc' }, `${lista.length} de ${lista.length + conocidas.length} en la lista`),
     lista.length > 0 && h('table', { class: 'cfg-tabla cfg-carpetas' },
       h('thead', {}, h('tr', {}, ...['Carpeta', 'Worktree', 'Máximo de sesiones', ''].map((titulo) => h('th', {}, titulo)))),
@@ -1118,12 +1118,12 @@ function paneCode() {
   const esfuerzos = [['', 'Predeterminado'], ...data.esfuerzos.map(({ id, nombre }) => [id, nombre])];
   return [
     tituloSeccion('Tu configuración'),
-    fila(h('div', { class: 'cfg-row-titulo' }, 'Instrucciones personales ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se aplican a las sesiones de Code de Rusty desde el próximo mensaje. Las de tus terminales usan ~/.claude/CLAUDE.md.', boton('Editar', async () => {
-      const valores = await formDialog('Instrucciones personales', [{ name: 'instrucciones', label: 'Para todas las sesiones de Code de Rusty', value: prefs.instrucciones ?? '', long: true }], 'Guardar');
+    fila(h('div', { class: 'cfg-row-titulo' }, 'Instrucciones personales ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se aplican a las sesiones de Code de Clawst desde el próximo mensaje. Las de tus terminales usan ~/.claude/CLAUDE.md.', boton('Editar', async () => {
+      const valores = await formDialog('Instrucciones personales', [{ name: 'instrucciones', label: 'Para todas las sesiones de Code de Clawst', value: prefs.instrucciones ?? '', long: true }], 'Guardar');
       if (valores) { await cambiarCodigo({ instrucciones: valores.instrucciones }); toast('Instrucciones guardadas.'); }
     })),
     fila('Importar desde otro editor', 'Trae la letra, el tema, los atajos y los conectores de VS Code, Cursor, Windsurf o VSCodium.', boton('Abrir', () => abrirImportarEditor(() => renderPane()))),
-    fila(h('div', { class: 'cfg-row-titulo' }, 'Sesiones de Claude Code ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se guardan en la carpeta de datos de Rusty y se ejecutan con la CLI local.', boton('Importar sesiones', async () => {
+    fila(h('div', { class: 'cfg-row-titulo' }, 'Sesiones de Claude Code ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se guardan en la carpeta de datos de Clawst y se ejecutan con la CLI local.', boton('Importar sesiones', async () => {
       const resultado = await attempt('codigo:importar');
       if (resultado) {
         await refresh();
@@ -1136,7 +1136,7 @@ function paneCode() {
     fila('Esfuerzo', 'Controla cuánto razona el modelo antes de responder.', selector(esfuerzos, prefs.esfuerzo ?? '', (valor) => cambiarCodigo({ esfuerzo: valor }), { caja: true, etiqueta: 'Esfuerzo' })),
     fila('Permisos', 'Cómo actúa Claude Code cuando una acción necesita autorización.', selector(MODOS_CODIGO.filter(([id]) => id !== 'bypassPermissions' || prefs.permitirOmision), prefs.permisos ?? 'auto', (valor) => cambiarCodigo({ permisos: valor }), { caja: true, etiqueta: 'Permisos' })),
     filaCodigo('permitirOmision', 'Permitir el modo de omisión de permisos', 'Agrega «Sin permisos», que ejecuta todo sin confirmar. Usalo solo en carpetas de confianza.'),
-    fila('Estilo de salida', 'Cómo escribe Claude Code en las sesiones de Rusty.', selector(
+    fila('Estilo de salida', 'Cómo escribe Claude Code en las sesiones de Clawst.', selector(
       [['', 'El de Claude Code'], ...(data.codigo?.estilos ?? []).map((id) => [id, { default: 'Predeterminado', Explanatory: 'Explicativo', Learning: 'Aprendizaje' }[id] ?? id])],
       prefs.estilo ?? '', (valor) => cambiarCodigo({ estilo: valor }), { caja: true, etiqueta: 'Estilo de salida' },
     )),
@@ -1149,14 +1149,14 @@ function paneCode() {
     ...filasAislamiento(prefs, filaCodigo),
     tituloGrupo('Worktrees'),
     filaCodigo('arbol', 'Usar un worktree en las sesiones nuevas', 'Cada sesión trabaja en una copia aparte del repositorio, con su propia rama. También se elige al empezar, en «Local».'),
-    fila('Prefijo de rama', 'Va delante del nombre de las ramas que crea Rusty.', campoTexto('ramaPrefijo', 'Prefijo de rama', 'sin prefijo')),
+    fila('Prefijo de rama', 'Va delante del nombre de las ramas que crea Clawst.', campoTexto('ramaPrefijo', 'Prefijo de rama', 'sin prefijo')),
     fila('Ubicación de los worktrees', 'Vacía: dentro del proyecto, en .claude/worktrees.', h('div', { class: 'cfg-acciones' }, campoTexto('arbolUbicacion', 'Ubicación de los worktrees', '.claude/worktrees'),
       boton('Elegir', async () => { const carpeta = await attempt('sistema:elegir-carpeta'); if (carpeta) cambiarCodigo({ arbolUbicacion: carpeta }); }, { clase: 'cfg-btn-ghost' }))),
     h('p', { class: 'cfg-parrafo' }, 'Para copiar archivos que Git ignora, como .env, nombralos en un archivo .worktreeinclude del proyecto. Al archivar la sesión el worktree se quita, salvo que tenga cambios sin confirmar.'),
     tituloGrupo('Pull requests'),
     h('p', { class: 'cfg-parrafo' }, 'Usan la CLI de GitHub (gh) con tu cuenta. Lo automático vale solo para sesiones con worktree.'),
-    filaCodigo('prAuto', 'Crear pull requests automáticamente', 'Cuando Claude termina, Rusty confirma los cambios, sube la rama y abre el pull request, o suma los cambios al que ya existe.'),
-    filaCodigo('prCorregir', 'Corregir las comprobaciones que fallen', 'Claude lee el registro de lo que falló, lo corrige y Rusty sube el arreglo. Hasta tres intentos por pull request.'),
+    filaCodigo('prAuto', 'Crear pull requests automáticamente', 'Cuando Claude termina, Clawst confirma los cambios, sube la rama y abre el pull request, o suma los cambios al que ya existe.'),
+    filaCodigo('prCorregir', 'Corregir las comprobaciones que fallen', 'Claude lee el registro de lo que falló, lo corrige y Clawst sube el arreglo. Hasta tres intentos por pull request.'),
     filaCodigo('prUnir', 'Unir cuando esté listo', 'Pide a GitHub que una el pull request cuando pasen las comprobaciones y revisiones. El repositorio tiene que permitir la unión automática.'),
     filaCodigo('prArchivar', 'Archivar la sesión al unir o cerrar el pull request', null),
     tituloGrupo('Sesiones'),
@@ -1194,7 +1194,7 @@ function paneCode() {
     !distribuible() && fila('Conectar las sesiones nuevas a Remote Control', 'Cada «claude» que abras en una terminal se va a poder seguir desde otros dispositivos. Cambia la configuración de Claude Code.', conmutador(
       Boolean(data.codigo?.remotoInicio), async (valor) => { await attempt('codigo:configuracion', { remotoInicio: valor }); await refresh(); renderPane(); }, 'Conectar las sesiones nuevas a Remote Control',
     )),
-    !distribuible() && fila('Ver las respuestas de tus terminales mientras se escriben', 'Van apareciendo por renglones, sin esperar a que terminen. Agrega un aviso a la configuración de Claude Code, que le pasa el texto a Rusty dentro de esta computadora.', conmutador(
+    !distribuible() && fila('Ver las respuestas de tus terminales mientras se escriben', 'Van apareciendo por renglones, sin esperar a que terminen. Agrega un aviso a la configuración de Claude Code, que le pasa el texto a Clawst dentro de esta computadora.', conmutador(
       Boolean(data.codigo?.respuestaEnVivo), async (valor) => { await attempt('codigo:configuracion', { respuestaEnVivo: valor }); await refresh(); renderPane(); }, 'Ver las respuestas de tus terminales mientras se escriben',
     )),
     !distribuible() && fila('Control remoto de Claude Code', 'Iniciá un servidor y seguí sesiones desde claude.ai/code o la app móvil.', boton('Abrir Control remoto', () => { dialog.close(); openRemote({ carpeta: data.codigo?.carpetas?.[0] ?? '' }); })),
@@ -1223,7 +1223,7 @@ function filasActualizacion() {
     fila('Actualizaciones', TEXTO_ACTUALIZACION[estado.fase]?.(estado) ?? '', estado.fase === 'lista'
       ? boton('Reiniciar e instalar', () => attempt('actualizar:instalar')) : buscar),
     estado.fase === 'lista' && estado.novedades && h('p', { class: 'cfg-parrafo' }, estado.novedades),
-    filaAjuste('actualizarSolo', 'Buscar actualizaciones automáticamente', 'Al abrir Rusty y cada seis horas. Nunca se instala sin que lo pidas.'),
+    filaAjuste('actualizarSolo', 'Buscar actualizaciones automáticamente', 'Al abrir Clawst y cada seis horas. Nunca se instala sin que lo pidas.'),
     fila('Origen de las actualizaciones', estado.origen || 'Sin definir.', h('div', { class: 'cfg-acciones' },
       boton('Elegir carpeta', async () => { if (await attempt('actualizar:origen')) { await refresh(); renderPane(); } }, { clase: 'cfg-btn-ghost' }),
       data.ajustes.origenActualizaciones && boton('Restablecer', () => cambiar({ origenActualizaciones: '' }), { clase: 'cfg-btn-ghost' }))),
@@ -1263,28 +1263,28 @@ function paneAplicacion() {
     fila('Versión de la aplicación de escritorio', null, h('span', { class: 'cfg-valor' }, data.version ?? sistema.version ?? '')),
     ...filasActualizacion(),
     tituloGrupo('Inicio y segundo plano'),
-    fila('Ejecutar al inicio', 'Inicia Rusty cuando entrás a Windows, sin abrir la ventana: queda en la bandeja y detecta las terminales con «claude».', conmutador(
+    fila('Ejecutar al inicio', 'Inicia Clawst cuando entrás a Windows, sin abrir la ventana: queda en la bandeja y detecta las terminales con «claude».', conmutador(
       Boolean(sistema.inicio?.activo), async (valor) => { await attempt('ajustes:cambiar', { ejecutarAlInicio: valor }); sistema = (await attempt('sistema:info')) ?? sistema; renderPane(); }, 'Ejecutar al inicio',
     )),
-    sistema.inicio?.bloqueado && h('p', { class: 'cfg-aviso' }, 'Windows lo tiene desactivado. Habilitá Rusty en Administrador de tareas → Aplicaciones de arranque.'),
-    fila('Mantener Rusty en ejecución en la bandeja del sistema', 'Al cerrar la ventana, Rusty sigue abierto en la bandeja y podés volver desde su icono.', conmutador(Boolean(ajustes.cerrarABandeja), (valor) => cambiar({ cerrarABandeja: valor }), 'Mantener Rusty en la bandeja')),
-    filaAjuste('mantenerActiva', 'Mantener la computadora activa', 'Evita que se suspenda por inactividad mientras Rusty esté abierto, para que corran las tareas programadas. Si cerrás la tapa, se suspende igual.'),
+    sistema.inicio?.bloqueado && h('p', { class: 'cfg-aviso' }, 'Windows lo tiene desactivado. Habilitá Clawst en Administrador de tareas → Aplicaciones de arranque.'),
+    fila('Mantener Clawst en ejecución en la bandeja del sistema', 'Al cerrar la ventana, Clawst sigue abierto en la bandeja y podés volver desde su icono.', conmutador(Boolean(ajustes.cerrarABandeja), (valor) => cambiar({ cerrarABandeja: valor }), 'Mantener Clawst en la bandeja')),
+    filaAjuste('mantenerActiva', 'Mantener la computadora activa', 'Evita que se suspenda por inactividad mientras Clawst esté abierto, para que corran las tareas programadas. Si cerrás la tapa, se suspende igual.'),
     tituloGrupo('Atajos'),
-    fila('Atajo de teclado de la Entrada Rápida', 'Abre Rusty rápidamente desde cualquier lugar.', campoAtajo('atajoRapido', 'Atajo de teclado de la Entrada Rápida', 'Ventana rápida sin atajo global.')),
+    fila('Atajo de teclado de la Entrada Rápida', 'Abre Clawst rápidamente desde cualquier lugar.', campoAtajo('atajoRapido', 'Atajo de teclado de la Entrada Rápida', 'Ventana rápida sin atajo global.')),
     sistema.atajoError && h('p', { class: 'cfg-aviso' }, `${sistema.atajoError} Podés usar la ventana rápida desde la bandeja o elegir otro atajo.`),
-    fila('Atajo de dictado', 'Trae Rusty al frente y empieza a dictar un mensaje con el reconocimiento de voz de Windows.', campoAtajo('atajoDictado', 'Atajo de dictado', 'Dictado sin atajo global.')),
+    fila('Atajo de dictado', 'Trae Clawst al frente y empieza a dictar un mensaje con el reconocimiento de voz de Windows.', campoAtajo('atajoDictado', 'Atajo de dictado', 'Dictado sin atajo global.')),
     sistema.dictadoError && h('p', { class: 'cfg-aviso' }, sistema.dictadoError),
     fila('Atajos de teclado', null, boton('Administrar', () => irASeccion('atajos'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Descargas'),
     filaAjuste('preguntarDescarga', 'Preguntar dónde guardar las descargas', 'Si se desactiva, van a tu carpeta Descargas. Si el nombre ya existe, se pregunta igual.'),
     tituloGrupo('Solución de problemas'),
-    fila('Aceleración de hardware', 'Si la cambiás, Rusty se reinicia. Desactivarla puede ayudar si la interfaz se ve mal.', conmutador(Boolean(ajustes.aceleracionHardware), async (valor) => {
+    fila('Aceleración de hardware', 'Si la cambiás, Clawst se reinicia. Desactivarla puede ayudar si la interfaz se ve mal.', conmutador(Boolean(ajustes.aceleracionHardware), async (valor) => {
       const resultado = await attempt('sistema:aceleracion', { activar: valor });
       if (resultado !== undefined && resultado !== null) return;
     }, 'Aceleración de hardware')),
-    fila('Espacio que usa Rusty en esta computadora', 'Chats, adjuntos, conectores y sesiones locales.', boton('Abrir carpeta de datos', () => accionSistema('datos'), { clase: 'cfg-btn-ghost' })),
+    fila('Espacio que usa Clawst en esta computadora', 'Chats, adjuntos, conectores y sesiones locales.', boton('Abrir carpeta de datos', () => accionSistema('datos'), { clase: 'cfg-btn-ghost' })),
     fila('Diagnóstico y registros', 'Versiones, rutas y ajustes para solucionar problemas (sin claves).', accionesRegistro),
-    fila('Reiniciar Rusty', 'Cierra y vuelve a abrir la aplicación.', boton('Reiniciar', async () => { await attempt('sistema:reiniciar'); }, { clase: 'cfg-btn-ghost' })),
+    fila('Reiniciar Clawst', 'Cierra y vuelve a abrir la aplicación.', boton('Reiniciar', async () => { await attempt('sistema:reiniciar'); }, { clase: 'cfg-btn-ghost' })),
   ];
 }
 

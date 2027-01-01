@@ -94,7 +94,7 @@ function abrirComentarios() {
     class: 'comentario-area', rows: 5, placeholder: 'Escribí tu comentario…', ariaLabel: 'Comentario', spellcheck: 'false',
   });
   const dialog = createDialog('Enviar comentarios', [
-    h('p', { class: 'dialog-text' }, 'Rusty es una copia local: tu comentario se guarda en un archivo de este equipo; no se envía a ningún servidor.'),
+    h('p', { class: 'dialog-text' }, 'Clawst es una copia local: tu comentario se guarda en un archivo de este equipo; no se envía a ningún servidor.'),
     area,
   ], {
     footer: [
@@ -161,7 +161,7 @@ async function cerrarSesionPerfil() {
 $('#btn-profile').addEventListener('click', (event) => {
   const lista = data.actualizacion?.fase === 'lista';
   openMenu(event.currentTarget, [
-    { header: distribuible() ? nombreVisible() || 'Rusty' : data.suscripcion?.email || 'Iniciá sesión en Claude Code' },
+    { header: distribuible() ? nombreVisible() || 'Clawst' : data.suscripcion?.email || 'Iniciá sesión en Claude Code' },
     ...(lista ? [{ label: `Reiniciar para instalar la versión ${data.actualizacion.version}`, icon: 'refrescar', action: () => attempt('actualizar:instalar') }, 'hr'] : []),
     { label: 'Configuración', icon: 'engranaje', shortcut: 'Ctrl+,', action: () => openSettings() },
     { label: tienePerfil() ? 'Ver perfil' : distribuible() ? 'Crear perfil' : 'Crear perfil de Claude', icon: 'usuario-mas', action: abrirPerfil },
@@ -267,7 +267,7 @@ function programarDescanso() {
 const SISTEMA = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const FAMILIAS = {
   predeterminada: SISTEMA, sistema: 'system-ui, sans-serif', serif: "'Newsreader', Georgia, serif",
-  bloques: `'Rusty Bloques', ${SISTEMA}`, consola: "'Cascadia Mono', Consolas, monospace", mano: "'Segoe Print', 'Comic Sans MS', cursive",
+  bloques: `'Clawst Bloques', ${SISTEMA}`, consola: "'Cascadia Mono', Consolas, monospace", mano: "'Segoe Print', 'Comic Sans MS', cursive",
   atkinson: `'Atkinson Hyperlegible Next', ${SISTEMA}`, dislexia: `'OpenDyslexic', ${SISTEMA}`,
 };
 
@@ -308,7 +308,7 @@ onData(() => {
   aplicarApariencia();
   programarDescanso();
   const { fase, version } = data.actualizacion ?? {};
-  if (fase !== faseActualizacion && fase === 'lista') toast(`Rusty ${version} está listo. Instalalo desde el menú de tu cuenta.`);
+  if (fase !== faseActualizacion && fase === 'lista') toast(`Clawst ${version} está listo. Instalalo desde el menú de tu cuenta.`);
   faseActualizacion = fase;
 });
 esquema.addEventListener('change', applyTheme);
@@ -509,18 +509,18 @@ function mostrarCambios() {
     ['Configuración más completa', 'Temas de color para el código, cualquier fuente instalada, voz y velocidad de lectura, recuerdos propios, sistemas de diseño, modo de transmisión y exportar tus datos.'],
     ['Code y Programadas', 'Terminal que queda abierta, diff de cada archivo, permisos por sesión, tareas con varios horarios y una ficha para cada plugin.'],
     ['Atajos a tu gusto y menús nuevos', 'Escribí en Atajos de teclado cuál querés para cada acción. Los chats y las sesiones se marcan como no leídos, se bifurcan y muestran qué está esperando.'],
-    ['Instalador y actualizaciones', 'Rusty ya se instala como cualquier programa, puede iniciarse con Windows en la bandeja y avisa cuando hay una versión nueva. Nunca la instala sin que lo pidas.'],
+    ['Instalador y actualizaciones', 'Clawst ya se instala como cualquier programa, puede iniciarse con Windows en la bandeja y avisa cuando hay una versión nueva. Nunca la instala sin que lo pidas.'],
     ['Avisos de Windows', 'Te avisa cuando Claude pide permiso, hace una pregunta, termina, o cuando corre o falla una tarea programada. Se eligen en Configuración → Notificaciones, con horas de silencio.'],
     ['Conectores con inicio de sesión', 'Los conectores remotos que piden una cuenta se conectan desde tu navegador y la sesión queda cifrada en esta computadora.'],
-    ['Perfil, idioma y plantillas', 'Creá tu perfil con foto y artefactos, usá Rusty en español o inglés y fijá plantillas en la barra lateral.'],
+    ['Perfil, idioma y plantillas', 'Creá tu perfil con foto y artefactos, usá Clawst en español o inglés y fijá plantillas en la barra lateral.'],
     ['Más opciones de Code', 'Memoria, sugerencias, estilo de salida, vista de la transcripción, archivado y un navegador integrado que abre cualquier sitio.'],
     ['Lectura más cómoda', 'Fuentes para la interfaz, las respuestas y el código, más contraste y atajos de una sola tecla.'],
-    ['Tus terminales, en vivo', 'Escribí `claude` en cualquier terminal y la sesión se abre sola en Rusty: la seguís en vivo, le escribís, la frenás y le das permisos desde acá, en esa misma terminal.'],
+    ['Tus terminales, en vivo', 'Escribí `claude` en cualquier terminal y la sesión se abre sola en Clawst: la seguís en vivo, le escribís, la frenás y le das permisos desde acá, en esa misma terminal.'],
     ['Control remoto de Claude Code', 'El panel muestra las sesiones que están vivas de verdad, avisa si un servidor se corta y puede evitar que la computadora se suspenda.'],
     ['Uso del plan', 'Los límites se consultan en el momento, sin gastar cuota, y dicen cuándo se actualizaron. Un límite que ya se restableció no muestra más su porcentaje viejo.'],
-    ['Chat más estable', 'El chat por suscripción ya no carga los conectores de tu cuenta de claude.ai, que lo hacían fallar a veces. Usa solo los que configures en Rusty.'],
+    ['Chat más estable', 'El chat por suscripción ya no carga los conectores de tu cuenta de claude.ai, que lo hacían fallar a veces. Usa solo los que configures en Clawst.'],
     ['Apps y extensiones', 'El botón Dispositivos abre un panel con Claude Duet, Control remoto, la extensión de Chrome, la app móvil y la ventana rápida.'],
-    ['Sesiones importadas completas', 'Las sesiones de Claude Code importadas ahora traen todo su historial: mensajes, razonamiento, herramientas y resultados. También se pueden abrir sesiones remotas en Rusty.'],
+    ['Sesiones importadas completas', 'Las sesiones de Claude Code importadas ahora traen todo su historial: mensajes, razonamiento, herramientas y resultados. También se pueden abrir sesiones remotas en Clawst.'],
     ['Conectores MCP en Windows', 'Los conectores configurados con npx, uvx y otros comandos .cmd ahora se inician correctamente en Windows.'],
     ['Acceso por suscripción', 'El chat, los títulos automáticos, Claude Duet y las tareas programadas pueden funcionar con tu suscripción de Claude (plan Pro o Max) usando la sesión de Claude Code y el SDK oficial de Claude Agent, sin gastar clave de API. La clave de la API sigue disponible como alternativa en Configuración → Acceso.'],
     ['Conectores MCP', 'Servidores locales por stdio configurados en mcp.json, con herramientas disponibles para Claude y permisos por herramienta (una vez, siempre o denegar).'],
@@ -528,7 +528,7 @@ function mostrarCambios() {
     ['Panel de código', 'Archivos del proyecto con visor, cambios de Git, terminal de la carpeta y navegador integrado.'],
     ['Tareas programadas', 'Pedidos que se ejecutan solos a la hora indicada, con repetición diaria, semanal o mensual mientras la app está abierta.'],
     ['Ventana rápida y bandeja', 'Atajo global configurable, ventana flotante para preguntar sin abrir la app y cierre a la bandeja.'],
-    ['Claude Duet', 'Un único hilo con tareas compartidas, notas, recordatorios, resumen de la mañana y revisiones. Versión local: funciona con Rusty abierto o en la bandeja.'],
+    ['Claude Duet', 'Un único hilo con tareas compartidas, notas, recordatorios, resumen de la mañana y revisiones. Versión local: funciona con Clawst abierto o en la bandeja.'],
     ['Comparar modelos', 'Dos modelos responden en paralelo al mismo pedido. Está en Apps y extensiones.'],
     ['Más opciones', 'Tema claro/oscuro/sistema, búsqueda en la conversación, reabrir chats cerrados, diagnóstico, atajos nuevos y menú completo.'],
   ];
@@ -536,7 +536,7 @@ function mostrarCambios() {
     'Registro de cambios',
     [
       h('p', { class: 'dialog-text' }, `Versión ${data.actualizacion?.actual ?? ''}`),
-      h('p', { class: 'dialog-text' }, distribuible() ? 'Novedades de Rusty.' : 'Novedades de Rusty, basado en la app oficial Claude Desktop 20.10192.1.'),
+      h('p', { class: 'dialog-text' }, distribuible() ? 'Novedades de Clawst.' : 'Novedades de Clawst, basado en la app oficial Claude Desktop 20.10192.1.'),
       h('div', { class: 'changelog' }, ...novedades.map(([titulo, texto]) => h('section', {}, h('h3', {}, titulo), h('p', {}, texto)))),
     ],
     { className: 'changelog-dialog' },

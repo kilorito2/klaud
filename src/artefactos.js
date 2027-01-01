@@ -42,9 +42,9 @@ function iniciar() {
 // Para meter un dato dentro de un <script> sin que pueda cerrarlo.
 const enScript = (valor) => JSON.stringify(valor).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-/* ---------- Lo que el artefacto le puede pedir a Rusty ---------- */
+/* ---------- Lo que el artefacto le puede pedir a Clawst ---------- */
 
-// Corre dentro del artefacto, antes que su código. Solo manda mensajes: Rusty decide qué hacer.
+// Corre dentro del artefacto, antes que su código. Solo manda mensajes: Clawst decide qué hacer.
 function puente(datos) {
   const enviar = (tipo, valor, extra) => parent.postMessage({ rusty: 'artefacto', tipo, valor, ...extra }, '*', extra?.pasar);
   const avisarError = (error) => enviar('error', String(error?.stack && error?.message ? `${error.name}: ${error.message}` : error?.message ?? error).slice(0, 2000));
@@ -106,7 +106,7 @@ function puente(datos) {
     }),
   };
 
-  // Enlaces y descargas: se piden a Rusty, que le pregunta a la persona.
+  // Enlaces y descargas: se piden a Clawst, que le pregunta a la persona.
   const blobs = new Map();
   const crearUrl = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (blob) => { const url = crearUrl(blob); if (blob instanceof Blob) blobs.set(url, blob); return url; };
