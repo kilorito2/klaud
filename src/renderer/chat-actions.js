@@ -2,7 +2,7 @@
 import { abrirDividida } from './dividida.js';
 import { enPanel } from './panel.js';
 import { t } from './idioma.js';
-import { attempt, data, forget, navigate, refresh, request } from './store.js';
+import { attempt, data, forget, navigate, refresh, request, route } from './store.js';
 import { confirmDialog, formDialog, toast } from './ui.js';
 
 async function rename({ id, titulo }) {
@@ -39,6 +39,14 @@ export const menuCompartir = (chat) => [
   { nota: 'Este chat está solo en tu computadora: no tiene un enlace público.' },
 ];
 
+// Lo que preguntó la persona en el chat que está a la vista, para saltar a cada parte.
+const esquema = ({ id }) => (route().view === 'chat' && route().id === id
+  ? [...document.querySelectorAll('#messages .message.user')].filter((mensaje) => mensaje.querySelector('.bubble')).slice(-30).map((mensaje) => ({
+    label: mensaje.querySelector('.bubble').textContent.replace(/\s+/g, ' ').trim().slice(0, 60), propio: true,
+    action: () => mensaje.scrollIntoView({ block: 'start', behavior: data.ajustes.reducirMovimiento ? 'auto' : 'smooth' }),
+  }))
+  : []);
+
 export function chatMenu(chat) {
   const { id, fijado, proyecto, noLeido, enCurso } = chat;
   const mover = [
@@ -59,6 +67,7 @@ export function chatMenu(chat) {
     { label: fijado ? 'Dejar de fijar' : 'Fijar', icon: 'fijar', tecla: 'P', action: () => attempt('chat:cambiar', { id, fijado: !fijado }) },
     { label: noLeido ? 'Marcar como leído' : 'Marcar como no leído', icon: 'espera', tecla: 'U', action: () => attempt('chat:cambiar', { id, noLeido: !noLeido }) },
     { label: 'Cambiar nombre…', icon: 'nuevo', tecla: 'R', action: () => rename(chat) },
+    ...(esquema(chat).length > 1 ? [{ label: 'Esquema', icon: 'lista', submenu: [{ heading: 'Esquema' }, ...esquema(chat), 'hr', { label: 'Volver', back: true }] }] : []),
     { label: 'Mover', icon: 'proyectos', submenu: mover },
     { label: 'Bifurcar', icon: 'cambios', tecla: 'F', disabled: Boolean(enCurso), action: async () => {
       const copia = await attempt('chat:bifurcar', id);

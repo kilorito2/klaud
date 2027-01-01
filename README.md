@@ -236,6 +236,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Apariencia:** tema (control segmentado con iconos Sistema/Claro/Oscuro), ancho de la conversación (Estrecho/Estándar/Ancho), Zoom (90/100/110/125 %, persistente para todas las ventanas), movimiento reducido y mensajes emergentes (automáticos o hasta hacer clic). Todo aplicado en vivo.
 - **Tu Claude:** instrucciones personales para todos los chats búsqueda de Claude en los chats guardados y memoria de claude.ai (la que trae el export oficial). También recuerdos agregados a mano o pegados de otro asistente.
 - **Apariencia del código:** temas claro y oscuro con vista previa, y cualquier fuente instalada.
+- **Recuerdos, sistemas de diseño e informe:** Claude puede proponer recuerdos a partir de tus chats (los guardás vos), seguir un sistema de diseño tuyo al crear artefactos y mostrar un informe local de 30 días. **Modo de transmisión** tapa correo, ID y nombre.
 - **Exportar datos** (Privacidad): un ZIP con chats, proyectos, artefactos, adjuntos, tareas y sesiones de Code; sin claves, sesiones de conectores ni `mcp.json`.
 - **Capacidades:** interruptores reales de Artefactos/gráficos, Búsqueda web, Leer páginas, Ejecutar código (texto según el método de acceso), leer respuestas en voz alta, dictado con `Win+H` y acceso a Conectores.
 - **Notificaciones:** avisos de Windows por permisos, preguntas, tareas completadas y programadas (desactivado, solo insignia o banner), sonido, parpadeo y horas de silencio. Los correos y avisos al teléfono dependen de claude.ai.

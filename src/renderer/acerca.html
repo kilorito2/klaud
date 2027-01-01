@@ -22,6 +22,8 @@
     .propia .app-icon img { display: block; }
     h1 { margin: 14px 0 2px; font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: 400; letter-spacing: -0.01em; }
     .version { margin: 0; color: #b5b5b5; font-size: 13px; }
+    .copiar { margin-top: 4px; padding: 0; border: 0; background: none; color: #7aa7d9; font: inherit; font-size: 12px; cursor: default; }
+    .copiar:hover { text-decoration: underline; }
     .nota { margin: 8px 0 0; color: #8f8f8f; font-size: 11.5px; line-height: 16px; }
     .actualizar { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; margin-top: auto; }
     .boton {
@@ -45,6 +47,7 @@
   </div>
   <h1 id="nombre"></h1>
   <p class="version" id="version"></p>
+  <button class="copiar" id="copiar" type="button"></button>
   <p class="nota" id="nota"></p>
   <div class="actualizar">
     <button class="boton" id="buscar" type="button">Buscar actualizaciones…</button>
@@ -69,6 +72,7 @@
       $('estado').textContent = await window.acerca.actualizaciones();
       $('buscar').disabled = false;
     });
+    $('copiar').addEventListener('click', async () => { $('copiar').textContent = await window.acerca.copiar(); });
     $('ayuda').addEventListener('click', () => window.acerca.ayuda());
     $('soporte').addEventListener('click', () => window.acerca.soporte());
   </script>

@@ -9,7 +9,7 @@ import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
 import { paneAtajos } from './atajos.js';
 import { colorear, TEMAS_CODIGO } from './colores.js';
-import { copyText, formDialog, h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
+import { copyText, createDialog, formDialog, h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -272,7 +272,7 @@ function paneCuenta() {
       const plan = info.plan ? `Claude ${String(info.plan).toUpperCase()}` : 'Suscripción de Claude';
       estado.replaceChildren(
         h('b', {}, `Conectado con ${plan}`),
-        info.email && h('span', {}, info.email),
+        info.email && h('span', { class: 'cfg-privado' }, info.email),
         info.vence && h('small', {}, `Sesión válida hasta ${new Date(info.vence).toLocaleDateString(locale(), { dateStyle: 'long' })}.`),
       );
     } else {
@@ -386,7 +386,7 @@ function paneCuenta() {
       mensajeClave,
     ),
     tituloGrupo('Instalación'),
-    fila('ID de la instalación', h('code', { class: 'cfg-code' }, ajustes.idInstalacion ?? ''), boton('Copiar', copiarId, { clase: 'cfg-btn-ghost', title: 'Copiar ID de instalación' })),
+    fila('ID de la instalación', h('code', { class: 'cfg-code cfg-privado' }, ajustes.idInstalacion ?? ''), boton('Copiar', copiarId, { clase: 'cfg-btn-ghost', title: 'Copiar ID de instalación' })),
     ...(distribuible() ? [] : [
       tituloGrupo('Seguridad de tu cuenta'),
       h('p', { class: 'cfg-parrafo' }, 'Esto es de tu cuenta de Anthropic: Rusty no lo ve ni lo puede cambiar. Cada botón abre claude.ai.'),
@@ -544,7 +544,7 @@ const PEDIDO_MEMORIA = 'Escribí en una lista todo lo que recordás de mí: pref
 
 function paneTuClaude() {
   const { ajustes, memoria } = data;
-  const recuerdos = h('textarea', { class: 'cfg-textarea', rows: 4, value: ajustes.recuerdos ?? '', maxLength: 20_000, spellcheck: false, ariaLabel: 'Recuerdos que agregaste', placeholder: 'p. ej. trabajo con Electron y prefiero ejemplos cortos' });
+  const recuerdos = h('textarea', { id: 'cfg-recuerdos', class: 'cfg-textarea', rows: 4, value: ajustes.recuerdos ?? '', maxLength: 20_000, spellcheck: false, ariaLabel: 'Recuerdos que agregaste', placeholder: 'p. ej. trabajo con Electron y prefiero ejemplos cortos' });
   const instrucciones = h('textarea', {
     class: 'cfg-textarea', rows: 5, value: ajustes.instruccionesPersonales ?? '', spellcheck: false,
     ariaLabel: 'Instrucciones para Claude', placeholder: 'p. ej. mantener las explicaciones breves y precisas',
@@ -564,7 +564,20 @@ function paneTuClaude() {
     filaAjuste('buscarChats', 'Buscar y consultar chats', 'Claude puede buscar en los chats guardados en esta computadora cuando le sirva para responder. Los de incógnito no se incluyen.'),
     bloque('Recuerdos que agregaste', 'Lo que quieras que Claude sepa de vos en los chats. También podés pegar acá la memoria de otro asistente. En incógnito no se usa.',
       h('div', { class: 'cfg-campo-fila' }, recuerdos, boton('Guardar', async () => { if (await cambiar({ recuerdos: recuerdos.value }) !== undefined) toast('Recuerdos guardados.'); })),
-      h('div', { class: 'cfg-acciones' }, boton('Copiar el pedido para otro asistente', () => copyText(t(PEDIDO_MEMORIA)).then(() => toast('Copiado: pegalo en el otro asistente y traé acá su respuesta.')), { clase: 'cfg-btn-ghost' }))),
+      h('div', { class: 'cfg-acciones' }, boton('Generar a partir de mis chats', async (evento) => {
+        const pedido = evento.currentTarget;
+        pedido.disabled = true;
+        toast('Claude está leyendo tus chats…');
+        const resultado = await attempt('memoria:generar');
+        pedido.disabled = false;
+        // La lectura tarda: la ventana pudo redibujarse mientras tanto.
+        const campo = document.querySelector('#cfg-recuerdos');
+        if (!resultado || !campo) return;
+        campo.value = resultado.texto;
+        campo.focus();
+        toast(`Propuesta hecha con ${resultado.chats} chats. Revisala y tocá Guardar.`);
+      }, { clase: 'cfg-btn-ghost' }), boton('Copiar el pedido para otro asistente', () => copyText(t(PEDIDO_MEMORIA)).then(() => toast('Copiado: pegalo en el otro asistente y traé acá su respuesta.')), { clase: 'cfg-btn-ghost' }))),
+    filaAjuste('memoriaSensible', 'Incluir temas sensibles al generar', 'Salud, creencias y temas parecidos. Generar manda a Claude lo que escribiste en hasta 60 chats y gasta uso.'),
     filaAjuste('usarMemoria', 'Usar la memoria en los chats', memoria && !distribuible() ? 'Claude tiene en cuenta los recuerdos que agregaste y lo que trajiste de claude.ai: lo principal va siempre y el resto lo consulta cuando viene al caso. En incógnito no se usa.' : 'Claude tiene en cuenta los recuerdos que agregaste. En incógnito no se usa.'),
     memoria && fila(`${memoria.cantidad} recuerdos`, `Son del ${new Date(memoria.fecha).toLocaleDateString(locale(), { dateStyle: 'long' })}. claude.ai no los comparte en vivo: para traer los nuevos, exportá tus datos otra vez e importalos en Privacidad.`,
       h('div', { class: 'cfg-acciones' }, boton('Ver recuerdos', () => { dialog.close(); navigate('proyecto', memoria.proyecto); }), boton('Actualizar', () => irASeccion('privacidad'), { clase: 'cfg-btn-ghost' }))),
@@ -572,6 +585,29 @@ function paneTuClaude() {
       if (await attempt('memoria:exportar')) toast('Memoria exportada.');
     }, { clase: 'cfg-btn-ghost' })),
     !memoria && !distribuible() && fila('Traer tu memoria de Claude', 'Exportá tus datos en claude.ai (Configuración → Privacidad) e importalos en Rusty. Después, Claude los tiene en cuenta en tus chats.', boton('Importar', () => irASeccion('privacidad'))),
+  ];
+}
+
+// Estilos propios para los artefactos: colores, letras, tono. El elegido viaja con cada chat.
+function filasDiseno() {
+  const { sistemasDiseno = [], sistemaDiseno = '' } = data.ajustes;
+  const editar = async (uno) => {
+    const valores = await formDialog(uno ? 'Editar sistema de diseño' : 'Agregar sistema de diseño', [
+      { name: 'nombre', label: 'Nombre', value: uno?.nombre, required: true, placeholder: 'p. ej. Mi marca' },
+      { name: 'texto', label: 'Colores, letras, espacios y tono', value: uno?.texto, long: true, required: true, placeholder: 'p. ej. Fondo crema #FAF6EF, títulos en Georgia, botones redondeados color terracota' },
+    ], 'Guardar');
+    if (!valores?.nombre?.trim() || !valores.texto?.trim()) return;
+    const id = uno?.id ?? crypto.randomUUID();
+    const nuevo = { id, nombre: valores.nombre, texto: valores.texto };
+    await cambiar({ sistemasDiseno: uno ? sistemasDiseno.map((otro) => (otro.id === id ? nuevo : otro)) : [...sistemasDiseno, nuevo], sistemaDiseno: uno ? sistemaDiseno : id });
+  };
+  return [
+    fila('Al crear artefactos', 'Claude sigue el sistema elegido en páginas, presentaciones y diseños.', h('div', { class: 'cfg-acciones' },
+      sistemasDiseno.length > 0 && selector([['', 'Ninguno'], ...sistemasDiseno.map(({ id, nombre }) => [id, nombre])], sistemaDiseno, (valor) => cambiar({ sistemaDiseno: valor }), { etiqueta: 'Sistema de diseño' }),
+      boton('Agregar', () => editar()))),
+    ...sistemasDiseno.map((uno) => fila(h('div', { class: 'cfg-row-titulo', 'data-propio': '' }, uno.nombre), null, h('div', { class: 'cfg-acciones' },
+      boton('Editar', () => editar(uno), { clase: 'cfg-btn-ghost' }),
+      boton('Quitar', () => cambiar({ sistemasDiseno: sistemasDiseno.filter(({ id }) => id !== uno.id), ...(sistemaDiseno === uno.id && { sistemaDiseno: '' }) }), { clase: 'cfg-btn-ghost' })))),
   ];
 }
 
@@ -593,6 +629,9 @@ function paneCapacidades() {
     fila('Velocidad', null, h('div', { class: 'cfg-acciones' }, selector([['0.75', '0,75×'], ['1', '1×'], ['1.25', '1,25×'], ['1.5', '1,5×'], ['2', '2×']], String(ajustes.velocidadVoz ?? 1), (valor) => cambiar({ velocidadVoz: Number(valor) }), { etiqueta: 'Velocidad' }),
       boton('Probar', () => speak(t('Hola, así suena esta voz.')), { clase: 'cfg-btn-ghost' }))),
     fila('Dictado', 'Usa el reconocimiento de voz de Windows. Se abre con el micrófono del mensaje o con un atajo.', boton('Elegir atajo', () => irASeccion('aplicacion'), { clase: 'cfg-btn-ghost' })),
+    fila('Micrófono y altavoces', 'El dictado y la lectura usan los que están elegidos en Windows.', boton('Abrir Windows', () => attempt('sistema:abrir', { que: 'sonido' }), { clase: 'cfg-btn-ghost' })),
+    tituloGrupo('Sistemas de diseño'),
+    ...filasDiseno(),
     tituloGrupo('Conectores'),
     fila('Servidores MCP', 'Las herramientas de tus conectores se ofrecen en el chat y piden permiso la primera vez.', boton('Administrar', () => irASeccion('plugins'))),
     !distribuible() && filaAjuste('chromeChat', 'Claude en Chrome', porSuscripcion
@@ -704,6 +743,8 @@ function panePrivacidad() {
       h('p', {}, 'Un conector recibe lo que Claude le pide. Las valoraciones y los comentarios que escribís en Rusty no se envían a nadie.'),
       h('p', {}, 'Rusty no manda estadísticas propias. Claude Code, que trae adentro, puede enviar las suyas a Anthropic. Si tus chats sirven para entrenar modelos se decide en tu cuenta.')),
     !distribuible() && fila('Entrenamiento, ubicación y cookies', 'Son preferencias de tu cuenta de Anthropic.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/privacy'), { clase: 'cfg-btn-ghost' })),
+    !distribuible() && fila('Contenido compartido y guardado en Anthropic', 'Chats, artefactos y sesiones de Code compartidos, archivos subidos y borrado de sesiones guardadas en sus servidores.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/privacy'), { clase: 'cfg-btn-ghost' })),
+    filaAjuste('modoTransmision', 'Modo de transmisión', 'Tapa tu correo, el ID de instalación y el nombre de tu cuenta al compartir pantalla. No tapa lo que escribas en los chats.'),
     tituloGrupo('Tus datos'),
     fila('Exportar datos', 'Guarda en un ZIP tus chats, proyectos, artefactos, adjuntos, tareas y sesiones de Code. Sin claves ni sesiones de conectores.', boton('Exportar', async () => {
       const resultado = await attempt('sistema:exportar-datos');
@@ -719,13 +760,28 @@ function panePrivacidad() {
   ];
 }
 
+async function verInforme() {
+  const informe = await attempt('chats:informe');
+  if (!informe) return;
+  const dato = (cuanto, que) => h('div', { class: 'informe-dato' }, h('b', {}, String(cuanto)), h('span', {}, que));
+  const mayor = Math.max(...informe.momentos, 1);
+  showDialog(createDialog('Tu informe', [
+    h('p', { class: 'dialog-text' }, 'Últimos 30 días, con lo guardado en esta computadora, también lo importado. No incluye los chats de incógnito.'),
+    h('div', { class: 'informe-datos' }, dato(informe.chats, 'chats'), dato(informe.mensajes, 'mensajes tuyos'), dato(informe.dias, 'días con chats'), dato(informe.sesiones, 'sesiones de Code'), dato(informe.artefactos, 'artefactos')),
+    h('h3', {}, 'Cuándo empezás tus chats'),
+    h('div', { class: 'informe-momentos' }, ['Madrugada', 'Mañana', 'Tarde', 'Noche'].flatMap((nombre, i) => [h('span', {}, nombre), h('progress', { max: mayor, value: informe.momentos[i], 'aria-label': nombre }), h('span', {}, String(informe.momentos[i]))])),
+    ...(informe.proyectos.length > 0 ? [h('h3', {}, 'Proyectos con más chats')] : []),
+    ...informe.proyectos.map(({ nombre, cuantos }) => h('p', { class: 'dialog-text' }, h('span', { 'data-propio': '' }, nombre), ` · ${cuantos}`)),
+  ], { className: 'informe-dialog' }));
+}
+
 function paneBienestar() {
   const ajustes = data.ajustes;
   return [
     tituloSeccion('Bienestar'),
     tituloGrupo('Tiempo y concentración'),
     fila('Recordatorios para tomar un descanso', 'Rusty te muestra un aviso suave para hacer una pausa. Podés cambiarlo o desactivarlo cuando quieras.', selector(
-      [['0', 'Ninguno'], ['30', 'Cada 30 minutos'], ['60', 'Cada 60 minutos'], ['90', 'Cada 90 minutos']],
+      [['0', 'Ninguno'], ['15', 'Cada 15 minutos'], ['30', 'Cada 30 minutos'], ['45', 'Cada 45 minutos'], ['60', 'Cada 60 minutos'], ['90', 'Cada 90 minutos'], ['120', 'Cada 2 horas'], ['180', 'Cada 3 horas']],
       String(ajustes.descansoCadaMin ?? 0), (valor) => cambiar({ descansoCadaMin: Number(valor) }), { caja: true, etiqueta: 'Recordatorios para tomar un descanso' },
     )),
     filaAjuste('silencioActivo', 'Horas de silencio', 'En ese horario Rusty no muestra banners ni reproduce sonidos: solo queda la insignia.'),
@@ -741,6 +797,8 @@ function paneBienestar() {
       }, letra);
     }))),
     h('p', { class: 'cfg-parrafo' }, 'Los recordatorios se muestran mientras Rusty esté abierto.'),
+    tituloGrupo('Reflexión'),
+    fila('Tu informe', 'Cómo usaste Rusty en los últimos 30 días. Se calcula en esta computadora.', boton('Ver', verInforme, { clase: 'cfg-btn-ghost' })),
   ];
 }
 

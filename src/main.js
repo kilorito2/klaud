@@ -450,6 +450,7 @@ function registrarSistema() {
     return { ruta };
   });
   atenderSistema('sistema:abrir', async ({ que, url, carpeta } = {}) => {
+    if (que === 'sonido') { await shell.openExternal('ms-settings:sound'); return true; }
     if (que === 'url') {
       if (typeof url === 'string' && /^(https?:|mailto:)/i.test(url)) await shell.openExternal(url);
       return true;

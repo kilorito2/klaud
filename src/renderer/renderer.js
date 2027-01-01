@@ -285,6 +285,7 @@ function aplicarApariencia() {
   document.body.dataset.ancho = ['estrecho', 'estandar', 'ancho'].includes(ancho) ? ancho : 'estrecho';
   document.body.classList.toggle('movimiento-reducido', Boolean(data.ajustes.reducirMovimiento));
   document.body.classList.toggle('conversacion-dinamica', data.ajustes.conversacionesDinamicas !== false);
+  document.documentElement.classList.toggle('modo-transmision', data.ajustes.modoTransmision === true);
   document.documentElement.classList.toggle('mas-contraste', data.ajustes.contraste === 'aumentado');
   aplicarFuentes(data.ajustes);
   document.documentElement.dataset.codigoClaro = data.ajustes.temaCodigoClaro ?? 'claude';
@@ -491,6 +492,8 @@ const mostrarAtajos = () => openSettings(undefined, 'atajos');
 
 function mostrarCambios() {
   const novedades = [
+    ['Configuración más completa', 'Temas de color para el código, cualquier fuente instalada, voz y velocidad de lectura, recuerdos propios, sistemas de diseño, modo de transmisión y exportar tus datos.'],
+    ['Code y Programadas', 'Terminal que queda abierta, diff de cada archivo, permisos por sesión, tareas con varios horarios y una ficha para cada plugin.'],
     ['Atajos a tu gusto y menús nuevos', 'Escribí en Atajos de teclado cuál querés para cada acción. Los chats y las sesiones se marcan como no leídos, se bifurcan y muestran qué está esperando.'],
     ['Instalador y actualizaciones', 'Rusty ya se instala como cualquier programa, puede iniciarse con Windows en la bandeja y avisa cuando hay una versión nueva. Nunca la instala sin que lo pidas.'],
     ['Avisos de Windows', 'Te avisa cuando Claude pide permiso, hace una pregunta, termina, o cuando corre o falla una tarea programada. Se eligen en Configuración → Notificaciones, con horas de silencio.'],
@@ -518,6 +521,7 @@ function mostrarCambios() {
   const dialog = createDialog(
     'Registro de cambios',
     [
+      h('p', { class: 'dialog-text' }, `Versión ${data.actualizacion?.actual ?? ''}`),
       h('p', { class: 'dialog-text' }, distribuible() ? 'Novedades de Rusty.' : 'Novedades de Rusty, basado en la app oficial Claude Desktop 20.10192.1.'),
       h('div', { class: 'changelog' }, ...novedades.map(([titulo, texto]) => h('section', {}, h('h3', {}, titulo), h('p', {}, texto)))),
     ],

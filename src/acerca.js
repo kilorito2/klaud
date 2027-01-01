@@ -1,7 +1,7 @@
 // Ventana nativa «Acerca de Claude», como la de la app oficial (306×421, sin
 // minimizar ni maximizar). En Windows el rol «about» de Electron no hace nada,
 // por eso la ventana se crea a mano desde el menú Ayuda → Acerca de Claude.
-const { BrowserWindow, app, ipcMain, shell } = require('electron');
+const { BrowserWindow, app, clipboard, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const actualizador = require('./actualizador');
 const variante = require('./variante');
@@ -25,6 +25,7 @@ const textos = () => Object.fromEntries(Object.entries({
   nombre: variante.producto,
   version: `Versión ${app.getVersion()}`,
   nota: variante.distribuible ? 'Aplicación independiente que usa la API de Claude. No está afiliada a Anthropic ni cuenta con su respaldo.' : 'Copia local de Rusty. No es la aplicación oficial de Anthropic.',
+  copiar: 'Copiar versión',
   buscar: 'Buscar actualizaciones…',
   buscando: 'Buscando…',
   ayuda: variante.distribuible ? 'Documentación de la API' : 'Ayuda de Claude',
@@ -38,6 +39,7 @@ function instalar() {
   ipcMain.handle('acerca:actualizaciones', async () => idioma.t(explicar(await actualizador.buscar())));
   ipcMain.handle('acerca:ayuda', () => shell.openExternal(variante.distribuible ? 'https://platform.claude.com/docs' : AYUDA));
   ipcMain.handle('acerca:soporte', () => shell.openExternal(variante.distribuible ? 'https://www.anthropic.com/legal/aup' : AYUDA));
+  ipcMain.handle('acerca:copiar', () => { clipboard.writeText(`${variante.producto} ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${require('node:os').release()}`); return idioma.t('Copiado'); });
   ipcMain.handle('acerca:cerrar', (event) => {
     const propia = BrowserWindow.fromWebContents(event.sender);
     if (propia && propia === ventana) propia.close();

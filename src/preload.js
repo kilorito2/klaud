@@ -11,7 +11,7 @@ const PEDIDOS = [
   'chat:abrir', 'chat:enviar', 'chat:detener', 'chat:cambiar', 'chat:bifurcar', 'chat:valorar', 'conectores:politica', 'chat:eliminar', 'memoria:exportar', 'permiso:responder',
   'proyecto:guardar', 'proyecto:eliminar', 'proyecto:carpeta', 'proyecto:archivos',
   'adjunto:guardar', 'adjunto:descartar', 'adjunto:imagen', 'archivo:elegir',
-  'artefacto:vista', 'artefacto:abrir', 'artefacto:cambiar', 'artefacto:datos', 'artefacto:preguntar',
+  'artefacto:vista', 'artefacto:abrir', 'artefacto:cambiar', 'artefacto:datos', 'artefacto:preguntar', 'memoria:generar', 'chats:informe',
   'artefacto:descargar', 'artefacto:pdf', 'artefacto:archivo', 'artefacto:eliminar',
   'conectores:estado', 'conectores:recargar', 'conectores:reiniciar', 'conectores:leer',
   'conectores:guardar', 'conectores:permisos', 'conectores:revocar',

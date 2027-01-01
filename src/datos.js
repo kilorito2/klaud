@@ -45,6 +45,10 @@ const AJUSTES = {
   temaCodigoOscuro: 'claude',
   vozLectura: '', // nombre de una voz de Windows; vacío: la primera del idioma
   velocidadVoz: 1,
+  memoriaSensible: false, // al generar recuerdos, incluir salud, creencias y temas parecidos
+  modoTransmision: false,
+  sistemasDiseno: [], // { id, nombre, texto }
+  sistemaDiseno: '', // el que se usa al crear artefactos
   recuerdos: '', // lo que la persona agregó a mano para que Claude lo tenga en cuenta
   buscarChats: true,
   usarMemoria: true,
@@ -106,6 +110,11 @@ const REGLAS = {
   vozLectura: texto(120),
   velocidadVoz: (valor) => ([0.75, 1, 1.25, 1.5, 2].includes(Number(valor)) ? Number(valor) : undefined),
   recuerdos: texto(20_000),
+  sistemaDiseno: texto(60),
+  sistemasDiseno: (valor) => (Array.isArray(valor)
+    ? valor.filter((uno) => uno && typeof uno.id === 'string' && typeof uno.nombre === 'string' && typeof uno.texto === 'string' && uno.nombre.trim() && uno.texto.trim())
+      .slice(0, 20).map(({ id, nombre, texto: detalle }) => ({ id: id.slice(0, 60), nombre: nombre.trim().slice(0, 60), texto: detalle.trim().slice(0, 12_000) }))
+    : undefined),
   avisoProgramada: una(AVISOS),
   sonidoAviso: una(['sistema', 'ninguno']),
   silencioDesde: hora,
@@ -119,7 +128,7 @@ const REGLAS = {
 for (const clave of ['chatConectores', 'chatSkills', 'recientesOcultos']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
-for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'chromeChat', 'llamarAtencion', 'silencioActivo',
+for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'chromeChat', 'llamarAtencion', 'silencioActivo',
   'ejecutarAlInicio', 'mantenerActiva', 'enterNuevaLinea', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
@@ -462,6 +471,7 @@ function guardarProyecto({ id, ...cambios }) {
     if (typeof cambios[campo] === 'string') proyecto[campo] = cambios[campo].trim();
   }
   if (!proyecto.nombre) proyecto.nombre = 'Proyecto';
+  if (typeof cambios.icono === 'string' && /^[a-z0-9-]{0,30}$/.test(cambios.icono)) proyecto.icono = cambios.icono;
   if (cambios.archivos) proyecto.archivos = cambios.archivos;
   proyecto.modificado = ahora;
   proyectos.set(proyecto.id, proyecto);

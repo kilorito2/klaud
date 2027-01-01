@@ -9,7 +9,7 @@ import { programadasPage } from './programadas.js';
 import { perfilPage, tienePerfil } from './profile.js';
 import { readFiles } from './adjuntos.js';
 import { importFolder, startDraft } from './composer.js';
-import { editProject, newProject, removeProject } from './projects.js';
+import { editProject, iconoProyecto, newProject, removeProject } from './projects.js';
 import { attempt, data, enPagina, findProject, navigate, onData, onRoute, request, route } from './store.js';
 import { h, icon, iconButton, openMenu, timeAgo, toast, $ } from './ui.js';
 import { openSettings } from './settings.js';
@@ -85,7 +85,7 @@ function projectsPage() {
     cabecera,
     h('div', { class: 'cards' }, lista.map((project) =>
       h('button', { class: 'card', 'data-buscar': `${project.nombre} ${project.descripcion ?? ''}`, onclick: () => open(project) },
-        h('b', { class: 'clip', 'data-propio': '' }, project.nombre),
+        h('b', { class: 'card-titulo' }, icon(iconoProyecto(project)), h('span', { class: 'clip', 'data-propio': '' }, project.nombre)),
         h('span', { class: 'card-text', 'data-propio': '' }, project.descripcion),
         h('small', {}, `Actualizado ${timeAgo(project.modificado)}`)))),
     h('p', { class: 'empty proj-sin-resultados', hidden: true }, 'No hay proyectos que coincidan.'),
