@@ -1,4 +1,5 @@
 // Pantalla de un chat: los mensajes, y la respuesta de Claude mientras llega.
+import { actividad } from './actividad.js';
 import { escucharPermiso } from './voz-permiso.js';
 import { verAdjunto } from './adjuntos.js';
 import { locale, t } from './idioma.js';
@@ -147,7 +148,7 @@ function fillAssistant(element, message, index) {
   const working = live && groups.at(-1)?.kind !== 'text';
   const ending = message.error ?? ENDINGS[message.fin];
   reconcile(foot, [{ live, working, ending, isLast, valor: message.valor, text: live ? '' : text }], () => {
-    if (live) return h('div', {}, working && h('p', { class: 'working' }, icon('logo'), 'Pensando…'));
+    if (live) return h('div', {}, working && h('p', { class: 'working' }, actividad('pensar', t), 'Pensando…'));
     const copyButton = iconButton('copiar', 'Copiar', () => copyText(text, copyButton));
     return h(
       'div',

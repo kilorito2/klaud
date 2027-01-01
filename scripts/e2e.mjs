@@ -935,6 +935,11 @@ try {
   anotar('user', 'hola desde la terminal');
   registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('mensaje de la terminal en vivo', async () => (await enPantalla('hola desde la terminal')) && (await enPantalla('Trabajando…')), 10_000);
+  const gira = await page.eval(`(() => { const a = document.querySelector('.working .actividad'); return { tipo: a?.dataset.tipo, puntos: a?.children.length, titulo: a?.title, mueve: a?.getAnimations({ subtree: true }).length }; })()`);
+  assert.deepEqual(gira, { tipo: 'trabajar', puntos: 4, titulo: 'Claude está ejecutando un comando o trabajando', mueve: 4 }, 'Mientras trabaja se cruzan cuatro puntos');
+  const iconos = await page.eval(`import('./actividad.js').then(({ ACTIVIDADES, actividad }) => Object.keys(ACTIVIDADES).map((tipo) => { const a = actividad(tipo); document.body.append(a); const r = [tipo, a.getAnimations({ subtree: true }).length, Boolean(a.title)]; a.remove(); return r.join(); }))`);
+  assert.deepEqual(iconos, ['trabajar,4,true', 'pensar,3,true', 'crear,2,true', 'esperar,3,true'], 'Cada actividad tiene su icono animado y dice para qué es');
+  assert.equal(await page.eval(`document.querySelectorAll('#code-home-slot > .mini-claude').length`), 1, 'El Claude chiquito está en el inicio de Code');
   // Imágenes pegadas en la terminal y mensajes mandados mientras Claude trabaja.
   const pixel = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: readFileSync(join(root, 'src', 'renderer', 'assets', 'avatar.png')).toString('base64') } };
   const fotos = () => page.eval(`[...document.querySelectorAll('#code-messages .message.user')].map((m) => [m.innerText.trim().split('\\n')[0], m.querySelectorAll('img').length, [...m.querySelectorAll('img')].every((i) => i.complete && i.naturalWidth > 0)].join('|'))`);

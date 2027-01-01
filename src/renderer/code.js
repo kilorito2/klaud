@@ -1,4 +1,5 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
+import { actividad, miniClaude } from './actividad.js';
 import { escucharPermiso } from './voz-permiso.js';
 import { readFiles, recibirArchivos, miniaturas, verAdjunto, verPendientes } from './adjuntos.js';
 import { atajoDe, textoAtajo } from './atajos.js';
@@ -117,6 +118,9 @@ const box = h(
 const fileInput = h('input', { type: 'file', multiple: true, hidden: true, id: 'code-file-input' });
 box.append(fileInput);
 homeSlot.append(box);
+// El Claude chiquito es parte de la marca oficial: la edición para distribuir no lo lleva.
+const mini = data.variante === 'distribuible' ? null : miniClaude({ aLaVista: () => homeSlot.checkVisibility() });
+if (mini) homeSlot.append(mini.elemento);
 
 const prompt = $('#prompt-code');
 const sendBtn = $('#code-send');
@@ -377,9 +381,12 @@ function hace(desde) {
   const s = Math.max(0, Math.floor((Date.now() - desde) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}min ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}min`;
 }
-const puntos = () => h('span', { class: 'puntos-vivos', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+// Qué icono va con cada paso en curso.
+const ICONO_DE = { write: 'crear', toolsearch: 'esperar' };
+const esperaPermiso = () => Boolean(actual?.permiso) || actual?.viva?.estado === 'waiting';
+const actividadDe = (bloque) => (esperaPermiso() ? 'esperar' : ICONO_DE[String(bloque.nombre).toLowerCase()] ?? (['leer', 'buscar', 'web'].includes(claseDe(bloque)) ? 'pensar' : 'trabajar'));
 const tiempoVivo = () => { const desde = actual?.mensajes.findLast((m) => m.rol === 'user')?.hora; return desde && h('span', { class: 'tiempo-vivo', 'data-propio': '', 'data-desde': desde }, hace(desde)); };
-const trabajando = () => h('p', { class: 'working' }, puntos(), h('span', {}, 'Trabajando…'), tiempoVivo());
+const trabajando = () => h('p', { class: 'working' }, actividad(esperaPermiso() ? 'esperar' : 'trabajar', t), h('span', {}, 'Trabajando…'), tiempoVivo());
 setInterval(() => { for (const el of messagesEl.querySelectorAll('.tiempo-vivo')) el.textContent = hace(Number(el.dataset.desde)); }, 1000);
 
 // Los pasos seguidos van en un solo renglón; adentro está el detalle de cada uno.
@@ -400,7 +407,7 @@ function grupoPasos(bloques, id, vivo) {
   if (pendientes.length) {
     const clase = claseDe(pendientes.at(-1));
     const cuantos = pendientes.filter((bloque) => claseDe(bloque) === clase).length;
-    return plegable(`${id}:grupo`, 'paso vivo', false, [puntos(), h('span', { class: 'clip', 'data-propio': '' }, contar(clase, cuantos, true)), tiempoVivo(), flecha, fotos(herramientas)].filter(Boolean), adentro);
+    return plegable(`${id}:grupo`, 'paso vivo', false, [actividad(actividadDe(pendientes.at(-1)), t), h('span', { class: 'clip', 'data-propio': '' }, pendientes.length === 1 && clase === 'comando' && pendientes[0].entrada?.description || contar(clase, cuantos, true)), tiempoVivo(), flecha, fotos(herramientas)].filter(Boolean), adentro);
   }
   if (bloques.length === 1) return adentro()[0];
   // Un solo paso con su razonamiento: el renglón es el del paso.
@@ -602,6 +609,7 @@ function showHome() {
   enCurso = false;
   if (box.parentElement !== homeSlot) homeSlot.append(box);
   scrollEl.hidden = true;
+  if (homeEl.hidden) mini?.empezar();
   homeEl.hidden = false;
   messagesEl.replaceChildren();
   updateComposer();
@@ -1411,7 +1419,7 @@ async function pintarLateral(cuerpo) {
       ? [h('p', { class: 'empty' }, 'Claude lee la conversación para contestarte, pero nada de lo que hables acá se agrega a ella ni cambia archivos.')]
       : lateral.mensajes.map((m, i) => (m.rol === 'user' ? h('div', { class: 'message user' }, h('div', { class: 'bubble' }, m.texto))
         : h('div', { class: 'message assistant' }, m.texto && renderMarkdown(m.texto), m.error && h('p', { class: 'form-error' }, m.error),
-          lateral.enCurso && i === lateral.mensajes.length - 1 && !m.texto && h('p', { class: 'working' }, icon('logo'), 'Pensando…'))))));
+          lateral.enCurso && i === lateral.mensajes.length - 1 && !m.texto && h('p', { class: 'working' }, actividad('pensar', t), 'Pensando…'))))));
     if (abajo) hilo.scrollTop = hilo.scrollHeight;
   };
   campo.addEventListener('keydown', async (event) => {
