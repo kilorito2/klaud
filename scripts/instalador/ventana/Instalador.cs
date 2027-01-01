@@ -306,6 +306,9 @@ class Instalador : Window {
     foreach (var l in Texto("ficha").Split('\n')) { var i = l.IndexOf('='); if (i > 0) ficha[l.Substring(0, i)] = l.Substring(i + 1); }
     Mini.Cargar(Texto("mini"));
     if (args.Contains("--en")) es = false;
-    new Application().Run(new Instalador(args));
+    try { new Application().Run(new Instalador(args)); }
+    // Pasa cuando la carpeta está aislada: Windows abre el programa sin permiso ni para usar los temporales.
+    catch (UnauthorizedAccessException) { MessageBox.Show(T("Windows no deja que el instalador trabaje desde esta carpeta.\n\nCopialo a Descargas o al Escritorio y abrilo desde ahí.", "Windows won't let the installer work from this folder.\n\nCopy it to Downloads or the Desktop and open it from there."), T("Instalar ", "Install ") + ficha["producto"], MessageBoxButton.OK, MessageBoxImage.Warning); }
+    catch (Exception e) { MessageBox.Show(e.Message, T("Instalar ", "Install ") + ficha["producto"], MessageBoxButton.OK, MessageBoxImage.Error); }
   }
 }
