@@ -18,11 +18,15 @@ const TRABAJO_LARGO = 60_000;
 let reloj = null;
 let cola = Promise.resolve();
 
+// Además de libre, ocupada o esperando, Claude Code informa otros estados, como tener algo corriendo en
+// segundo plano: ahí también se puede escribir. Solo lo impide una pregunta abierta.
+const pregunta = ({ estado, esperando }) => estado === 'waiting' || Boolean(esperando);
+
 const registradas = () => remoto.leerSesiones().filter((s) => s.interactiva && s.entrypoint === 'cli' && s.sessionId && s.lista);
 
 function revisarAvisos(viva, { estado, esperando, nombre }) {
   if (viva.estado !== estado) {
-    if (viva.estado === 'busy' && estado === 'idle' && Date.now() - viva.desde > TRABAJO_LARGO) {
+    if (viva.estado === 'busy' && !['busy', 'waiting'].includes(estado) && Date.now() - viva.desde > TRABAJO_LARGO) {
       alAvisar({ clase: 'completada', titulo: `Terminó en la terminal: ${nombre ?? 'Claude Code'}`, cuerpo: 'Claude está esperando tu próximo mensaje.', destino: { sesionId: viva.id } });
     }
     Object.assign(viva, { estado, desde: Date.now(), avisada: false });
@@ -94,7 +98,7 @@ function enviar({ id, texto, adjuntos }) {
   return enTurno(async () => {
     const actual = buscar(id);
     // Con un permiso o un menú abierto, el texto elegiría una opción en vez de ser un mensaje.
-    if (!['idle', 'busy'].includes(actual.estado)) throw new Error('Esa terminal espera una respuesta (un permiso, una pregunta o un menú). Respondela primero.');
+    if (pregunta(actual)) throw new Error('Esa terminal espera una respuesta (un permiso, una pregunta o un menú). Respondela primero.');
     await escribirEnConsola(actual.pid, { texto: adjuntosCode.paraTerminal(limpio, adjuntos), tecla: 'enter', apartar: true });
     return { sesion: codigo.abrir(id), enCola: actual.estado === 'busy' };
   });
@@ -114,7 +118,7 @@ function ajustar({ id, ...cambios }) {
   if (!comando) throw new Error('Ese cambio no se puede hacer en una terminal.');
   return enTurno(async () => {
     const actual = buscar(id);
-    if (actual.estado !== 'idle') throw new Error('La terminal está ocupada. Probá cuando termine.');
+    if (actual.estado === 'busy' || pregunta(actual)) throw new Error('La terminal está ocupada. Probá cuando termine.');
     await escribirEnConsola(actual.pid, { texto: comando, tecla: 'enter', apartar: true });
     if (!comando.startsWith('/model')) return true;
     // Con la conversación empezada, `/model` pide confirmar: ya se eligió en Rusty.
@@ -159,4 +163,4 @@ function iniciar(opciones) {
 
 const cerrar = () => clearInterval(reloj);
 
-module.exports = { iniciar, cerrar, tiene, comandosDe, ajustar, enviar, detener, responder, revisar };
+module.exports = { iniciar, cerrar, tiene, pregunta, comandosDe, ajustar, enviar, detener, responder, revisar };

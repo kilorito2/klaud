@@ -831,6 +831,9 @@ describe('contexto y modelo en Code', () => {
     assert.equal(contexto.resumir(respuesta, 120_000).libre, 0);
   });
   test('a la terminal solo se le escriben comandos conocidos', () => {
+    // Con algo corriendo en segundo plano, la terminal informa otro estado y acepta mensajes.
+    assert.deepEqual(['idle', 'busy', 'shell', 'waiting'].map((estado) => vivas.pregunta({ estado, esperando: null })), [false, false, false, true]);
+    assert.ok(vivas.pregunta({ estado: 'nuevo', esperando: 'dialog open' }));
     assert.deepEqual(vivas.comandosDe({ modelo: MODELO }), [`/model ${MODELO}`]);
     assert.deepEqual(vivas.comandosDe({ esfuerzo: 'high' }), ['/effort high']);
     assert.deepEqual([true, false].flatMap((ultracode) => vivas.comandosDe({ ultracode })), ['/effort ultracode', '/effort ultracode off']);
