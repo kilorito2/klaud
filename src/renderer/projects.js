@@ -1,4 +1,5 @@
 // Crear, editar y eliminar proyectos.
+import { archivosSoltados, readFiles } from './adjuntos.js';
 import { attempt, forget, refresh } from './store.js';
 import { confirmDialog, createDialog, formDialog, h, icon, showDialog, toast } from './ui.js';
 
@@ -40,7 +41,18 @@ export async function newProject() {
       adjuntos.push(...nuevos);
       pintarArchivos();
     };
-    const dropzone = h('button', { class: 'proj-dropzone', type: 'button', onclick: elegir }, 'Suelta archivos o carpetas, o agrégalos manualmente');
+    const dropzone = h('button', {
+      class: 'proj-dropzone', type: 'button', onclick: elegir,
+      ondragover: (event) => { event.preventDefault(); dropzone.classList.add('encima'); },
+      ondragleave: () => dropzone.classList.remove('encima'),
+      ondrop: async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        dropzone.classList.remove('encima');
+        adjuntos.push(...await readFiles(await archivosSoltados(event.dataTransfer)));
+        pintarArchivos();
+      },
+    }, 'Suelta archivos o carpetas, o agrégalos manualmente');
     const form = h(
       'form',
       {

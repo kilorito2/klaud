@@ -484,6 +484,25 @@ function registrarSistema() {
     shell.showItemInFolder(destino);
     return { ruta: destino, informe };
   });
+  // Una copia de lo que hay en Rusty. Sin claves, sesiones de conectores ni mcp.json, que puede tener tokens.
+  atenderSistema('sistema:exportar-datos', async (_valor, event) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: idioma.t('Exportar datos'), defaultPath: path.join(app.getPath('downloads'), `rusty-datos-${new Date().toISOString().slice(0, 10)}.zip`), filters: [{ name: 'ZIP', extensions: ['zip'] }],
+    });
+    if (canceled) return null;
+    const zip = new (require('adm-zip'))();
+    for (const nombre of ['chats', 'adjuntos', 'codigo']) {
+      const carpeta = path.join(datos.rutaDatos(), nombre);
+      if (fs.existsSync(carpeta)) zip.addLocalFolder(carpeta, nombre);
+    }
+    for (const nombre of ['proyectos.json', 'artefactos.json', 'codigo.json', 'programadas.json', 'duet.json', 'ajustes.json']) {
+      const archivo = path.join(datos.rutaDatos(), nombre);
+      if (fs.existsSync(archivo)) zip.addLocalFile(archivo);
+    }
+    await zip.writeZipPromise(filePath, { overwrite: true });
+    shell.showItemInFolder(filePath);
+    return { ruta: filePath };
+  });
   atenderSistema('sistema:limpiar-cache', async () => {
     await session.defaultSession.clearCache();
     salir({ reabrir: true });

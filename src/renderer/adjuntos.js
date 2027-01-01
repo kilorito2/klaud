@@ -67,3 +67,25 @@ export function recibirArchivos(campo, aqui, agregar) {
 // Fuera de esas pantallas no se acepta nada: la ventana abriría el archivo.
 window.addEventListener('dragover', (event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; }, true);
 window.addEventListener('drop', (event) => event.preventDefault(), true);
+
+// Lo que se soltó, entrando en las carpetas. Se saltean las que no tienen nada para leer.
+const SALTEAR = new Set(['node_modules', '.git', 'dist', 'build', '__pycache__']);
+const MAX_SOLTADOS = 100;
+export async function archivosSoltados(transferencia) {
+  const entradas = [...transferencia.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entradas.some(({ isDirectory }) => isDirectory)) return [...transferencia.files];
+  const archivos = [];
+  const recorrer = async (entrada) => {
+    if (archivos.length >= MAX_SOLTADOS || SALTEAR.has(entrada.name)) return;
+    if (entrada.isFile) { archivos.push(await new Promise((listo, fallo) => entrada.file(listo, fallo))); return; }
+    const lector = entrada.createReader();
+    for (;;) {
+      // Entrega de a tandas: se pide hasta que no queda ninguna.
+      const tanda = await new Promise((listo, fallo) => lector.readEntries(listo, fallo));
+      if (!tanda.length) return;
+      for (const hija of tanda) await recorrer(hija);
+    }
+  };
+  for (const entrada of entradas) await recorrer(entrada);
+  return archivos;
+}

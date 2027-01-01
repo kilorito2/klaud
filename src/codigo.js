@@ -40,6 +40,8 @@ const PREFERENCIAS = {
   arbol: false, // cada sesión nueva en su propio worktree
   arbolUbicacion: '', // vacío: <proyecto>/.claude/worktrees
   ramaPrefijo: variante.distribuible ? 'rusty/' : 'claude/',
+  instrucciones: '', // indicaciones de la persona para todas las sesiones de Rusty
+  otroTema: 'seguir', // qué hacer si piden algo que no tiene que ver con la sesión
   prAuto: false, // abrir el pull request al terminar
   prCorregir: false, // corregir las comprobaciones que fallen
   prUnir: false, // pedirle a GitHub que lo una cuando esté listo
@@ -55,8 +57,16 @@ const PREFERENCIAS = {
 };
 const TAMANIOS = [0, 200_000, 400_000, 600_000, 1_000_000];
 const ESFUERZOS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
-const ELEGIBLES = { compactar: TAMANIOS, vista: ['normal', 'enfoque', 'pensamiento', 'detallada'], archivarDias: [0, 7, 14, 30, 90], cookies: ['salir', 'compartidas', 'sesion'] };
+const ELEGIBLES = { otroTema: ['seguir', 'preguntar'], compactar: TAMANIOS, vista: ['normal', 'enfoque', 'pensamiento', 'detallada'], archivarDias: [0, 7, 14, 30, 90], cookies: ['salir', 'compartidas', 'sesion'] };
 const RESUMEN = 'Cuando termines una tarea que cambió archivos o ejecutó acciones, cerrá con un resumen de una o dos frases y, si corresponde, hasta tres próximos pasos concretos.';
+const OTRO_TEMA = 'Si te piden algo que no tiene relación con lo que se venía haciendo en esta sesión, antes de empezar preguntá en una línea si conviene abrir una sesión nueva o seguir acá.';
+
+// Lo que se suma a las instrucciones de Claude Code según lo elegido en Configuración.
+const agregado = () => [
+  preferencias.resumen && RESUMEN,
+  preferencias.otroTema === 'preguntar' && OTRO_TEMA,
+  preferencias.instrucciones && `Instrucciones personales del usuario para todas sus sesiones:\n${preferencias.instrucciones}`,
+].filter(Boolean).join('\n\n');
 const DIA = 24 * 60 * 60_000;
 const MODOS = new Set(['auto', 'acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions']);
 const IGNORAR = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '__pycache__', '.next', '.cache', '.idea', '.vscode']);
@@ -294,6 +304,7 @@ function mostrarAvance(sesion) {
 
 function cambiarPreferencias(cambios) {
   if (typeof cambios?.modelo === 'string') preferencias.modelo = cambios.modelo.slice(0, 80);
+  if (typeof cambios?.instrucciones === 'string') preferencias.instrucciones = cambios.instrucciones.trim().slice(0, 8000);
   if (typeof cambios?.esfuerzo === 'string') preferencias.esfuerzo = cambios.esfuerzo.slice(0, 20);
   if (typeof cambios?.permisos === 'string' && MODOS.has(cambios.permisos)) preferencias.permisos = cambios.permisos;
   for (const [clave, inicial] of Object.entries(PREFERENCIAS)) {
@@ -433,7 +444,7 @@ function opcionesSesion(sesion, sdk, cortar, deRusty = {}) {
     ...(esfuerzoEfectivo && { effort: esfuerzoEfectivo }),
     ...(Object.keys(ajustes).length > 0 && { settings: ajustes }),
     ...(preferencias.sugerencias && { promptSuggestions: true }),
-    systemPrompt: { type: 'preset', preset: 'claude_code', ...(preferencias.resumen && { append: RESUMEN }) },
+    systemPrompt: { type: 'preset', preset: 'claude_code', ...(agregado() && { append: agregado() }) },
     disallowedTools: ['AskUserQuestion'],
     // Las herramientas propias ya piden permiso por sitio o por aplicación.
     allowedTools: [...Object.keys(servidores).map((nombre) => `mcp__${nombre}`), ...(recordado?.reglas ?? [])],

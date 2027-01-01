@@ -6,7 +6,7 @@ const datos = require('./datos');
 const idioma = require('./idioma');
 
 // Cada clase de aviso y el ajuste que la gobierna (Configuración → Notificaciones).
-const AJUSTE = { permiso: 'avisoPermiso', pregunta: 'avisoPregunta', completada: 'avisoCompletada', programada: 'avisoProgramada' };
+const AJUSTE = { permiso: 'avisoPermiso', pregunta: 'avisoPregunta', completada: 'avisoCompletada', code: 'avisoCode', programada: 'avisoProgramada' };
 const vivos = new Set(); // Sin una referencia, el recolector puede llevarse el aviso antes del clic.
 let ventana = () => null;
 let abrir = () => {};

@@ -22,7 +22,7 @@ const PEDIDOS = [
   'comparar:enviar', 'duet:activar', 'duet:cambiar', 'duet:tarea', 'duet:quitar', 'duet:apagar', 'duet:recordatorio', 'duet:canal', 'duet:grupo', 'duet:sugerir',
   'ventana:nueva', 'ventana:principal', 'ventana:mover-principal', 'ventana:rapida', 'rapida:cerrar',
   'sistema:info', 'sistema:copiar-id', 'sistema:abrir', 'sistema:limpiar-cache', 'sistema:reiniciar', 'sistema:devtools',
-  'sistema:aceleracion', 'sistema:comentario', 'sistema:diagnostico', 'sistema:dictar', 'sistema:avisar-prueba',
+  'sistema:aceleracion', 'sistema:comentario', 'sistema:diagnostico', 'sistema:exportar-datos', 'sistema:dictar', 'sistema:avisar-prueba',
   'actualizar:ver', 'actualizar:buscar', 'actualizar:instalar', 'actualizar:origen',
   'plugins:marketplaces', 'plugins:marketplace', 'plugins:sin-marketplace', 'plugins:crear', 'plugins:elegir', 'plugins:subir',
   'plugins:ver', 'plugins:buscar', 'plugins:cambiar', 'plugins:skill', 'plugins:cuenta', 'plugins:skills', 'galeria:abrir', 'galeria:copiar',

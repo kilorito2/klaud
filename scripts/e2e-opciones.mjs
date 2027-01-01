@@ -180,7 +180,23 @@ try {
     assert.equal(await page.ipcResultado('sistema:avisar-prueba'), 'insignia');
     await ajustar({ silencioActivo: false, avisoCompletada: 'no' });
     assert.equal(await page.ipcResultado('sistema:avisar-prueba'), 'no');
+    await ajustar({ avisoCompletada: 'insignia' });
+    assert.equal(await page.ipcResultado('sistema:avisar-prueba'), 'insignia');
     await ajustar({ avisoCompletada: 'banner' });
+
+    paso('Recuerdos agregados a mano: llegan a Claude, y no con la memoria apagada');
+    const sistemaDe = async (texto) => {
+      await mandar(texto);
+      const suyo = (p) => p.stream && JSON.stringify(p.messages).includes(texto);
+      await until(`pedido «${texto}»`, async () => pedidosApi.some(suyo));
+      await until('respuesta terminada', () => page.eval(`!document.querySelector('.message.pending, .typing')`));
+      return JSON.stringify(pedidosApi.find(suyo).system);
+    };
+    await ajustar({ recuerdos: 'Cocina sin gluten' });
+    assert.ok((await sistemaDe('Recuerdo uno')).includes('Cocina sin gluten'));
+    await ajustar({ usarMemoria: false });
+    assert.ok(!(await sistemaDe('Recuerdo dos')).includes('Cocina sin gluten'));
+    await ajustar({ usarMemoria: true, recuerdos: '' });
 
     paso('Buscar y consultar chats: Claude encuentra una conversación anterior, y se puede apagar');
     await mandar('#recordar');
@@ -265,6 +281,15 @@ try {
 
     paso('Apariencia: fuentes, código, contraste, atajos de una tecla y dictado');
     await page.click('.side-nav .side-item[data-id="crear"]');
+    await ajustar({ fuenteInterfaz: 'instalada:Georgia', temaCodigoOscuro: 'monokai' });
+    assert.ok((await estilo('body', 'fontFamily')).startsWith('Georgia'));
+    await ajustar({ fuenteInterfaz: "instalada:x'; } body { display: none" });
+    assert.equal((await todo()).ajustes.fuenteInterfaz, 'instalada:Georgia');
+    await abrirSeccion('apariencia', 'Tema de código oscuro');
+    assert.equal(await page.eval(`getComputedStyle(document.querySelector('.cfg-muestra .tk-clave')).color`), 'rgb(255, 95, 147)');
+    await foto('temas-codigo');
+    await cerrarConfig();
+    await ajustar({ temaCodigoOscuro: 'claude' });
     await ajustar({ fuenteInterfaz: 'atkinson', fuenteRespuestas: 'serif', fuenteCodigo: 'Cascadia Mono', tamanoCodigo: 18, contraste: 'aumentado' });
     assert.ok((await estilo('body', 'fontFamily')).startsWith('"Atkinson Hyperlegible Next"'));
     assert.ok(await page.eval(`document.fonts.load("16px 'Atkinson Hyperlegible Next'").then((f) => f.length > 0)`));
@@ -363,7 +388,7 @@ try {
     paso('Code: preferencias que llegan a Claude Code, sugerencia, archivo escrito, vista y archivado');
     await page.click('.mode[data-mode="code"]');
     assert.ok((await todo()).codigo.estilos.includes('Pirata'));
-    await page.ipcResultado('codigo:preferencias', { memoria: false, flujos: false, cambiarModelo: false, estilo: 'Pirata' });
+    await page.ipcResultado('codigo:preferencias', { memoria: false, flujos: false, cambiarModelo: false, estilo: 'Pirata', instrucciones: 'Comentá en voseo', otroTema: 'preguntar' });
     await page.click('#code-perm-opt');
     assert.ok(!(await page.text()).includes('Sin permisos'));
     await page.eval(`document.querySelector('.flyout.menu').hidePopover()`);
@@ -375,7 +400,7 @@ try {
     await foto('code-archivo');
     const { args, inicio } = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
     assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { autoMemoryEnabled: false, disableWorkflows: true, switchModelsOnFlag: false, outputStyle: 'Pirata' });
-    assert.ok(inicio.promptSuggestions && inicio.appendSystemPrompt, JSON.stringify(inicio));
+    assert.ok(inicio.promptSuggestions && inicio.appendSystemPrompt.includes('Comentá en voseo') && inicio.appendSystemPrompt.includes('sesión nueva'), JSON.stringify(inicio));
     await until('sugerencia', () => page.eval(`document.querySelector('#prompt-code').placeholder.startsWith('agregá una prueba')`));
     await page.eval(`document.querySelector('#prompt-code').focus()`);
     await page.enviar('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });

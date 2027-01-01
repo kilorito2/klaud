@@ -185,6 +185,18 @@ $('#btn-profile').addEventListener('click', (event) => {
         { label: 'Atajos de teclado', action: () => mostrarAtajos() },
         { label: 'Ver registro de cambios', action: () => mostrarCambios() },
         'hr',
+        { label: 'Acerca de Anthropic', action: () => abrirEnlace('https://www.anthropic.com/company') },
+        ...(distribuible() ? [] : [
+          { label: 'Claude Academy', action: () => abrirEnlace('https://anthropic.skilljar.com/') },
+          { label: 'Tus preferencias de privacidad', detail: 'Se eligen en claude.ai', action: () => abrirEnlace('https://claude.ai/settings/privacy') },
+        ]),
+        { label: 'Legal', submenu: [
+          { label: 'Legal', back: true, icon: 'flecha-izq' },
+          { label: 'Términos del servicio', action: () => abrirEnlace('https://www.anthropic.com/legal/consumer-terms') },
+          { label: 'Política de uso', action: () => abrirEnlace('https://www.anthropic.com/legal/aup') },
+          { label: 'Política de privacidad', action: () => abrirEnlace('https://www.anthropic.com/legal/privacy') },
+        ] },
+        'hr',
         { label: 'Volver', back: true },
       ],
     },
@@ -258,7 +270,8 @@ const FAMILIAS = {
 
 function aplicarFuentes({ fuenteInterfaz, fuenteRespuestas, fuenteCodigo, tamanoCodigo }) {
   const { style } = document.documentElement;
-  style.setProperty('--fuente-interfaz', FAMILIAS[fuenteInterfaz] ?? SISTEMA);
+  const instalada = /^instalada:(.+)$/.exec(fuenteInterfaz ?? '')?.[1];
+  style.setProperty('--fuente-interfaz', instalada ? `'${instalada}', ${SISTEMA}` : FAMILIAS[fuenteInterfaz] ?? SISTEMA);
   style.setProperty('--fuente-respuestas', FAMILIAS[fuenteRespuestas] ?? 'inherit');
   style.setProperty('--fuente-codigo', `${fuenteCodigo ? `'${fuenteCodigo}', ` : ''}Consolas, 'Cascadia Mono', monospace`);
   style.setProperty('--escala-codigo', String((Number(tamanoCodigo) || 12) / 12));
@@ -274,6 +287,8 @@ function aplicarApariencia() {
   document.body.classList.toggle('conversacion-dinamica', data.ajustes.conversacionesDinamicas !== false);
   document.documentElement.classList.toggle('mas-contraste', data.ajustes.contraste === 'aumentado');
   aplicarFuentes(data.ajustes);
+  document.documentElement.dataset.codigoClaro = data.ajustes.temaCodigoClaro ?? 'claude';
+  document.documentElement.dataset.codigoOscuro = data.ajustes.temaCodigoOscuro ?? 'claude';
   configurarAvisosAuto(data.ajustes.avisosAuto !== false);
 }
 
@@ -668,6 +683,7 @@ navigate('home');
 try {
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash.startsWith('chat=')) navigate('chat', hash.slice(5));
+  else if (hash === 'code') openMode('code');
   else if (hash.startsWith('codigo=')) window.dispatchEvent(new CustomEvent('code-open', { detail: hash.slice(7) }));
 } catch {
   // Hash inválido: se queda en el inicio.

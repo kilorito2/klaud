@@ -60,6 +60,8 @@ export function openDevices() {
           }, 'Abrir Control remoto')),
         tarjeta('web', 'Claude en Chrome', 'La extensión oficial de Claude para navegar, hacer clic en botones y completar formularios desde el navegador.',
           chrome),
+        tarjeta('hoja', 'Claude en Microsoft 365', 'Los complementos oficiales de Claude para Excel, PowerPoint, Word y Outlook. Se instalan y se usan en Microsoft 365, con tu cuenta.',
+          h('button', { class: 'btn-quiet', onclick: () => abrirUrl('https://claude.com/download') }, icon('web'), h('span', {}, 'Ver los complementos'))),
         tarjeta('espera', 'App móvil', 'Seguí tus sesiones locales con Control remoto desde el teléfono, o usá Claude en la app móvil oficial.',
           h('button', { class: 'btn-quiet', onclick: () => abrirUrl('https://claude.ai/mobile') }, icon('web'), h('span', {}, 'Abrir claude.ai/mobile'))),
         ]),

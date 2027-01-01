@@ -234,13 +234,15 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Facturación:** plan detectado, vencimiento de la sesión y enlaces a la facturación de claude.ai y a la consola de Anthropic; Rusty no guarda datos de pago.
 - **Uso:** popover y panel descritos arriba.
 - **Apariencia:** tema (control segmentado con iconos Sistema/Claro/Oscuro), ancho de la conversación (Estrecho/Estándar/Ancho), Zoom (90/100/110/125 %, persistente para todas las ventanas), movimiento reducido y mensajes emergentes (automáticos o hasta hacer clic). Todo aplicado en vivo.
-- **Tu Claude:** instrucciones personales para todos los chats búsqueda de Claude en los chats guardados y memoria de claude.ai (la que trae el export oficial).
+- **Tu Claude:** instrucciones personales para todos los chats búsqueda de Claude en los chats guardados y memoria de claude.ai (la que trae el export oficial). También recuerdos agregados a mano o pegados de otro asistente.
+- **Apariencia del código:** temas claro y oscuro con vista previa, y cualquier fuente instalada.
+- **Exportar datos** (Privacidad): un ZIP con chats, proyectos, artefactos, adjuntos, tareas y sesiones de Code; sin claves, sesiones de conectores ni `mcp.json`.
 - **Capacidades:** interruptores reales de Artefactos/gráficos, Búsqueda web, Leer páginas, Ejecutar código (texto según el método de acceso), leer respuestas en voz alta, dictado con `Win+H` y acceso a Conectores.
 - **Notificaciones:** avisos de Windows por permisos, preguntas, tareas completadas y programadas (desactivado, solo insignia o banner), sonido, parpadeo y horas de silencio. Los correos y avisos al teléfono dependen de claude.ai.
 - **Privacidad:** explicación de los datos locales, grupo **Datos de Claude** (manifiesto/export, última importación, elección de ZIP o manifiesto, buscar en Descargas, importar datos locales), acceso a la carpeta de datos y al **export crudo archivado**, registros, informe de diagnóstico y enlaces a las políticas de Anthropic.
 - **Bienestar:** recordatorio de descanso real (Ninguno / 30 / 60 / 90 minutos) que muestra un aviso mientras Rusty está abierto; nota sobre lo que no existe localmente.
 - **Plugins:** lista compacta de conectores MCP con filtro, estado, comando, herramientas y botón para reiniciar, además de «Editar configuración» (editor JSON) y «Abrir mcp.json».
-- **Code:** modelo, esfuerzo, permisos, estilo de salida, memoria, sugerencias, resumen, flujos, vista de la transcripción, archivado, navegador del panel, `settings.json` y Control remoto.
+- **Code:** instrucciones personales, modelo, esfuerzo, permisos, estilo de salida, memoria, sugerencias, resumen, flujos, vista de la transcripción, archivado, navegador del panel, `settings.json` y Control remoto.
 - **Aplicación de escritorio:** versión y actualizaciones, ejecutar al inicio, bandeja, mantener activa la computadora, atajos de Entrada Rápida y de dictado, descargas, aceleración de hardware, datos, diagnóstico y reinicio.
 
 ### Menú del perfil (copia del menú oficial)

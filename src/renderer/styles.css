@@ -8614,3 +8614,26 @@ body.dividida.sin-lateral #app {
 .ficha-permiso .field { flex: none; width: 190px; }
 .tarea-dialog { width: min(560px, 100vw - 32px); max-width: none; overflow-x: hidden; }
 .tarea-horario > *, .tarea-modos > *, .tarea-modos .field { min-width: 0; }
+
+/* ---------- Colores del código ---------- */
+
+:root { --tk-comentario: #8b8b85; --tk-texto: #9ac28b; --tk-numero: #d9a06b; --tk-clave: #d98a74; --tk-funcion: #8ab4e0; --tk-mas: #8fce96; --tk-menos: #ee9a92; }
+:root[data-tema='dark'][data-codigo-oscuro='github'] { --tk-comentario: #8b949e; --tk-texto: #a5d6ff; --tk-numero: #79c0ff; --tk-clave: #ff7b72; --tk-funcion: #d2a8ff; }
+:root[data-tema='dark'][data-codigo-oscuro='monokai'] { --tk-comentario: #9c967a; --tk-texto: #e6db74; --tk-numero: #b699ff; --tk-clave: #ff5f93; --tk-funcion: #a6e22e; }
+:root[data-tema='dark'][data-codigo-oscuro='ninguno'],
+:root[data-tema='light'][data-codigo-claro='ninguno'] { --tk-comentario: inherit; --tk-texto: inherit; --tk-numero: inherit; --tk-clave: inherit; --tk-funcion: inherit; }
+:root[data-tema='light'] { --tk-comentario: #6f6e68; --tk-texto: #3c7030; --tk-numero: #97560f; --tk-clave: #ad4a2e; --tk-funcion: #2562a3; --tk-mas: #1d6b2a; --tk-menos: #b02a20; }
+:root[data-tema='light'][data-codigo-claro='github'] { --tk-comentario: #59636e; --tk-texto: #0a3069; --tk-numero: #0550ae; --tk-clave: #b32430; --tk-funcion: #6f42c1; }
+:root[data-tema='light'][data-codigo-claro='solarized'] { --tk-comentario: #657477; --tk-texto: #1f7a73; --tk-numero: #b02a6e; --tk-clave: #5f6e00; --tk-funcion: #1b6ea8; }
+.tk-comentario { color: var(--tk-comentario); }
+.tk-texto { color: var(--tk-texto); }
+.tk-numero { color: var(--tk-numero); }
+.tk-clave { color: var(--tk-clave); }
+.tk-funcion { color: var(--tk-funcion); }
+.tk-mas { color: var(--tk-mas); }
+.tk-menos { color: var(--tk-menos); }
+.cfg-muestra { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; margin: 8px 0 14px; }
+.cfg-detalle { margin: 8px 0; }
+.cfg-detalle summary { font-size: 14px; cursor: pointer; }
+.cfg-detalle p { margin: 8px 0 0; color: var(--suave); font-size: 13px; line-height: 19px; }
+.proj-dropzone.encima { border-color: var(--marca); }

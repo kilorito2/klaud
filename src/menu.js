@@ -98,6 +98,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Nueva sesión', ...tecla('nueva-sesion'), click: ordenar('crear') },
         { id: 'salir-incognito', label: 'Salir del modo incógnito', visible: false, click: ordenar('salir-incognito') },
         { label: 'Nueva ventana', ...tecla('ventana-nueva'), click: () => nuevaVentana() },
+        { label: 'Nueva ventana de Code', click: () => nuevaVentana('code') },
         separador,
         { label: 'Nuevo proyecto…', click: ordenar('proyecto-nuevo') },
         separador,

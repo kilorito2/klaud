@@ -1,6 +1,7 @@
 // Convierte Markdown en elementos seguros para mostrar.
 import DOMPurify from '../../node_modules/dompurify/dist/purify.es.mjs';
 import { marked } from '../../node_modules/marked/lib/marked.esm.js';
+import { colorear } from './colores.js';
 import { copyText, h, iconButton } from './ui.js';
 
 const OPTIONS = {
@@ -31,6 +32,7 @@ export function renderMarkdown(source) {
     const language = code.className.match(/language-(\S+)/)?.[1] ?? '';
     const button = iconButton('copiar', 'Copiar código', () => copyText(code.textContent, button));
     const box = h('div', { class: 'code' }, h('header', {}, h('span', {}, language), button));
+    code.replaceChildren(...colorear(code.textContent, language));
     block.replaceWith(box);
     box.append(block);
   }

@@ -41,6 +41,11 @@ const AJUSTES = {
   enterNuevaLinea: false,
   fuenteCodigo: '',
   tamanoCodigo: 12,
+  temaCodigoClaro: 'claude',
+  temaCodigoOscuro: 'claude',
+  vozLectura: '', // nombre de una voz de Windows; vacío: la primera del idioma
+  velocidadVoz: 1,
+  recuerdos: '', // lo que la persona agregó a mano para que Claude lo tenga en cuenta
   buscarChats: true,
   usarMemoria: true,
   chromeChat: false, // Claude en Chrome dentro de los chats (con la suscripción)
@@ -52,6 +57,7 @@ const AJUSTES = {
   avisoPermiso: 'banner',
   avisoPregunta: 'banner',
   avisoCompletada: 'banner',
+  avisoCode: 'banner',
   avisoProgramada: 'banner',
   sonidoAviso: 'sistema',
   llamarAtencion: false,
@@ -84,7 +90,8 @@ const REGLAS = {
   apodo: texto(60),
   trabajo: texto(60),
   idioma: una(['es', 'en']),
-  fuenteInterfaz: una(FUENTES),
+  // Una de las de siempre, o «instalada:Nombre»: va dentro de una regla CSS, así que solo nombres comunes.
+  fuenteInterfaz: (valor) => (FUENTES.includes(valor) || /^instalada:[\p{L}\p{N} ._-]{1,60}$/u.test(valor) ? valor : undefined),
   fuenteRespuestas: una(['interfaz', 'serif', ...FUENTES.slice(1)]),
   contraste: una(['sistema', 'aumentado']),
   // Va dentro de una regla CSS: solo nombres de fuente comunes.
@@ -92,7 +99,13 @@ const REGLAS = {
   tamanoCodigo: (valor) => (Number.isInteger(Number(valor)) && valor >= 10 && valor <= 20 ? Number(valor) : undefined),
   avisoPermiso: una(AVISOS),
   avisoPregunta: una(AVISOS),
-  avisoCompletada: una(['banner', 'no']),
+  avisoCompletada: una(AVISOS),
+  avisoCode: una(AVISOS),
+  temaCodigoClaro: una(['claude', 'github', 'solarized', 'ninguno']),
+  temaCodigoOscuro: una(['claude', 'github', 'monokai', 'ninguno']),
+  vozLectura: texto(120),
+  velocidadVoz: (valor) => ([0.75, 1, 1.25, 1.5, 2].includes(Number(valor)) ? Number(valor) : undefined),
+  recuerdos: texto(20_000),
   avisoProgramada: una(AVISOS),
   sonidoAviso: una(['sistema', 'ninguno']),
   silencioDesde: hora,

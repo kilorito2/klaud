@@ -705,6 +705,30 @@ describe('plugins y ejemplos', () => {
     assert.deepEqual(plugins.conectoresParaCode([uno('Libre'), uno('otro'), uno('Mismo', 'https://dos.example.com/mcp'), uno('Caido', null, 'error'), uno('rusty_navegador')], proyecto), ['Libre']);
   });
 
+  test('subir un plugin: se lee antes de instalar, y un ZIP no escribe fuera de su carpeta', async () => {
+    const AdmZip = pedir('adm-zip');
+    const zipCon = (nombre, archivos) => {
+      const zip = new AdmZip();
+      Object.entries(archivos).forEach(([ruta, texto], i) => { zip.addFile(`x${i}`, Buffer.from(texto)).entryName = ruta; });
+      const destino = join(base, nombre);
+      zip.writeZip(destino);
+      return destino;
+    };
+    const ficha = JSON.stringify({ name: 'mio', description: 'De prueba', author: { name: 'Ana' } });
+    const vista = plugins.prepararSubida(zipCon('bueno.zip', { 'mio/.claude-plugin/plugin.json': ficha, 'mio/skills/uno/SKILL.md': '---\nname: uno\n---\n' }));
+    assert.deepEqual([vista.nombre, vista.descripcion, vista.autor], ['mio', 'De prueba', 'Ana']);
+    await assert.rejects(plugins.subir('otro'), /de nuevo/);
+    await plugins.subir('mio');
+    assert.ok(existsSync(join(base, 'subidos-en-rusty', 'plugins', 'mio', 'skills', 'uno', 'SKILL.md')));
+    assert.ok(plugins.marketplaces().some(({ nombre }) => nombre === 'subidos-en-rusty'));
+    await assert.rejects(plugins.subir('mio'), /de nuevo/, 'una subida sirve una sola vez');
+    assert.throws(() => plugins.prepararSubida(zipCon('malo.zip', { '../../escapado.txt': 'x', '.claude-plugin/plugin.json': ficha })), /no es seguro/);
+    assert.ok(!existsSync(join(base, '..', 'escapado.txt')) && !existsSync(join(base, 'escapado.txt')));
+    assert.throws(() => plugins.prepararSubida(zipCon('vacio.zip', { 'leeme.txt': 'x' })), /falta .claude-plugin/);
+    writeFileSync(join(base, 'roto.zip'), 'esto no es un zip');
+    assert.throws(() => plugins.prepararSubida(join(base, 'roto.zip')), /No pude leer/);
+  });
+
   test('cada ejemplo de Explorar tiene su página y su imagen en los dos idiomas', () => {
     for (const id of Object.keys(galeria.TITULOS)) {
       assert.match(galeria.abrir(id).contenido, /<html lang="es">/);
@@ -817,6 +841,49 @@ describe('contexto y modelo en Code', () => {
     const lista = await contexto.modelos();
     assert.deepEqual(lista.filter(({ mas }) => !mas).map(({ id }) => id), [MODELO, 'claude-sonnet-5-6', 'claude-fable-5-2', 'claude-haiku-5-5']);
     assert.deepEqual(lista.find(({ nombre }) => nombre === 'Haiku 4.5').esfuerzos, []);
+  });
+});
+
+describe('cambios y terminal de Code', () => {
+  const codigo = pedir('../src/codigo.js');
+  const consola = pedir('../src/consola.js');
+
+  test('los cambios y el diff salen de git, también con espacios y archivos nuevos', async () => {
+    const repo = join(base, 'repo-diff');
+    mkdirSync(repo);
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: repo });
+    git('init', '-q');
+    writeFileSync(join(repo, 'con espacio.txt'), 'uno\ndos\n');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    writeFileSync(join(repo, 'con espacio.txt'), 'uno\ntres\n');
+    writeFileSync(join(repo, 'nuevo.txt'), 'hola\n');
+    const { disponible, archivos } = await codigo.cambiosGit(repo);
+    assert.ok(disponible);
+    assert.deepEqual(archivos.map(({ ruta, estado }) => [ruta, estado]).sort(), [['con espacio.txt', 'modificado'], ['nuevo.txt', 'nuevo']]);
+    assert.match((await codigo.diffArchivo({ carpeta: repo, ruta: 'con espacio.txt' })).diff, /-dos\n\+tres/);
+    assert.match((await codigo.diffArchivo({ carpeta: repo, ruta: 'nuevo.txt' })).diff, /\+hola/);
+    await assert.rejects(codigo.diffArchivo({ carpeta: repo, ruta: '../fuera.txt' }));
+  });
+
+  test('la terminal conserva la carpeta y las variables, y muestra los acentos', async () => {
+    const carpeta = join(base, 'consola');
+    mkdirSync(join(carpeta, 'adentro'), { recursive: true });
+    const esperarTexto = async (comando, texto) => {
+      let una = consola.atender({ id: 't', carpeta, accion: 'escribir', texto: comando });
+      consola.conectar((id, vista) => { if (id === 't') una = vista; });
+      await esperar(comando, () => !una.ocupada && una.bloques.at(-1)?.comando === comando);
+      if (texto) assert.ok(una.bloques.at(-1).texto.includes(texto), JSON.stringify(una.bloques.at(-1)));
+      return una;
+    };
+    try {
+      await esperarTexto('set RUSTY_X=valor');
+      await esperarTexto('echo %RUSTY_X%', 'valor');
+      await esperarTexto('echo año nuevo', 'año nuevo');
+      assert.match((await esperarTexto('cd adentro')).carpeta, /adentro$/);
+    } finally {
+      await consola.cerrar('t');
+    }
   });
 });
 

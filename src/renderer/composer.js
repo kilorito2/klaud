@@ -334,8 +334,10 @@ voiceButton.addEventListener('click', async () => {
 export function speak(text) {
   speechSynthesis.cancel();
   const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = 'es';
-  speech.voice = speechSynthesis.getVoices().find(({ lang }) => lang.startsWith('es')) ?? null;
+  const voces = speechSynthesis.getVoices();
+  speech.voice = voces.find(({ name }) => name === data.ajustes.vozLectura) ?? voces.find(({ lang }) => lang.startsWith('es')) ?? null;
+  speech.lang = speech.voice?.lang ?? 'es';
+  speech.rate = Number(data.ajustes.velocidadVoz) || 1;
   speechSynthesis.speak(speech);
 }
 

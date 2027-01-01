@@ -2,12 +2,14 @@
 // y lenguaje visual que Claude Desktop. Cada control está conectado a una función real.
 import { locale, t } from './idioma.js';
 import { attempt, data, navigate, onData, refresh, request } from './store.js';
+import { speak } from './composer.js';
 import { accionesConector, agregarConector, editarMcp, ESTADOS_CONECTOR } from './connectors.js';
 import { abrirPerfil, avatar, tienePerfil } from './profile.js';
 import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
 import { paneAtajos } from './atajos.js';
-import { h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
+import { colorear, TEMAS_CODIGO } from './colores.js';
+import { copyText, formDialog, h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -385,7 +387,13 @@ function paneCuenta() {
     ),
     tituloGrupo('Instalación'),
     fila('ID de la instalación', h('code', { class: 'cfg-code' }, ajustes.idInstalacion ?? ''), boton('Copiar', copiarId, { clase: 'cfg-btn-ghost', title: 'Copiar ID de instalación' })),
-    !distribuible() && fila('Cuenta de Anthropic', 'Gestioná tu cuenta, la seguridad, los dispositivos y la facturación en claude.ai.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/account'))),
+    ...(distribuible() ? [] : [
+      tituloGrupo('Seguridad de tu cuenta'),
+      h('p', { class: 'cfg-parrafo' }, 'Esto es de tu cuenta de Anthropic: Rusty no lo ve ni lo puede cambiar. Cada botón abre claude.ai.'),
+      fila('Verificación en dos pasos', 'Pide un código además de tu sesión.', boton('Configurar', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
+      fila('Dónde tienes la sesión iniciada', 'Dispositivos, ubicación y última actividad. También se cierran todas las sesiones desde ahí.', boton('Ver', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
+      fila('ID de la organización y datos de la cuenta', 'Identificador, correo y eliminación de la cuenta.', boton('Ver', () => abrirUrl('https://claude.ai/settings/account'), { clase: 'cfg-btn-ghost' })),
+    ]),
   ];
 }
 
@@ -407,6 +415,7 @@ function paneFacturacion() {
     tituloSeccion('Facturación'),
     fila('Suscripción de Claude', sub.activa ? 'La suscripción se gestiona en claude.ai o en la app móvil; Rusty la usa a través de Claude Code.' : 'No hay una suscripción activa detectada en Claude Code.', boton('Administrar en claude.ai', () => abrirUrl('https://claude.ai/settings/billing'))),
     fila('Sesión de Claude Code', vence ? `Válida hasta el ${vence}.` : 'Sin una sesión de claude.ai detectada.', boton('Abrir Cuenta', () => irASeccion('cuenta'), { clase: 'cfg-btn-ghost' })),
+    fila('Método de pago y facturas', 'Agregar o actualizar la tarjeta, ver su vencimiento y descargar facturas.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/billing'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Consumo de la API'),
     fila('Clave de la API de Anthropic', 'Si elegís la clave de API como método de acceso, el consumo se factura y se consulta en la consola de Anthropic.', boton('Abrir consola', () => abrirUrl('https://console.anthropic.com/settings/billing'))),
     h('p', { class: 'cfg-parrafo' }, 'Rusty no guarda datos de pago ni puede modificar tu suscripción: los cobros y las facturas se administran en claude.ai o en la tienda desde la que te suscribiste.'),
@@ -453,10 +462,40 @@ function paneUso() {
     }
   }
   cuerpo.push(tituloGrupo('Uso que cubrimos por ti'));
-  cuerpo.push(h('p', { class: 'cfg-parrafo' }, 'Los créditos promocionales, el crédito de Claude Duet y los restablecimientos de límite se gestionan en tu cuenta de claude.ai; Rusty no recibe esos saldos a través de Claude Code.'));
+  cuerpo.push(h('p', { class: 'cfg-parrafo' }, 'Claude Code no le informa estos saldos a Rusty, así que no se muestran números: se ven en tu cuenta.'));
+  const verUso = () => boton('Ver', () => abrirUrl('https://claude.ai/settings/usage'), { clase: 'cfg-btn-ghost' });
+  cuerpo.push(fila('Crédito de Claude Duet y límite de 24 horas', 'Cuánto queda y cuándo se restablece.', verUso()));
+  cuerpo.push(fila('Restablecimientos de límite', 'Si Anthropic te dio alguno.', verUso()));
+  cuerpo.push(fila('Créditos de uso', 'Comprar créditos y elegir si querés seguir al llegar a un límite.', verUso()));
   cuerpo.push(fila('Ver uso completo en claude.ai', 'Consultá los créditos, el consumo y los restablecimientos de tu cuenta.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/usage'), { clase: 'cfg-btn-ghost' })));
   return cuerpo;
 }
+
+// Las fuentes instaladas se piden al abrir la lista: el sistema exige que sea por una acción de la persona.
+let fuentes = [];
+async function listarFuentes({ target }) {
+  target.setAttribute('list', 'fuentes-instaladas'); // `list` es de solo lectura como propiedad
+  if (fuentes.length || !window.queryLocalFonts) return;
+  try { fuentes = [...new Set((await window.queryLocalFonts()).map(({ family }) => family))]; } catch { return; }
+  document.querySelector('#fuentes-instaladas')?.replaceChildren(...fuentes.map((nombre) => h('option', { value: nombre })));
+}
+
+function filaFuenteInterfaz() {
+  const actual = data.ajustes.fuenteInterfaz ?? 'predeterminada';
+  const instalada = /^instalada:(.+)$/.exec(actual)?.[1] ?? '';
+  return [
+    fila('Fuente de la interfaz', 'Atkinson y OpenDyslexic facilitan la lectura.', selector([...FUENTES, ...(instalada ? [[actual, instalada]] : [])], actual, (valor) => cambiar({ fuenteInterfaz: valor }), { etiqueta: 'Fuente de la interfaz' })),
+    fila('Otra fuente instalada', 'Escribí el nombre o elegila de la lista. Vacío vuelve a la predeterminada.', h('input', {
+      class: 'cfg-input', type: 'text', value: instalada, maxLength: 60, spellcheck: false, ariaLabel: 'Otra fuente instalada', onfocus: listarFuentes,
+      onchange: (evento) => cambiar({ fuenteInterfaz: evento.target.value.trim() ? `instalada:${evento.target.value.trim()}` : 'predeterminada' }),
+    })),
+  ];
+}
+
+const MUESTRAS = [
+  ['js', "// Saluda a cada persona\nfunction saludar(nombre) {\n  const veces = 3;\n  return `Hola, ${nombre}`.repeat(veces);\n}"],
+  ['diff', '-  const veces = 2;\n+  const veces = 3;\n   return saludo;'],
+];
 
 function paneApariencia() {
   const ajustes = data.ajustes;
@@ -474,13 +513,17 @@ function paneApariencia() {
       [['0.9', '90%'], ['1', '100%'], ['1.1', '110%'], ['1.25', '125%']],
       String(ajustes.zoomInterfaz ?? 1), (valor) => cambiar({ zoomInterfaz: Number(valor) }), { etiqueta: 'Zoom' },
     )),
-    filaLista('fuenteInterfaz', 'Fuente de la interfaz', 'Atkinson y OpenDyslexic facilitan la lectura.', FUENTES),
+    filaFuenteInterfaz(),
     filaLista('fuenteRespuestas', 'Fuente de las respuestas', 'La letra de los mensajes de Claude.', [['interfaz', 'Coincidir con la interfaz'], ['serif', 'Con serifa'], ...FUENTES.slice(1)]),
     fila('Fuente de código', 'Nombre de una fuente instalada en esta computadora. Vacío usa Consolas.', h('input', {
-      class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código',
+      class: 'cfg-input', type: 'text', value: ajustes.fuenteCodigo ?? '', maxLength: 60, spellcheck: false, placeholder: 'Consolas', ariaLabel: 'Fuente de código', onfocus: listarFuentes,
       onchange: (evento) => cambiar({ fuenteCodigo: evento.target.value }),
     })),
     fila('Tamaño de fuente del código', null, selector([10, 11, 12, 13, 14, 16, 18, 20].map((n) => [String(n), `${n} px`]), String(ajustes.tamanoCodigo ?? 12), (valor) => cambiar({ tamanoCodigo: Number(valor) }), { etiqueta: 'Tamaño de fuente del código' })),
+    fila('Tema de código claro', 'Se usa con el tema claro.', selector(TEMAS_CODIGO.claro, ajustes.temaCodigoClaro ?? 'claude', (valor) => cambiar({ temaCodigoClaro: valor }), { etiqueta: 'Tema de código claro' })),
+    fila('Tema de código oscuro', 'Se usa con el tema oscuro.', selector(TEMAS_CODIGO.oscuro, ajustes.temaCodigoOscuro ?? 'claude', (valor) => cambiar({ temaCodigoOscuro: valor }), { etiqueta: 'Tema de código oscuro' })),
+    h('div', { class: 'cfg-muestra', 'data-propio': '' }, ...MUESTRAS.map(([lenguaje, texto]) => h('div', { class: 'code' }, h('pre', {}, h('code', {}, colorear(texto, lenguaje)))))),
+    h('datalist', { id: 'fuentes-instaladas' }, fuentes.map((nombre) => h('option', { value: nombre }))),
     tituloGrupo('Accesibilidad'),
     filaLista('contraste', 'Contraste', 'Aumentado oscurece o aclara los textos secundarios y los bordes.', [['sistema', 'Automático'], ['aumentado', 'Aumentado']]),
     fila('Movimiento', 'Reduce las animaciones y transiciones de la interfaz.', selector(
@@ -497,8 +540,11 @@ function paneApariencia() {
   ];
 }
 
+const PEDIDO_MEMORIA = 'Escribí en una lista todo lo que recordás de mí: preferencias, trabajo, proyectos, personas y cómo me gusta que me respondas. No inventes nada y no incluyas contraseñas ni datos de pago.';
+
 function paneTuClaude() {
   const { ajustes, memoria } = data;
+  const recuerdos = h('textarea', { class: 'cfg-textarea', rows: 4, value: ajustes.recuerdos ?? '', maxLength: 20_000, spellcheck: false, ariaLabel: 'Recuerdos que agregaste', placeholder: 'p. ej. trabajo con Electron y prefiero ejemplos cortos' });
   const instrucciones = h('textarea', {
     class: 'cfg-textarea', rows: 5, value: ajustes.instruccionesPersonales ?? '', spellcheck: false,
     ariaLabel: 'Instrucciones para Claude', placeholder: 'p. ej. mantener las explicaciones breves y precisas',
@@ -516,7 +562,10 @@ function paneTuClaude() {
     ),
     tituloGrupo('Memoria'),
     filaAjuste('buscarChats', 'Buscar y consultar chats', 'Claude puede buscar en los chats guardados en esta computadora cuando le sirva para responder. Los de incógnito no se incluyen.'),
-    memoria && filaAjuste('usarMemoria', 'Usar tu memoria de Claude', 'Claude tiene en cuenta en tus chats lo que trajiste de claude.ai: lo principal va siempre y el resto lo consulta cuando viene al caso. En incógnito no se usa.'),
+    bloque('Recuerdos que agregaste', 'Lo que quieras que Claude sepa de vos en los chats. También podés pegar acá la memoria de otro asistente. En incógnito no se usa.',
+      h('div', { class: 'cfg-campo-fila' }, recuerdos, boton('Guardar', async () => { if (await cambiar({ recuerdos: recuerdos.value }) !== undefined) toast('Recuerdos guardados.'); })),
+      h('div', { class: 'cfg-acciones' }, boton('Copiar el pedido para otro asistente', () => copyText(t(PEDIDO_MEMORIA)).then(() => toast('Copiado: pegalo en el otro asistente y traé acá su respuesta.')), { clase: 'cfg-btn-ghost' }))),
+    filaAjuste('usarMemoria', 'Usar la memoria en los chats', memoria && !distribuible() ? 'Claude tiene en cuenta los recuerdos que agregaste y lo que trajiste de claude.ai: lo principal va siempre y el resto lo consulta cuando viene al caso. En incógnito no se usa.' : 'Claude tiene en cuenta los recuerdos que agregaste. En incógnito no se usa.'),
     memoria && fila(`${memoria.cantidad} recuerdos`, `Son del ${new Date(memoria.fecha).toLocaleDateString(locale(), { dateStyle: 'long' })}. claude.ai no los comparte en vivo: para traer los nuevos, exportá tus datos otra vez e importalos en Privacidad.`,
       h('div', { class: 'cfg-acciones' }, boton('Ver recuerdos', () => { dialog.close(); navigate('proyecto', memoria.proyecto); }), boton('Actualizar', () => irASeccion('privacidad'), { clase: 'cfg-btn-ghost' }))),
     memoria && fila('Exportar memoria', 'Guarda tus recuerdos en un archivo de texto (Markdown) donde elijas.', boton('Exportar', async () => {
@@ -540,6 +589,9 @@ function paneCapacidades() {
       : 'Cálculos y análisis de datos en el sandbox de código de Anthropic.'),
     tituloGrupo('Voz'),
     fila('Leer las respuestas en voz alta', 'Usa las voces instaladas en Windows.', conmutador(Boolean(ajustes.leerRespuestas), (valor) => cambiar({ leerRespuestas: valor }), 'Leer las respuestas en voz alta')),
+    fila('Voz', 'Las que tiene Windows. Se agregan en Configuración de Windows → Hora e idioma → Voz.', selector([['', 'Automática'], ...speechSynthesis.getVoices().map(({ name, lang }) => [name, `${name} (${lang})`])], ajustes.vozLectura ?? '', (valor) => cambiar({ vozLectura: valor }), { etiqueta: 'Voz' })),
+    fila('Velocidad', null, h('div', { class: 'cfg-acciones' }, selector([['0.75', '0,75×'], ['1', '1×'], ['1.25', '1,25×'], ['1.5', '1,5×'], ['2', '2×']], String(ajustes.velocidadVoz ?? 1), (valor) => cambiar({ velocidadVoz: Number(valor) }), { etiqueta: 'Velocidad' }),
+      boton('Probar', () => speak(t('Hola, así suena esta voz.')), { clase: 'cfg-btn-ghost' }))),
     fila('Dictado', 'Usa el reconocimiento de voz de Windows. Se abre con el micrófono del mensaje o con un atajo.', boton('Elegir atajo', () => irASeccion('aplicacion'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Conectores'),
     fila('Servidores MCP', 'Las herramientas de tus conectores se ofrecen en el chat y piden permiso la primera vez.', boton('Administrar', () => irASeccion('plugins'))),
@@ -556,7 +608,8 @@ function paneNotificaciones() {
     tituloGrupo('En esta computadora'),
     filaLista('avisoPermiso', 'Solicitudes de permiso', 'Claude necesita tu aprobación para usar una herramienta.', NIVELES),
     !distribuible() && filaLista('avisoPregunta', 'Preguntas', 'Claude Code te pide en una terminal que elijas entre opciones.', NIVELES),
-    filaLista('avisoCompletada', 'Tarea completada', 'Cuando Claude termina de responder o una sesión de Code termina su trabajo.', NIVELES.filter(([id]) => id !== 'insignia')),
+    filaLista('avisoCompletada', 'Tarea completada', 'Cuando Claude termina de responder en un chat.', NIVELES),
+    filaLista('avisoCode', 'Actualizaciones de sesiones de Code', 'Cuando una sesión de Code termina su trabajo.', NIVELES),
     filaLista('avisoProgramada', 'Tareas programadas', 'Cuando una tarea programada termina o falla.', NIVELES),
     filaLista('sonidoAviso', 'Sonido de notificación', 'Se reproduce cuando aparece una notificación.', [['sistema', 'Sonido del sistema'], ['ninguno', 'Ninguno']]),
     filaAjuste('llamarAtencion', 'Llamar la atención en las notificaciones', 'Hace parpadear el icono de la barra de tareas cuando Claude necesita tu atención.'),
@@ -646,7 +699,16 @@ function panePrivacidad() {
     ultimoLocal && h('p', { class: 'cfg-parrafo' },
       `Última importación local: ${ultimoLocal.sesiones ?? 0} sesiones nuevas, ${ultimoLocal.titulos ?? 0} títulos aplicados, ${ultimoLocal.conectores?.length ?? 0} conectores añadidos · ${timeAgo(ultimoLocal.fecha)}.` +
       (ultimoLocal.remotosOmitidos?.length ? ` Conectores remotos HTTP no importables al cliente local: ${ultimoLocal.remotosOmitidos.join(', ')}.` : '')),
+    !distribuible() && h('details', { class: 'cfg-detalle' }, h('summary', {}, 'Cómo usa tus datos Rusty'),
+      h('p', {}, 'Lo que escribís, los archivos que adjuntás y lo que Claude lee con una herramienta se mandan a Anthropic para responder. Con tu suscripción pasan por Claude Code; con clave, por la API.'),
+      h('p', {}, 'Un conector recibe lo que Claude le pide. Las valoraciones y los comentarios que escribís en Rusty no se envían a nadie.'),
+      h('p', {}, 'Rusty no manda estadísticas propias. Claude Code, que trae adentro, puede enviar las suyas a Anthropic. Si tus chats sirven para entrenar modelos se decide en tu cuenta.')),
+    !distribuible() && fila('Entrenamiento, ubicación y cookies', 'Son preferencias de tu cuenta de Anthropic.', boton('Abrir en claude.ai', () => abrirUrl('https://claude.ai/settings/privacy'), { clase: 'cfg-btn-ghost' })),
     tituloGrupo('Tus datos'),
+    fila('Exportar datos', 'Guarda en un ZIP tus chats, proyectos, artefactos, adjuntos, tareas y sesiones de Code. Sin claves ni sesiones de conectores.', boton('Exportar', async () => {
+      const resultado = await attempt('sistema:exportar-datos');
+      if (resultado?.ruta) toast(`Datos guardados en ${resultado.ruta}`);
+    }, { clase: 'cfg-btn-ghost' })),
     fila('Carpeta de datos', 'Contiene chats, adjuntos, proyectos, conectores, tareas y sesiones de código.', boton('Abrir carpeta', () => accionSistema('datos'))),
     fila('Exportaciones crudas de Claude', 'Los ZIP y manifiestos originales, incluidas las categorías que Rusty no muestra (metadatos de cuenta, facturación, reflexiones…).', boton('Abrir export archivado', () => accionSistema('export'), { clase: 'cfg-btn-ghost' })),
     fila('Registros', 'Ayudan a diagnosticar problemas de la aplicación.', boton('Abrir registros', () => accionSistema('registros'), { clase: 'cfg-btn-ghost' })),
@@ -801,7 +863,10 @@ function paneCode() {
   const esfuerzos = [['', 'Predeterminado'], ...data.esfuerzos.map(({ id, nombre }) => [id, nombre])];
   return [
     tituloSeccion('Tu configuración'),
-    fila(h('div', { class: 'cfg-row-titulo' }, 'Instrucciones personales ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se aplican a los chats de Rusty; se editan en Tu Claude.', boton('Editar', () => irASeccion('tuclaude'))),
+    fila(h('div', { class: 'cfg-row-titulo' }, 'Instrucciones personales ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se aplican a las sesiones de Code de Rusty desde el próximo mensaje. Las de tus terminales usan ~/.claude/CLAUDE.md.', boton('Editar', async () => {
+      const valores = await formDialog('Instrucciones personales', [{ name: 'instrucciones', label: 'Para todas las sesiones de Code de Rusty', value: prefs.instrucciones ?? '', long: true }], 'Guardar');
+      if (valores) { await cambiarCodigo({ instrucciones: valores.instrucciones }); toast('Instrucciones guardadas.'); }
+    })),
     fila(h('div', { class: 'cfg-row-titulo' }, 'Sesiones de Claude Code ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se guardan en la carpeta de datos de Rusty y se ejecutan con la CLI local.', boton('Importar sesiones', async () => {
       const resultado = await attempt('codigo:importar');
       if (resultado) {
@@ -823,6 +888,7 @@ function paneCode() {
     filaCodigo('sugerencias', 'Sugerencias de prompts', 'Al terminar, propone el próximo mensaje. Se acepta con Tab.'),
     filaCodigo('resumen', 'Resumen y próximos pasos', 'Claude cierra cada tarea con un resumen breve y los pasos que siguen.'),
     filaCodigo('flujos', 'Flujos de trabajo dinámicos', 'Permite que Claude coordine varios agentes en una misma tarea.'),
+    fila('Cuando pedís una tarea no relacionada', 'Si el pedido no tiene que ver con lo que se venía haciendo en la sesión.', selector([['seguir', 'Seguir en la misma sesión'], ['preguntar', 'Preguntarme']], prefs.otroTema ?? 'seguir', (valor) => cambiarCodigo({ otroTema: valor }), { caja: true, etiqueta: 'Cuando pedís una tarea no relacionada' })),
     filaCodigo('cambiarModelo', 'Cambiar de modelo cuando se marque un mensaje', 'Si se desactiva, la sesión se detiene en lugar de seguir con otro modelo.'),
     ...filasAislamiento(prefs, filaCodigo),
     tituloGrupo('Worktrees'),
