@@ -17,6 +17,9 @@ import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, rein
 import { attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
+import { alSumarse, entrar } from './movimiento.js';
+import { revelador } from './revelar.js';
+import { pintarVelocidad, velocimetro } from './velocimetro.js';
 
 const scroller = $('#app');
 const scrollEl = $('#code-scroll');
@@ -106,6 +109,7 @@ const box = h(
     h('button', { class: 'option with-icon', id: 'code-perm-opt', type: 'button', title: 'Permisos de Claude Code' }, icon('ajustes'), h('span', { class: 'clip' }, 'Automático'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
     h('button', { class: 'option with-icon', id: 'code-viva-opt', type: 'button', hidden: true }, icon('pantalla'), h('span', { class: 'clip' })),
     h('button', { class: 'option push', id: 'code-model-opt', type: 'button', title: 'Modelo y esfuerzo' }, h('span', { class: 'clip' }, 'Predeterminado'), h('svg', { class: 'chevron', 'aria-hidden': 'true' }, h('use', { href: '#i-abajo' }))),
+    velocimetro(),
     h('button', { class: 'uso-pildora', id: 'code-uso', type: 'button', 'aria-haspopup': 'dialog' }, h('span', { class: 'uso-riel' }, h('span', { class: 'uso-relleno' }))),
   ),
 );
@@ -200,6 +204,7 @@ function updateComposer() {
   const modelo = box.querySelector('#code-model-opt');
   modelo.style.visibility = viva && !modeloVisible ? 'hidden' : '';
   pintarPastilla($('#code-uso'), actual?.ficha);
+  pintarVelocidad(box.querySelector('.velocidad'), actual?.mensajes, enCurso);
   if (actual) medirSiHaceFalta({ ...actual, enCurso });
   modelo.replaceChildren(
     h('span', { class: 'clip' }, nombreModelo(modeloVisible)),
@@ -494,11 +499,28 @@ function renderAssistant(mensaje, index, esUltimo) {
   return h('article', { class: 'message assistant' }, cuerpo, !sigue && mensaje.cambios && tarjetaHechos(mensaje.cambios), pie);
 }
 
+// Lo que Claude escribe en una terminal aparece corrido aunque llegue de a renglones.
+const revelar = revelador(() => {
+  const i = (actual?.mensajes.length ?? 0) - 1;
+  if (!enCode() || actual?.mensajes[i]?.rol !== 'assistant' || !messagesEl.children[i]) return;
+  const cerca = nearBottom();
+  messagesEl.children[i].replaceWith(renderAssistant(aLaVista(actual.mensajes[i]), i, true));
+  if (cerca) toBottom();
+});
+function aLaVista(mensaje, entero = false) {
+  const ultimo = mensaje.bloques.at(-1);
+  if (!actual.viva || ultimo?.t !== 'texto') return mensaje;
+  const texto = revelar(`${actualId} ${actual.mensajes.length} ${mensaje.bloques.length}`, ultimo.texto, entero || document.body.classList.contains('movimiento-reducido'));
+  return texto === ultimo.texto ? mensaje : { ...mensaje, bloques: [...mensaje.bloques.slice(0, -1), { ...ultimo, texto }] };
+}
+
+let mensajesNuevos = alSumarse(2);
 function renderMensajes() {
   if (!actual) return;
   const cerca = nearBottom();
+  const otra = vistaPintada !== `${actualId} ${vista()}`;
   // Al cambiar de sesión o de vista, los pasos vuelven a como van.
-  if (vistaPintada !== `${actualId} ${vista()}`) pasosAbiertos.clear();
+  if (otra) { pasosAbiertos.clear(); mensajesNuevos = alSumarse(2); }
   vistaPintada = `${actualId} ${vista()}`;
   const nodos = [];
   if (actual.mensajes.length === 0) {
@@ -516,12 +538,15 @@ function renderMensajes() {
     } else if (mensaje.rol === 'nota') {
       nodos.push(mensaje.clase === 'compactado' ? lineaCompactado() : h('pre', { class: 'code-nota', 'data-propio': '' }, mensaje.texto));
     } else {
-      nodos.push(renderAssistant(mensaje, index, index === actual.mensajes.length - 1));
+      const esUltimo = index === actual.mensajes.length - 1;
+      nodos.push(renderAssistant(esUltimo ? aLaVista(mensaje, otra) : mensaje, index, esUltimo));
     }
   });
   // En una terminal, el mensaje aparece antes de que empiece la respuesta.
   if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(trabajando());
   messagesEl.replaceChildren(...nodos);
+  mensajesNuevos(actual.mensajes.map((_, i) => [i, nodos[i]]), { y: 10, duracion: 240 });
+  if (otra) entrar(messagesEl, { y: 0, duracion: 160 });
   if (cerca) requestAnimationFrame(toBottom);
   titleBtn.firstElementChild.textContent = actual.titulo;
 }
@@ -677,6 +702,19 @@ function menuSesion(sesion) {
 
 let verArchivadas = false;
 
+// Cómo está cada sesión, siempre en el mismo casillero (donde aparece «…» al pasar el mouse).
+const marca = (titulo, contenido) => h('span', { class: 'marca-fila', role: 'img', title: titulo, 'aria-label': titulo }, contenido);
+function marcaSesion(sesion) {
+  const remota = sesion.cliId ? (data.remoto?.sesiones ?? []).find((r) => r.sessionId === sesion.cliId) : null;
+  if (sesion.esperando) return marca('Espera tu permiso', h('span', { class: 'viva-punto espera' }));
+  if (sesion.enCurso || remota?.estado === 'busy') return marca('Trabajando', h('span', { class: 'punto-trabajo' }));
+  if (data.variante === 'distribuible') return null; // No sigue terminales: no hay qué mostrar.
+  if (sesion.sinNube) return marca('Abierta en una terminal, pero no se pudo conectar con la nube', icon('aviso', 'tiny'));
+  if (sesion.viva || remota) return marca('Sesión activa', icon('pantalla', 'tiny'));
+  return marca('La sesión ya no está activa', icon('pantalla-no', 'tiny'));
+}
+const sesionesNuevas = alSumarse();
+
 function renderSesiones() {
   const todas = data.codigo?.sesiones ?? [];
   const archivadas = todas.filter((sesion) => sesion.archivada);
@@ -688,16 +726,15 @@ function renderSesiones() {
       : sesiones.map((sesion) => {
           const actualEsta = enCode() && sesion.id === actualId;
           const mas = iconButton('puntos', `Opciones de ${sesion.titulo}`, () => openMenu(mas, menuSesion(sesion)), 'row-more');
-          const remota = sesion.cliId ? (data.remoto?.sesiones ?? []).find((r) => r.sessionId === sesion.cliId) : null;
           return h(
             'li',
-            { class: 'chat-row', oncontextmenu: (event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menuSesion(sesion)); } },
+            { class: 'chat-row', 'data-sesion': sesion.id, oncontextmenu: (event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menuSesion(sesion)); } },
             h(
               'button',
               { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${verCarpeta(sesion.carpeta)}`, onclick: (event) => (event.altKey ? abrirDividida('code', sesion.id) : abrirSesion(sesion.id)) },
               h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo),
-              sesion.esperando ? h('span', { class: 'viva-punto espera', title: 'Espera tu permiso' }) : sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.noLeido ? h('span', { class: 'side-dot', title: 'Sin leer' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
-              sesion.viva ? h('span', { class: 'remote-mark', title: 'En vivo en una terminal' }, icon('remoto', 'tiny')) : remota && h('span', { class: 'remote-mark', title: `Control remoto activo${remota.estado === 'busy' ? ' · trabajando' : ''}` }, icon('remoto', 'tiny')),
+              sesion.noLeido && !sesion.enCurso ? h('span', { class: 'side-dot', title: 'Sin leer' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
+              marcaSesion(sesion),
             ),
             mas,
           );
@@ -705,6 +742,7 @@ function renderSesiones() {
     ...(archivadas.length ? [h('li', { class: 'chat-row' }, h('button', { class: 'side-item suave', onclick: () => { verArchivadas = !verArchivadas; renderSesiones(); } },
       icon(verArchivadas ? 'flecha-izq' : 'archivo', 'tiny'), h('span', { class: 'clip' }, verArchivadas ? 'Volver a recientes' : `Archivadas (${archivadas.length})`)))] : []),
   );
+  sesionesNuevas([...codeList.querySelectorAll('[data-sesion]')].map((fila) => [fila.dataset.sesion, fila]), { y: -8 });
   codeList.hidden = !abiertosUi.recientes;
   $('#btn-code-recent').setAttribute('aria-expanded', String(abiertosUi.recientes));
 

@@ -9,6 +9,8 @@ import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
 import { attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
 import { $, copyText, createDialog, h, icon, iconButton, openMenu, showDialog, toast } from './ui.js';
+import { entrar } from './movimiento.js';
+import { pintarVelocidad, velocimetro } from './velocimetro.js';
 
 const scroller = $('#app');
 const list = $('#messages');
@@ -236,8 +238,13 @@ function resend(index) {
 const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
 const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
 
+const pastilla = velocimetro();
+$('#opt-tools').after(pastilla);
+
 function render() {
+  pintarVelocidad(pastilla, chat.mensajes, running());
   if (list.firstElementChild?.classList.contains('duet-bienvenida')) list.replaceChildren();
+  const habia = list.childElementCount;
   chat.mensajes.forEach((message, index) => {
     const old = list.children[index];
     if (message.rol === 'user') {
@@ -259,6 +266,8 @@ function render() {
   });
   if (chat.duet && chat.mensajes.length === 0) { list.replaceChildren(bienvenidaDuet(chat.id)); return; }
   while (list.children.length > chat.mensajes.length) list.lastElementChild.remove();
+  if (habia === 0) entrar(list, { y: 0, duracion: 160 });
+  else [...list.children].slice(habia).forEach((element) => entrar(element, { y: 10, duracion: 240 }));
 }
 
 function renderTitle() {

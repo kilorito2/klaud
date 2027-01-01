@@ -109,3 +109,32 @@ export class Remote {
     return respuesta?.resultado;
   }
 }
+
+// Iconos corridos del centro de su botón, o a otra altura que el texto que acompañan.
+export const torcidos = (page) => page.eval(`(() => {
+  const salida = [];
+  const arriba = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document;
+  const caja = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; };
+  const quien = (el) => [el, el.parentElement].map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('')).reverse().join(' > ');
+  for (const svg of arriba.querySelectorAll('svg')) {
+    if (!svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || svg.closest('.markdown, .mascot, .greeting, [class*=ilustracion]')) continue;
+    const dibujo = caja(svg.querySelector('use') ?? svg);
+    if (!dibujo.w) continue;
+    const boton = svg.closest('button, [role=button], a');
+    const solo = boton && !boton.innerText?.trim() && boton.querySelectorAll('svg').length === 1 && boton.children.length === 1;
+    if (solo) {
+      const b = caja(boton);
+      const [dx, dy] = [dibujo.x - b.x, dibujo.y - b.y];
+      if (b.w <= 60 && Math.max(Math.abs(dx), Math.abs(dy)) > 1) salida.push('boton ' + quien(boton) + ' ' + (svg.querySelector('use')?.getAttribute('href') ?? '') + ' dx=' + dx.toFixed(1) + ' dy=' + dy.toFixed(1));
+      continue;
+    }
+    const vecino = [svg.nextElementSibling, svg.previousElementSibling].find((e) => e && e.innerText?.trim() && getComputedStyle(e).display !== 'none');
+    if (!vecino) continue;
+    const rango = document.createRange(); rango.selectNodeContents(vecino);
+    const linea = rango.getClientRects();
+    if (new Set([...linea].map((r) => Math.round(r.bottom / 6))).size !== 1) continue; // varios renglones
+    const dy = caja(svg).y - (linea[0].y + linea[0].height / 2);
+    if (Math.abs(dy) > 1.25) salida.push('fila ' + quien(svg) + ' dy=' + dy.toFixed(1) + ' «' + vecino.innerText.trim().slice(0, 20) + '»');
+  }
+  return salida;
+})()`);

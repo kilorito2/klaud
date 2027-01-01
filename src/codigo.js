@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const uso = require('./uso');
+const velocidad = require('./velocidad');
 const adjuntosCode = require('./adjuntos-code');
 const arboles = require('./arboles');
 const cambiosTurno = require('./cambios-turno');
@@ -163,14 +164,24 @@ function bloquesVisibles(turno) {
   return visibles;
 }
 
+// Lo que se le da a una terminal recién abierta para conectarse a Remote Control.
+const ESPERA_NUBE = Number(process.env.RUSTY_ESPERA_NUBE) || 20_000;
+
 const resumen = ({ id, titulo, carpeta, modificado, fijado, importada, cliId, archivada, arbol, pr, noLeido, permisos: modo, proyecto }) => ({
   noLeido: Boolean(noLeido), permisos: modo ?? null, proyecto: datosRusty.proyectos.has(proyecto) ? proyecto : null,
   id, titulo, carpeta, modificado, fijado: Boolean(fijado), importada: Boolean(importada), archivada: Boolean(archivada),
-  enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id),
+  enCurso: enCurso.has(id) || vivas.get(id)?.estado === 'busy', viva: vivas.has(id), sinNube: sinNube(id),
   cliId: cliId ?? null, esperando: permisos.has(id),
   arbol: arbol ? { rama: arbol.rama, raiz: arbol.raiz, base: arbol.base, quitado: Boolean(arbol.quitado) } : null,
   pr: pr?.numero ? { numero: pr.numero, estado: pr.estado, comprobaciones: pr.comprobaciones } : null,
 });
+
+// La terminal sigue abierta pero no está en claude.ai: se cortó, o tenía que conectarse sola y no pudo.
+function sinNube(id) {
+  const viva = vivas.get(id);
+  if (!viva || viva.url) return false;
+  return viva.conecto || (Date.now() - viva.desde > ESPERA_NUBE && leerAjustesCli().remoteControlAtStartup === true);
+}
 
 function verViva(sesion) {
   const viva = vivas.get(sesion.id);
@@ -227,6 +238,7 @@ function verSesion(sesion) {
             costo: mensaje.costo,
             duracionMs: mensaje.duracionMs,
             turnos: mensaje.turnos,
+            velocidad: mensaje.velocidad,
             cambios: cambiosTurno.visibles(mensaje.cambios),
           }
         : mensaje,
@@ -609,6 +621,8 @@ function procesarEvento(sesion, turno, evento, estado) {
     if (evento.parent_tool_use_id) return; // Subagentes: no se mezclan con la respuesta principal.
     const ev = evento.event;
     if (!ev) return;
+    estado.medir ??= velocidad.medidor(turno);
+    estado.medir(ev);
     if (ev.type === 'message_start') {
       turno._parcial = [];
       return;
@@ -1265,6 +1279,7 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
   }
   const mensajes = [];
   let assistant = null;
+  const medir = velocidad.lector();
   let comando = null; // el último comando «/» escrito en la terminal
   const cerrar = () => {
     if (assistant) {
@@ -1302,6 +1317,7 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
     // El resumen de una compactación lo escribe Claude Code para sí mismo.
     if (objeto.isMeta || objeto.isCompactSummary) continue;
     const contenido = objeto.message?.content;
+    if (objeto.type !== 'assistant' && !objeto.isSidechain) medir(objeto);
     if (objeto.type === 'assistant') {
       if (!objeto.isSidechain) anotarFicha(ficha, objeto);
       const bloques = [];
@@ -1321,6 +1337,7 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
       if (bloques.length === 0) continue;
       if (!assistant) assistant = { rol: 'assistant', bloques: [], fin: 'listo' };
       assistant.bloques.push(...bloques);
+      if (!objeto.isSidechain) medir(objeto, assistant);
       continue;
     }
     if (typeof contenido === 'string') {
@@ -1468,7 +1485,8 @@ function vincularViva({ sessionId, carpeta, nombre }) {
 function actualizarViva(id, { sessionId, estado, esperando, url, nombre }, forzarAviso = false) {
   const sesion = sesiones.get(id);
   if (!sesion || enCurso.has(id)) return;
-  vivas.set(id, { estado, esperando, url });
+  const previa = vivas.get(id);
+  vivas.set(id, { estado, esperando, url, desde: previa?.desde ?? Date.now(), conecto: Boolean(previa?.conecto || url) });
   // Mientras está en la terminal, la fuente de verdad es la transcripción de Claude Code.
   sesion.importada = true;
   if (!sesion.archivoCli || path.basename(sesion.archivoCli, '.jsonl') !== sessionId) sesion.archivoCli = archivoDeSesion(sessionId);
@@ -1679,7 +1697,7 @@ module.exports = {
   ajustar, verContexto, modelos, ESFUERZOS, TAMANIOS,
   terminal, conexiones,
   responder, lateral, pr, infoGit, estadoSandbox,
-  configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
+  configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, sinNube, soltarViva,
   iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,
   elegirCarpeta, cambiarPreferencias, listarArchivos, leerArchivo, diffArchivo, cambiosGit,
   importarSesionesCli, importarTodasCli, importarSesionCli, comandoCli,

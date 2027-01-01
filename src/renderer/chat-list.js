@@ -32,9 +32,9 @@ function createRow(chat) {
     },
     h(
       'button',
-      { class: 'side-item', 'aria-current': current ? 'page' : null, onclick: (event) => (event.altKey ? abrirDividida('chat', chat.id) : navigate('chat', chat.id)) },
+      { class: 'side-item', 'data-chat': chat.id, 'aria-current': current ? 'page' : null, onclick: (event) => (event.altKey ? abrirDividida('chat', chat.id) : navigate('chat', chat.id)) },
       h('span', { class: 'clip', title: chat.titulo, 'data-propio': '' }, chat.titulo),
-      chat.enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : chat.noLeido && h('span', { class: 'side-dot', ariaLabel: 'Respuesta nueva' }),
+      chat.enCurso ? h('span', { class: 'marca-fila' }, h('span', { class: 'spinner', ariaLabel: 'Respondiendo' })) : chat.noLeido && h('span', { class: 'marca-fila' }, h('span', { class: 'side-dot', ariaLabel: 'Respuesta nueva' })),
     ),
     more,
   );

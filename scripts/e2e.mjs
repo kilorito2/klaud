@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matarArbol, Remote, sleep, sockets, until } from './arnes.mjs';
+import { matarArbol, Remote, sleep, sockets, torcidos, until } from './arnes.mjs';
 import { rutaElectron } from './electron-ruta.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -22,7 +22,9 @@ mkdirSync(work, { recursive: true });
 const capturas = process.env.E2E_CAPTURAS ? join(work, 'capturas') : null;
 if (capturas) mkdirSync(capturas, { recursive: true });
 const dormirFoto = async (remoto, nombre) => { if (capturas) { await new Promise((r) => setTimeout(r, 400)); await foto(remoto, nombre); } };
+const corridos = new Set();
 const foto = async (remoto, nombre) => {
+  for (const uno of await torcidos(remoto)) corridos.add(uno);
   if (!capturas) return;
   const { data } = await remoto.enviar('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(capturas, `${nombre}.png`), Buffer.from(data, 'base64'));
@@ -324,7 +326,7 @@ try {
   await page.click('#btn-send');
   await until('diálogo de permiso', async () => page.eval(`Boolean(document.querySelector('.permiso-dialog[open]'))`), 15_000);
   await page.see('saludar');
-  await page.clickTexto('.permiso-dialog button', 'Permitir siempre');
+  await page.clickTexto('.permiso-dialog[open] button', 'Permitir siempre');
   await page.see('El conector dijo: Hola, Ana desde MCP');
   await until('permiso recordado', async () => (await page.ipcResultado('datos:todo')).ajustes.mcpPermisos['falso:saludar'] === true);
   await page.click('.side-nav .side-item[data-id="plugins"]');
@@ -390,7 +392,7 @@ try {
   assert.equal(await dialogoPermiso(), false, 'lo que solo lee no pregunta');
   await pedirA('#sumar en automático');
   await until('lo que no dice si solo lee, pregunta', dialogoPermiso, 15_000);
-  await page.clickTexto('.permiso-dialog button', 'Denegar');
+  await page.clickTexto('.permiso-dialog[open] button', 'Denegar');
   await page.ipcResultado('conectores:politica', { clave: 'falso:saludar', valor: 'nunca' });
   await pedirA('#mcp bloqueada');
   await until('bloqueada sin preguntar', async () => page.eval(`/El conector dijo: (?!Hola)/.test(document.querySelector('#messages').innerText)`), 15_000);
@@ -907,6 +909,23 @@ try {
   anotar('user', 'hola desde la terminal');
   registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('mensaje de la terminal en vivo', async () => (await enPantalla('hola desde la terminal')) && (await enPantalla('Trabajando…')), 10_000);
+  // El icono de la fila dice cómo está la sesión, y todos comparten el mismo centro.
+  const marcaViva = () => page.eval(`[...document.querySelectorAll('#code-list .chat-row')].find((f) => f.innerText.includes('Saludo inicial'))?.querySelector('.marca-fila')?.title`);
+  await until('marca: trabajando', async () => (await marcaViva()) === 'Trabajando', 10_000);
+  await foto(page, '13z-marcas');
+  registrar({ name: 'Saludo inicial' });
+  await until('marca: activa', async () => (await marcaViva()) === 'Sesión activa', 10_000);
+  registrar({ name: 'Saludo inicial', bridgeSessionId: undefined });
+  await until('marca: sin nube', async () => (await marcaViva() ?? '').includes('no se pudo conectar con la nube'), 10_000);
+  await foto(page, '13z-sin-nube');
+  const centros = await page.eval(`[...document.querySelectorAll('#code-list .chat-row')].flatMap((fila) => {
+    const centro = (el) => { const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2].map((n) => Math.round(n * 2) / 2); };
+    const marca = fila.querySelector('.marca-fila > *');
+    return marca ? [{ marca: centro(marca), mas: centro(fila.querySelector('.row-more')) }] : [];
+  })`);
+  assert.ok(centros.length > 1);
+  for (const { marca, mas } of centros) assert.ok(Math.abs(marca[0] - mas[0]) <= 0.5 && Math.abs(marca[1] - mas[1]) <= 0.5, JSON.stringify(centros));
+  registrar({ status: 'busy', name: 'Saludo inicial' });
   await until('nombre actualizado', async () => page.eval(`document.querySelector('#code-list').innerText.includes('Saludo inicial')`), 10_000);
   anotar('assistant', [{ type: 'text', text: 'respuesta en vivo' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]);
   appendFileSync(transcripcion, `${JSON.stringify({ type: 'assistant', effort: 'high', sessionId: idViva, message: { role: 'assistant', model: 'claude-opus-5-6', content: [], usage: { input_tokens: 5, cache_read_input_tokens: 1200 } } })}\n`);
@@ -975,6 +994,13 @@ try {
   anotar('assistant', [{ type: 'text', text: 'Quedaron los cambios.' }]);
   await until('final en la terminal', () => enPantalla('Quedaron los cambios.'), 10_000);
   assert.equal(await tarjeta(), '', 'Esperando un permiso todavía no terminó');
+  // Tokens por segundo: 300 tokens en 5 s desde lo anterior, con los datos que anota Claude Code.
+  const hora = (mas) => new Date(Date.now() + mas).toISOString();
+  suelto({ type: 'user', timestamp: hora(0), message: { role: 'user', content: 'medime' } });
+  suelto({ type: 'assistant', timestamp: hora(5000), message: { id: 'msg_medido', role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: 'Medido.' }], usage: { input_tokens: 5, output_tokens: 300 } } });
+  const velocidad = () => page.eval(`(() => { const v = document.querySelector('#code-dock .velocidad'); return v && !v.hidden ? v.innerText.trim() + ' | ' + v.title : ''; })()`);
+  await until('velocímetro', async () => /^60 tok\/s \| Promedio de la respuesta: 60 tokens por segundo \(300 en 5 s, contando la espera\)$/.test(await velocidad()), 10_000).catch(async (error) => { throw new Error(`${error.message}: ${await velocidad()}`); });
+  await foto(page, '13d-velocimetro');
   registrar({ status: 'idle', name: 'Saludo inicial' });
   await until('archivos modificados', async () => (await tarjeta()) === 'Se modificaron 4 archivos +1.006 −3 uno.js +1.002 −1 dos.js +2 −1 tres.js +2 −1 Mostrar 1 más', 10_000).catch(async (error) => { throw new Error(`${error.message}: ${await tarjeta()}`); });
   // Los pasos seguidos van en un solo renglón, con lo que editó cada uno adentro.
@@ -1149,7 +1175,7 @@ try {
   const proyectoDialogo = await page.eval(`(() => {
     const d = document.querySelector('.proyecto-dialog');
     return {
-      ancho: Math.round(d.getBoundingClientRect().width),
+      ancho: d.offsetWidth, // sin la escala con la que entra
       nombrePlaceholder: d.querySelector('.proj-nombre')?.placeholder ?? '',
       trabajoPlaceholder: d.querySelector('.proj-trabajo')?.placeholder ?? '',
       tieneIcono: Boolean(d.querySelector('.proj-input-icon svg')),
@@ -1203,10 +1229,9 @@ try {
   await until('menú del perfil abierto', async () => page.eval(`document.querySelector('#menu').matches(':popover-open') && document.querySelector('#menu').innerText.includes('Configuración')`));
   const menuPerfil = await page.eval(`(() => {
     const m = document.querySelector('#menu');
-    const r = m.getBoundingClientRect();
     const botones = [...m.querySelectorAll('button')];
     return {
-      ancho: Math.round(r.width),
+      ancho: m.offsetWidth, // sin la escala con la que entra
       fondo: getComputedStyle(m).backgroundColor,
       items: botones.map((b) => b.innerText.replace(/\\s+/g, ' ').trim()),
       atajo: m.querySelector('.menu-shortcut')?.innerText.trim() ?? '',
@@ -1720,6 +1745,9 @@ try {
   assert.equal(normalTrasIncognito.encabezado, 'none');
   assert.notEqual(normalTrasIncognito.saludo, 'none');
   assert.notEqual(normalTrasIncognito.barra, 'rgb(239, 239, 239)');
+
+  paso('Iconos centrados en todas las pantallas que se vieron');
+  assert.deepEqual([...corridos], []);
 
   paso('Sin errores de consola en la ventana principal');
   await sleep(400);

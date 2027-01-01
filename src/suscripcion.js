@@ -12,6 +12,7 @@ const datos = require('./datos');
 const apiClaude = require('./claude');
 const { nombreApi } = require('./mcp');
 const uso = require('./uso');
+const velocidad = require('./velocidad');
 const variante = require('./variante');
 
 const SERVIDOR_PROPIO = 'rusty_app';
@@ -601,6 +602,7 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alA
     }
     return paso;
   };
+  const medir = velocidad.medidor(turno);
   const visibleParcial = () => parcial.filter(Boolean).map(({ _json, ...resto }) => resto);
 
   try {
@@ -619,6 +621,7 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alA
       if (evento.type === 'stream_event') {
         if (evento.parent_tool_use_id) continue;
         const ev = evento.event ?? {};
+        medir(ev);
         if (ev.type === 'message_start') {
           parcial = [];
         } else if (ev.type === 'content_block_start') {

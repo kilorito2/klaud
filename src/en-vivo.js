@@ -4,6 +4,7 @@
 // nada más que en esta computadora y pide una clave.
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 const http = require('node:http');
+const { estimar } = require('./velocidad');
 
 const RUTA = '/rusty-en-vivo';
 const MAXIMO = 1024 * 1024;
@@ -85,6 +86,7 @@ function sumar(id, { mensaje, indice, texto }, mensajes) {
   let parcial = parciales.get(id);
   if (parcial?.mensaje !== mensaje) { parcial = { mensaje, partes: [], previos: textosDe(mensajes).length }; parciales.set(id, parcial); }
   parcial.partes[indice] = texto;
+  parcial.llegadas = [...(parcial.llegadas ?? []), { t: Date.now(), letras: texto.length }].slice(-40);
 }
 
 // El texto que todavía no está en la transcripción; cuando aparece ahí, deja de hacer falta.
@@ -103,7 +105,10 @@ function conPendiente(id, mensajes) {
   if (!texto) return mensajes;
   const bloque = { t: 'texto', texto };
   const ultimo = mensajes.at(-1);
-  return ultimo?.rol === 'assistant' ? [...mensajes.slice(0, -1), { ...ultimo, bloques: [...ultimo.bloques, bloque] }] : [...mensajes, { rol: 'assistant', bloques: [bloque], fin: null }];
+  const sigue = ultimo?.rol === 'assistant';
+  const ahora = estimar(parciales.get(id).llegadas);
+  const velocidad = ahora ? { ...(sigue && ultimo.velocidad), ahora } : sigue ? ultimo.velocidad : undefined;
+  return sigue ? [...mensajes.slice(0, -1), { ...ultimo, bloques: [...ultimo.bloques, bloque], velocidad }] : [...mensajes, { rol: 'assistant', bloques: [bloque], fin: null, velocidad }];
 }
 
 const olvidar = (id) => parciales.delete(id);

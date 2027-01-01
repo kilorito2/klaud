@@ -58,7 +58,7 @@ function revisar({ inicial = false } = {}) {
       if (!inicial && remoto.ver().prefs.abrirTerminales) alAbrir(viva.id);
       cambio = true;
     }
-    const firma = JSON.stringify([s.estado, s.esperando, s.url, s.nombre]);
+    const firma = JSON.stringify([s.estado, s.esperando, s.url, s.nombre, codigo.sinNube(viva.id)]);
     const otroEstado = firma !== viva.firma;
     if (!otroEstado && Date.now() < viva.proxima) continue;
     const inicio = Date.now();

@@ -12,6 +12,7 @@ import { colorear, TEMAS_CODIGO } from './colores.js';
 import { abrirCredenciales } from './credenciales.js';
 import { abrirImportarEditor } from './importar-editor.js';
 import { copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
+import { entrar, salida } from './movimiento.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -1204,9 +1205,11 @@ function renderPane() {
 
 function irASeccion(id) {
   if (!PANES[id]) return;
+  const otra = id !== seccionActual;
   seccionActual = id;
   renderNav();
   renderPane();
+  if (otra) entrar(paneEl, { y: 6, duracion: 180 });
   if (paneEl) paneEl.scrollTop = 0;
   if (id === 'uso') consultarUso(false);
 }
@@ -1248,8 +1251,10 @@ function construirDialogo() {
     h('header', { class: 'cfg-cabecera' }, h('h2', {}, 'Configuración'), iconButton('cerrar', 'Cerrar', () => dialog.close())),
     h('div', { class: 'cfg-cuerpo' }, lateral, paneEl),
   );
+  const esta = dialog;
   dialog.addEventListener('close', () => {
-    dialog.remove();
+    esta.inert = true;
+    setTimeout(() => esta.remove(), salida());
     dialog = null;
     paneEl = null;
     navLista = null;

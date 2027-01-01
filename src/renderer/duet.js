@@ -387,7 +387,7 @@ const menuGrupo = (grupo) => [
   { label: 'Eliminar grupo', icon: 'papelera', danger: true, action: () => pedir('duet:grupo', { id: grupo.id, borrar: true }) },
 ];
 
-const marcaEstado = ({ noLeido, enCurso }) => (enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : noLeido ? h('span', { class: 'side-dot', title: 'Sin leer' }) : null);
+const marcaEstado = ({ noLeido, enCurso }) => (enCurso || noLeido ? h('span', { class: 'marca-fila' }, enCurso ? h('span', { class: 'spinner', ariaLabel: 'Respondiendo' }) : h('span', { class: 'side-dot', title: 'Sin leer' })) : null);
 
 function filaCanal(canal) {
   const mas = iconButton('puntos', `Opciones de ${canal.nombre}`, () => openMenu(mas, menuCanal(canal)), 'row-more');

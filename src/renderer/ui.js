@@ -1,6 +1,7 @@
 // Piezas compartidas de la interfaz: elementos, menús flotantes, diálogos y avisos.
 
 import { locale } from './idioma.js';
+import { confirmar, salida } from './movimiento.js';
 export const $ = (selector) => document.querySelector(selector);
 
 // Crea un elemento. `props` acepta propiedades, `class`, `data` y manejadores `onclick`…
@@ -73,6 +74,7 @@ export function openMenu(at, items, { className = '' } = {}) {
     const below = box.bottom + 4 + height <= innerHeight - 8;
     menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
     menu.style.top = `${Math.max(8, below ? box.bottom + 4 : box.top - 4 - height)}px`;
+    menu.style.transformOrigin = below ? 'top left' : 'bottom left'; // Sale de donde se tocó.
   };
 
   // Un submenú puede ser una función: se vuelve a llamar cada vez que cambia algo.
@@ -190,7 +192,8 @@ export function createDialog(title, body, { footer, className = '' } = {}) {
     ...[body].flat(),
     footer ? h('footer', { class: 'dialog-foot' }, footer) : '',
   );
-  dialog.addEventListener('close', () => dialog.remove());
+  // Mientras se desvanece ya no responde a nada.
+  dialog.addEventListener('close', () => { dialog.inert = true; setTimeout(() => dialog.remove(), salida()); });
   document.body.append(dialog);
   return dialog;
 }
@@ -274,6 +277,7 @@ export async function copyText(text, button) {
   await navigator.clipboard.writeText(text);
   const use = button.querySelector('use');
   use.setAttribute('href', '#i-listo');
+  confirmar(use.closest('svg'));
   setTimeout(() => use.setAttribute('href', '#i-copiar'), 1500);
 }
 

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matarArbol, Remote, sleep, sockets, until } from './arnes.mjs';
+import { matarArbol, Remote, sleep, sockets, torcidos, until } from './arnes.mjs';
 import { rutaElectron } from './electron-ruta.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -64,6 +64,15 @@ const api = http.createServer(async (pedido, respuesta) => {
   const bloque = usar ? { type: 'tool_use', id: `toolu_${randomUUID()}`, name: usar[0], input: {} } : { type: 'text', text: '' };
   const delta = usar ? { type: 'input_json_delta', partial_json: JSON.stringify(usar[1]) } : { type: 'text_delta', text: resultado ? `Resultado: ${JSON.stringify(resultado.content)}` : 'La masa del pan leva una hora.' };
   respuesta.writeHead(200, { 'content-type': 'text/event-stream' });
+  // Una respuesta que se va escribiendo: 20 partes en 2 segundos, 100 tokens.
+  if (texto.includes('#despacio')) {
+    const mandarEvento = (evento) => respuesta.write(`event: ${evento.type}\ndata: ${JSON.stringify(evento)}\n\n`);
+    mandarEvento({ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [], stop_reason: null, usage } });
+    mandarEvento({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    for (let i = 1; i <= 20; i += 1) { await sleep(100); mandarEvento({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `palabra número ${i}. ` } }); }
+    for (const evento of [{ type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 100 } }, { type: 'message_stop' }]) mandarEvento(evento);
+    return respuesta.end();
+  }
   for (const evento of [
     { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [], stop_reason: null, usage } },
     { type: 'content_block_start', index: 0, content_block: bloque }, { type: 'content_block_delta', index: 0, delta }, { type: 'content_block_stop', index: 0 },
@@ -178,6 +187,15 @@ try {
   // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, ssh, credenciales, grabar, conectores, idioma o marca) permite correrlas a la vez.
   const toca = (parte) => (process.env.E2E_PARTE ? process.env.E2E_PARTE === parte : parte !== 'marca');
   if (toca('chat')) {
+    paso('La respuesta se va escribiendo y el velocímetro mide los tokens por segundo');
+    const velocidad = () => page.eval(`(() => { const v = document.querySelector('#slot-chat .velocidad'); return v && !v.hidden ? [v.innerText.trim(), v.classList.contains('viva'), v.title].join('|') : ''; })()`);
+    await mandar('#despacio');
+    await until('estimado mientras escribe', async () => /^~\d+ tok\/s\|true\|/.test(await velocidad()), 5000);
+    assert.ok(await page.eval(`(() => { const x = document.querySelector('#messages').innerText; return x.includes('palabra número 1.') && !x.includes('palabra número 20.'); })()`), 'Se ve antes de terminar');
+    await foto('velocimetro-vivo');
+    await until('promedio real', async () => /\|false\|Promedio de la respuesta: \d+ tokens por segundo \(100 en 2 s\)$/.test(await velocidad()), 8000).catch(async (error) => { throw new Error(`${error.message}: ${await velocidad()}`); });
+    await foto('velocimetro');
+
     paso('Avisos: respuesta, tarea programada con falla, horas de silencio y desactivados');
     let antes = lineas('avisos.jsonl').length;
     await mandar('Cómo hago la masa del pan');
@@ -287,7 +305,7 @@ try {
     await mandar('#nube');
     await until('permiso de herramienta', () => page.eval(`Boolean(document.querySelector('.permiso-dialog[open]'))`));
     assert.ok(lineas('avisos.jsonl').some(({ clase }) => clase === 'permiso'));
-    await page.clickTexto('.permiso-dialog button', 'Permitir siempre');
+    await page.clickTexto('.permiso-dialog[open] button', 'Permitir siempre');
     await page.see('Hola desde la nube, Ana');
     nube.acceso = 'vencido';
     await page.ipcResultado('conectores:reiniciar', 'Nube');
@@ -817,10 +835,11 @@ try {
     }
     return [...vistos].filter(Boolean);
   })()`);
+  const corridos = new Set();
   // Pasa por todas las pantallas, menús y secciones de Configuración, y junta lo que muestran.
   async function recorrer() {
     const textos = new Set();
-    const juntar = async () => { await sleep(250); for (const texto of await visibles()) textos.add(texto); };
+    const juntar = async () => { await sleep(250); for (const texto of await visibles()) textos.add(texto); for (const uno of await torcidos(page)) corridos.add(uno); };
     await juntar();
     for (const vista of ['proyectos', 'biblioteca', 'programadas', 'plugins', 'duet', 'comparar', 'perfil']) {
       await page.eval(`import('./store.js').then(({ navigate }) => navigate(${JSON.stringify(vista)}))`);
@@ -900,6 +919,7 @@ try {
     assert.equal(await page.eval('document.documentElement.lang'), 'en');
     await foto('inicio-en');
     const textos = await recorrer();
+    assert.deepEqual([...corridos], [], 'Iconos mal centrados');
     const esperados = ['Your library', 'Projects', 'Settings', 'Run at startup', 'Interface font', 'Scheduled tasks'];
     for (const texto of esperados) assert.ok(textos.some((t) => t.includes(texto)), `falta «${texto}»`);
     const permitidos = new Set(['Español', 'Programadas', 'Tareas programadas', 'Pirata', 'Receta de pan']);
@@ -1039,20 +1059,20 @@ try {
     await page.see('No va a ver su valor');
     await foto('credencial-permiso');
     assert.equal(recibidos.length, 0);
-    await page.clickTexto('.permiso-dialog button', 'Permitir una vez');
+    await page.clickTexto('.permiso-dialog[open] button', 'Permitir una vez');
     await until('respuesta', async () => ultimoResultado().includes('saldo'));
     assert.equal(recibidos.at(-1).autorizacion, `Bearer ${secreta}`);
     assert.ok(ultimoResultado().includes('credencial oculta') && !ultimoResultado().includes('clave-falsa'), ultimoResultado());
     await mandar(`#pedir {"url":"${sitioDe}/afuera"}#`);
     await permisoAbierto();
-    await page.clickTexto('.permiso-dialog button', 'Permitir siempre');
+    await page.clickTexto('.permiso-dialog[open] button', 'Permitir siempre');
     await until('no siguió', async () => ultimoResultado().includes('No se siguió'));
     await mandar(`#pedir {"url":"${sitioDe}/eco?otra"}#`);
     await until('sin preguntar', async () => recibidos.at(-1).url === '/eco?otra');
     await mandar(`#pedir {"url":"${sitioDe}/eco","metodo":"DELETE"}#`);
     await permisoAbierto();
-    assert.ok(!(await page.eval(`document.querySelector('.permiso-dialog').textContent`)).includes('Permitir siempre»') && !(await page.eval(`[...document.querySelectorAll('.permiso-dialog button')].some((b) => b.textContent === 'Permitir siempre')`)));
-    await page.clickTexto('.permiso-dialog button', 'Denegar');
+    assert.ok(!(await page.eval(`document.querySelector('.permiso-dialog').textContent`)).includes('Permitir siempre»') && !(await page.eval(`[...document.querySelectorAll('.permiso-dialog[open] button')].some((b) => b.textContent === 'Permitir siempre')`)));
+    await page.clickTexto('.permiso-dialog[open] button', 'Denegar');
     await until('denegado', async () => ultimoResultado().includes('no autorizó'));
     assert.ok(!recibidos.some(({ metodo }) => metodo === 'DELETE'));
     const cuantos = recibidos.length;
@@ -1105,7 +1125,7 @@ try {
     await permisoAbierto();
     await sleep(200);
     assert.equal(await page.eval(`Boolean(document.querySelector('.permiso-dialog .voz-permiso'))`), false, 'una credencial no se aprueba por voz');
-    await page.clickTexto('.permiso-dialog button', 'Denegar');
+    await page.clickTexto('.permiso-dialog[open] button', 'Denegar');
     await ajustar({ aprobarPorVoz: false });
 
   }

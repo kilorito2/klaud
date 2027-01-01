@@ -70,6 +70,7 @@
   /* Deslizamiento al mostrar u ocultar la barra lateral */
   --desliz: 400ms;
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * {
@@ -834,7 +835,7 @@ svg .fill {
 .row-more {
   display: grid;
   position: absolute;
-  top: 3px;
+  top: calc(50% - 12px);
   right: 5px;
   place-items: center;
   width: 24px;
@@ -3654,7 +3655,8 @@ button.plug-nombre:hover {
   display: none;
 }
 
-#side-code .side-item {
+/* En la fila y no en su botón: así «…» y las marcas quedan a la misma altura que el texto. */
+#side-code :is(.chat-row, .side-item:not(.chat-row *)) {
   margin-top: 4px;
 }
 
@@ -5517,18 +5519,6 @@ body:not([data-duet='espacio']) :is(.duet-ahora, .duet-vistas) {
   border-radius: 50%;
   background: #5fd48a;
   box-shadow: 0 0 0 3px rgb(95 212 138 / 0.18);
-}
-
-.remote-mark {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  color: #5fd48a;
-}
-
-.remote-mark svg {
-  width: 14px;
-  height: 14px;
 }
 
 .uso-plan {
@@ -8869,4 +8859,237 @@ button.proj-input-icon:hover { color: inherit; }
   max-height: 46vh;
   margin-top: 10px;
   overflow: auto;
+}
+
+/* ---------- Estado de cada fila de la barra lateral ---------- */
+
+/* Mismo lugar y mismo centro que el botón «…», que lo reemplaza al pasar el mouse. */
+.marca-fila {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -5px 0 auto;
+  color: #a3a3a3;
+}
+
+.marca-fila > * { margin: 0; }
+.marca-fila .tiny { width: 16px; height: 16px; }
+.side-item > :is(.side-dot, .tiny):has(+ .marca-fila) { margin: 0 -2px 0 auto; }
+.side-item > :is(.side-dot, .tiny) + .marca-fila { margin-left: 0; }
+
+.chat-row:has(.marca-fila):is(:hover, :focus-within) .side-item { padding-right: 10px; }
+.chat-row:hover .marca-fila,
+.chat-row:has(.row-more:focus-visible) .marca-fila { opacity: 0; }
+
+.punto-trabajo {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c4c4c4;
+  animation: parpadeo 1.4s ease-in-out infinite;
+}
+
+:root[data-tema='light'] .marca-fila { color: #7c7a74; }
+:root[data-tema='light'] .punto-trabajo { background: #8a8880; }
+
+@keyframes parpadeo {
+  50% { opacity: 0.25; }
+}
+
+/* ======================================================================
+   Movimiento. Nada pasa de 300 ms y lo que se abre con el teclado muchas
+   veces por día (la búsqueda) aparece de una. Las entradas por código
+   están en movimiento.js.
+   ====================================================================== */
+
+/* Todo lo que se toca responde al toque. */
+button {
+  transition:
+    scale 160ms var(--ease-out),
+    background-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+button:active:not(:disabled) { scale: 0.97; }
+:is(.icon-btn, .tool, .row-more, .side-action, .mode):active:not(:disabled) { scale: 0.9; }
+:is(.side-item, .cfg-nav-item):active:not(:disabled) { scale: 0.985; }
+
+/* Enviar y detener se reemplazan en el mismo lugar. */
+@starting-style {
+  .send { opacity: 0; scale: 0.8; }
+}
+
+/* Chat y Code: el fondo se corre al modo elegido. */
+.modes { position: relative; }
+.modes::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36px;
+  border-radius: 8px;
+  background: var(--modo-activo);
+  content: '';
+  transition: transform 220ms var(--ease-out);
+}
+[data-modo='code'] .modes::before { transform: translateX(34px); }
+.mode[aria-pressed='true'] { background: none; }
+
+/* Menús: salen de donde se tocó y se van igual, más rápido. */
+.flyout {
+  opacity: 0;
+  transform: scale(0.96);
+  transform-origin: top left;
+  pointer-events: none;
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    display 120ms allow-discrete,
+    overlay 120ms allow-discrete;
+}
+.flyout:popover-open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-duration: 170ms;
+}
+.usage-pop {
+  transform-origin: bottom right;
+  transition:
+    opacity 170ms var(--ease-out),
+    transform 170ms var(--ease-out);
+}
+@starting-style {
+  .flyout:popover-open,
+  .usage-pop { opacity: 0; transform: scale(0.96); }
+}
+
+/* Diálogos: crecen desde el centro junto con el fondo oscuro. */
+.dialog:not(.search) {
+  opacity: 0;
+  transform: scale(0.97);
+  pointer-events: none;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    display 180ms allow-discrete,
+    overlay 180ms allow-discrete;
+}
+.dialog:not(.search)[open] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-duration: 220ms;
+}
+.dialog:not(.search)::backdrop {
+  opacity: 0;
+  transition:
+    opacity 200ms ease,
+    display 200ms allow-discrete,
+    overlay 200ms allow-discrete;
+}
+.dialog:not(.search)[open]::backdrop { opacity: 1; }
+@starting-style {
+  .dialog:not(.search)[open] { opacity: 0; transform: scale(0.97); }
+  .dialog:not(.search)[open]::backdrop { opacity: 0; }
+}
+
+/* Avisos: bajan desde la barra y vuelven a subir. */
+.toast {
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+  transition:
+    opacity 260ms ease,
+    transform 260ms ease,
+    display 260ms allow-discrete,
+    overlay 260ms allow-discrete;
+}
+.toast:popover-open { opacity: 1; transform: none; pointer-events: auto; }
+@starting-style {
+  .toast:popover-open { opacity: 0; transform: translateY(-12px); }
+}
+
+/* Panel de Code: entra del costado, como el de artefactos. */
+.code-panel {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+@starting-style {
+  .code-panel { opacity: 0; transform: translateX(24px); }
+}
+
+/* Los pasos de una respuesta se despliegan en vez de saltar. */
+:root { interpolate-size: allow-keywords; }
+.messages details::details-content {
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  transition:
+    height 200ms var(--ease-out),
+    opacity 200ms var(--ease-out),
+    content-visibility 200ms allow-discrete;
+}
+.messages details[open]::details-content { height: auto; opacity: 1; }
+.paso-flecha { transition: transform 200ms var(--ease-out); }
+
+/* Inicio: el saludo, el cuadro y lo de abajo llegan uno atrás del otro. */
+.home > :is(.greeting, #slot-home, .artifacts, #code-home-slot, .code-espera) { animation: subir 300ms var(--ease-out) backwards; }
+.home > :is(#slot-home, #code-home-slot) { animation-delay: 50ms; }
+.home > :is(.artifacts, .code-espera) { animation-delay: 100ms; }
+.home .logo { animation: abrir-logo 300ms var(--ease-out) backwards; }
+
+@keyframes subir {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes abrir-logo {
+  from { transform: rotate(-60deg) scale(0.9); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.card, .explore-card, .artifact-card, .comparar-tarjeta) { transition: translate 160ms var(--ease-out), background-color 120ms ease, border-color 120ms ease; }
+  :is(.card, .explore-card):hover { translate: 0 -2px; }
+}
+
+/* Con las animaciones desactivadas en el sistema: se desvanece sin moverse. */
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled) { scale: none !important; }
+  :is(.flyout, .usage-pop, .dialog:not(.search), .toast, .code-panel) { transform: none; }
+  @starting-style {
+    .flyout:popover-open, .usage-pop, .dialog:not(.search)[open], .toast:popover-open, .code-panel { opacity: 0; transform: none; }
+    .send { scale: none; }
+  }
+  .modes::before, .messages details::details-content, .paso-flecha { transition: none; }
+  .home > *, .home .logo { animation: none !important; }
+  :is(.card, .explore-card):hover { translate: none; }
+  .punto-trabajo { animation-duration: 3s; }
+}
+
+/* Velocímetro: tokens por segundo de la respuesta */
+.velocidad {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--texto-suave);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.velocidad[hidden],
+:is(#slot-home, #code-home) .velocidad { display: none; }
+.velocidad svg { width: 17px; height: 17px; transition: color 200ms ease; }
+.velocidad .aguja {
+  transform: rotate(-120deg);
+  transform-box: view-box;
+  transform-origin: 10px 11px;
+  transition: transform 300ms var(--ease-out);
+}
+.velocidad.viva svg { color: var(--marca); }
+@media (prefers-reduced-motion: reduce) {
+  .velocidad .aguja { transition: none; }
 }

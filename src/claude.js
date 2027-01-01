@@ -4,6 +4,7 @@ const { app } = require('electron');
 const { Anthropic, APIConnectionError, APIError, APIUserAbortError } = require('@anthropic-ai/sdk');
 const { TIPOS } = require('./artefactos-chat');
 const datos = require('./datos');
+const velocidad = require('./velocidad');
 
 const MODELOS = [
   { id: 'claude-fable-5-2', nombre: 'Fable 5.2', detalle: 'Para los problemas más difíciles' },
@@ -254,6 +255,7 @@ async function atenderHerramienta(bloque, { alArtefacto, propias = [], alBuscarC
 async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambiar, alArtefacto, alBuscarChats, conectores, alPedirPermiso, propias, extra }) {
   const cliente = crearCliente(clave);
   const previos = historial(recortar(chat, turno), proyecto);
+  const medir = velocidad.medidor(turno);
   let container;
 
   for (let vuelta = 0; vuelta < VUELTAS; vuelta += 1) {
@@ -276,7 +278,8 @@ async function responder({ clave, chat, turno, proyecto, ajustes, senal, alCambi
         },
         { signal: senal },
       );
-      stream.on('streamEvent', (_evento, parcial) => {
+      stream.on('streamEvent', (evento, parcial) => {
+        medir(evento);
         paso.content = parcial.content;
         alCambiar();
       });

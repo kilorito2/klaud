@@ -889,6 +889,46 @@ describe('archivos que cambió cada respuesta', () => {
   });
 });
 
+describe('tokens por segundo', () => {
+  const velocidad = pedir('../src/velocidad.js');
+
+  test('mientras escribe estima; al cerrar cada mensaje usa los tokens reales y suma los pasos', () => {
+    let reloj = 0;
+    const turno = {};
+    const medir = velocidad.medidor(turno, () => reloj);
+    const mensaje = (tokens, ms) => {
+      medir({ type: 'message_start' });
+      const pasos = 10;
+      for (let i = 0; i < pasos; i += 1) { reloj += ms / pasos; medir({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'x'.repeat(36) } }); }
+      assert.ok(turno.velocidad.ahora > 0);
+      medir({ type: 'message_delta', usage: { output_tokens: tokens } });
+      medir({ type: 'message_stop' });
+    };
+    mensaje(100, 2000);
+    assert.deepEqual(turno.velocidad, { tokens: 100, ms: 2000 });
+    mensaje(50, 1000);
+    assert.deepEqual(turno, { velocidad: { tokens: 150, ms: 3000 } });
+  });
+
+  test('el estimado mira el último rato y no inventa con una sola llegada', () => {
+    assert.equal(velocidad.estimar([{ t: 0, letras: 500 }]), undefined);
+    const ritmo = velocidad.estimar([{ t: 0, letras: 900 }, { t: 10_000, letras: 400 }, { t: 11_000, letras: 360 }]);
+    assert.ok(ritmo > 60 && ritmo < 180, String(ritmo));
+  });
+
+  test('desde la transcripción: un mensaje partido en varias líneas se cuenta una vez', () => {
+    const medir = velocidad.lector();
+    const turno = {};
+    const linea = (s, id, tokens) => ({ timestamp: new Date(s * 1000).toISOString(), message: id ? { id, usage: { output_tokens: tokens } } : {} });
+    medir(linea(0));
+    medir(linea(2, 'a', 200), turno);
+    medir(linea(4, 'a', 200), turno);
+    medir(linea(30)); // lo que tardó la herramienta no cuenta
+    medir(linea(31, 'b', 100), turno);
+    assert.deepEqual(turno.velocidad, { tokens: 300, ms: 5000, conEspera: true });
+  });
+});
+
 describe('respuesta en vivo de una terminal', () => {
   const enVivo = pedir('../src/en-vivo.js');
 

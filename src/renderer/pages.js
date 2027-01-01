@@ -14,6 +14,7 @@ import { attempt, data, enPagina, findProject, navigate, onData, onRoute, reques
 import { h, icon, iconButton, openMenu, timeAgo, toast, $ } from './ui.js';
 import { openSettings } from './settings.js';
 import { renderMarkdown } from './markdown.js';
+import { enFila } from './movimiento.js';
 
 /* ---------- Proyectos ---------- */
 
@@ -270,7 +271,10 @@ function render() {
     mismo?.focus();
     if (cursor !== null) mismo?.setSelectionRange(cursor, cursor);
   }
-  if (changedPage) $('#app').scrollTop = 0;
+  if (!changedPage) return;
+  $('#app').scrollTop = 0;
+  enFila(page.children, { y: 6, tope: 4 });
+  for (const grilla of page.querySelectorAll('.cards, .explore-cards')) enFila(grilla.children);
 }
 
 page.addEventListener('redibujar', () => { if (drawn !== null) { drawn = ''; render(); } });
