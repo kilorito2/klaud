@@ -1,4 +1,4 @@
-"""Dibuja la fuente «Clawst Bloques»: letra de píxeles propia, con acentos del español y otros idiomas latinos.
+"""Dibuja la fuente «Klaud Bloques»: letra de píxeles propia, con acentos del español y otros idiomas latinos.
 Uso: python scripts/fuente-bloques.py   (necesita fonttools y brotli). Escribe los .woff2 en src/renderer/assets/fonts."""
 import unicodedata
 from pathlib import Path
@@ -228,7 +228,7 @@ def armar(negrita):
     fuente.setupGlyf(formas)
     fuente.setupHorizontalMetrics({n: (a, getattr(formas[n], 'xMin', 0) or 0) for n, (a, _) in anchos.items()})
     fuente.setupHorizontalHeader(ascent=1000, descent=-250)
-    fuente.setupNameTable({'familyName': 'Clawst Bloques', 'styleName': 'Bold' if negrita else 'Regular'})
+    fuente.setupNameTable({'familyName': 'Klaud Bloques', 'styleName': 'Bold' if negrita else 'Regular'})
     fuente.setupOS2(sTypoAscender=1000, sTypoDescender=-250, usWinAscent=1000, usWinDescent=250, sxHeight=500, sCapHeight=700, usWeightClass=700 if negrita else 400)
     fuente.setupPost()
     fuente.font.flavor = 'woff2'

@@ -44,8 +44,8 @@ function abrir(id, { carpeta, cols, filas, comando = null }) {
   if (!previa && abiertas.size >= MAX_ABIERTAS) throw new Error('Hay demasiadas terminales abiertas. Cerrá alguna desde el menú «…» de su panel.');
   const donde = comando ? os.homedir() : carpeta && path.resolve(carpeta);
   if (!donde || !fs.existsSync(donde)) throw new Error('Esa carpeta ya no existe.');
-  const env = { ...process.env, TERM_PROGRAM: 'Clawst', COLORTERM: 'truecolor' };
-  // Son de Clawst: un programa hecho con Electron no abriría su ventana.
+  const env = { ...process.env, TERM_PROGRAM: 'Klaud', COLORTERM: 'truecolor' };
+  // Son de Klaud: un programa hecho con Electron no abriría su ventana.
   for (const clave of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|RUSTY_.*)$/.test(clave)) delete env[clave];
   const una = {
     carpeta: donde, historial: previa?.historial ?? '', total: previa?.total ?? 0, cola: '', espera: null,

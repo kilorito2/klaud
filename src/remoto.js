@@ -1,6 +1,6 @@
 // Control remoto de Claude Code, para seguir sesiones locales desde claude.ai/code o la app
 // móvil. Lee las sesiones que registra cada terminal (vivas.js las muestra y maneja) y puede
-// levantar el servidor `claude remote-control`, que vive mientras Clawst esté abierto.
+// levantar el servidor `claude remote-control`, que vive mientras Klaud esté abierto.
 const { powerSaveBlocker } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -166,7 +166,7 @@ function sesionesActivas(todas = leerSesiones()) {
       deRusty: true,
     });
   }
-  // Las sesiones lanzadas por Clawst se marcan también cuando el archivo de estado ya existía.
+  // Las sesiones lanzadas por Klaud se marcan también cuando el archivo de estado ya existía.
   for (const sesion of sesiones) {
     if (!sesion.deRusty && [...servidores.values()].some((servidor) => servidor.bridgeSessionId === sesion.bridgeSessionId)) {
       sesion.deRusty = true;
@@ -477,7 +477,7 @@ function revisarSesiones() {
 }
 
 // Al salir espera a que los servidores terminen: si quedaran vivos, la computadora seguiría
-// controlable desde afuera con Clawst cerrado.
+// controlable desde afuera con Klaud cerrado.
 async function cerrar() {
   clearInterval(vigilancia);
   const activos = [...servidores.values()].filter((servidor) => servidor.activo);

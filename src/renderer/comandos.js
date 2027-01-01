@@ -31,7 +31,7 @@ export function filtrarComandos(lista, escrito) {
   return lista.map((comando) => ({ comando, puntos: puntaje(comando) })).filter(({ puntos }) => puntos >= 0).sort((a, b) => b.puntos - a.puntos).map(({ comando }) => comando);
 }
 
-// `carpeta()`: dónde va a trabajar la sesión. `propios()`: comandos que resuelve Clawst.
+// `carpeta()`: dónde va a trabajar la sesión. `propios()`: comandos que resuelve Klaud.
 // `leer(carpeta)` y `alUsar(comando)` cambian de dónde salen y qué pasa al elegir uno.
 export function conectarComandos(campo, { carpeta = () => '', propios = () => [], id = 'comandos', leer = (cual) => request('codigo:comandos', { carpeta: cual }), alUsar, vacio = 'No hay ningún comando con ese nombre.', fallo = 'No pude leer los comandos de Claude Code:' }) {
   const panel = h('div', { class: 'comandos', id, role: 'listbox', 'aria-label': 'Skills y comandos', hidden: true });

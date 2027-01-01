@@ -55,7 +55,7 @@ export function dialogoConexion(previa = null) {
       guardar.disabled = false;
       guardar.textContent = t('Probar y guardar');
     } },
-    h('p', { class: 'dialog-text' }, 'Claude trabaja dentro de esa máquina, con Linux o macOS. Ahí tiene que estar Claude Code con su propia sesión iniciada. Clawst entra con tus claves SSH y no guarda contraseñas.'),
+    h('p', { class: 'dialog-text' }, 'Claude trabaja dentro de esa máquina, con Linux o macOS. Ahí tiene que estar Claude Code con su propia sesión iniciada. Klaud entra con tus claves SSH y no guarda contraseñas.'),
     destino.fila, h('div', { class: 'ssh-fila' }, nombre.fila, puerto.fila), carpeta.fila, clave.fila, error, confirmar, consola,
     h('footer', { class: 'dialog-foot' }, h('button', { class: 'btn-quiet', onclick: () => dialogo.close() }, 'Cancelar'), guardar));
     confirmar.addEventListener('click', async () => {
@@ -79,7 +79,7 @@ export function dialogoConexiones() {
     h('div', {}, h('b', { 'data-propio': '' }, una.nombre), h('small', { 'data-propio': '' }, `${una.destino}${una.puerto ? `:${una.puerto}` : ''} · ${una.carpeta}`)),
     h('button', { class: 'btn-quiet', onclick: async () => { await dialogoConexion(una); pintar(); } }, 'Editar'),
     h('button', { class: 'btn-quiet', onclick: async () => {
-      if (!(await confirmDialog('Quitar conexión SSH', `Se quita «${una.nombre}» de Clawst. En esa máquina no se toca nada. Sus sesiones quedan para leer, pero no se pueden seguir.`, 'Quitar'))) return;
+      if (!(await confirmDialog('Quitar conexión SSH', `Se quita «${una.nombre}» de Klaud. En esa máquina no se toca nada. Sus sesiones quedan para leer, pero no se pueden seguir.`, 'Quitar'))) return;
       await attempt('codigo:conexiones', { accion: 'quitar', id: una.id });
       await refresh();
       pintar();

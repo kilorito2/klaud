@@ -1,4 +1,4 @@
-// Los ejemplos de Explorar: artefactos terminados que vienen con Clawst (src/galeria/<id>.html).
+// Los ejemplos de Explorar: artefactos terminados que vienen con Klaud (src/galeria/<id>.html).
 const fs = require('node:fs');
 const path = require('node:path');
 const datos = require('./datos');

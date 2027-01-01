@@ -46,7 +46,7 @@ const PREFERENCIAS = {
   arbol: false, // cada sesión nueva en su propio worktree
   arbolUbicacion: '', // vacío: <proyecto>/.claude/worktrees
   ramaPrefijo: variante.distribuible ? 'rusty/' : 'claude/',
-  instrucciones: '', // indicaciones de la persona para todas las sesiones de Clawst
+  instrucciones: '', // indicaciones de la persona para todas las sesiones de Klaud
   otroTema: 'seguir', // qué hacer si piden algo que no tiene que ver con la sesión
   prAuto: false, // abrir el pull request al terminar
   prCorregir: false, // corregir las comprobaciones que fallen
@@ -93,7 +93,7 @@ const sesiones = new Map();
 const enCurso = new Map();
 // Sesiones abiertas ahora en una terminal: id → { estado, esperando, url }. Las maneja vivas.js.
 const vivas = new Map();
-// Permisos que pide Claude en sesiones de Clawst: id → [{ id, nombre, entrada, clase, recordable, resolver }]
+// Permisos que pide Claude en sesiones de Klaud: id → [{ id, nombre, entrada, clase, recordable, resolver }]
 const permisos = new Map();
 // Lo que se permitió «en esta sesión»: id → { reglas: Set, carpetas: Set, modo }. No se guarda en disco.
 const recordados = new Map();
@@ -218,7 +218,7 @@ function verFicha(sesion) {
 }
 
 // Mensajes que Claude todavía no leyó porque está trabajando. De los escritos en la terminal, Claude Code
-// anota que están pero no siempre qué dicen; de los mandados desde Clawst el texto ya se sabe.
+// anota que están pero no siempre qué dicen; de los mandados desde Klaud el texto ya se sabe.
 const porLeer = new Map(); // id → [{ texto, adjuntos, hora }]
 const anotarEspera = (id, mensaje) => porLeer.set(id, [...(porLeer.get(id) ?? []), { ...mensaje, hora: Date.now() }]);
 function verEspera(sesion) {
@@ -474,7 +474,7 @@ async function retomarEnVivo() {
   const gancho = variante.distribuible ? null : enVivo.leer(leerAjustesCli());
   if (!gancho) return;
   const acceso = await enVivo.abrir(gancho, textoEnVivo);
-  // Otro programa ocupó el puerto mientras Clawst estaba cerrado: se usa otro.
+  // Otro programa ocupó el puerto mientras Klaud estaba cerrado: se usa otro.
   if (!acceso.mismo) cambiarAjustesCli((ajustes) => enVivo.poner(ajustes, acceso));
 }
 
@@ -607,7 +607,7 @@ function responder({ id, herramienta, permitir, recordar: siempre }) {
 
 const negarPendientes = (id) => { for (const pedido of permisos.get(id) ?? []) pedido.resolver('no'); };
 
-// Modelo y esfuerzo efectivos: lo elegido en Clawst o, si está vacío, lo que use Claude Code
+// Modelo y esfuerzo efectivos: lo elegido en Klaud o, si está vacío, lo que use Claude Code
 // en ~/.claude/settings.json (`model` puede ser un alias como «opus»; el esfuerzo sale de
 // `modelSettings[<modelo>].effortLevel`). Así la portada muestra «Opus 5.6 Extra» como la oficial.
 const FAMILIAS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
@@ -836,7 +836,7 @@ function verContexto(id) {
 
 const modelos = async () => (comandoCli().falta ? [] : contexto.modelos({ entorno: await entornoConClave() }));
 
-// Lo que se elige en el menú del modelo. El modelo y el esfuerzo valen para todas las sesiones de Clawst; Ultracode, para una.
+// Lo que se elige en el menú del modelo. El modelo y el esfuerzo valen para todas las sesiones de Klaud; Ultracode, para una.
 function ajustar({ id, modelo, esfuerzo, ultracode, compactar }) {
   if (typeof esfuerzo === 'string' && esfuerzo && !ESFUERZOS.has(esfuerzo)) throw new Error('Ese esfuerzo no existe.');
   cambiarPreferencias({ modelo, esfuerzo, compactar });
@@ -929,7 +929,7 @@ function tituloProvisorio(texto) {
 // «Empezar desde cero»: una carpeta nueva y vacía, para que Claude no toque nada que ya exista.
 function carpetaNueva(titulo) {
   const nombre = titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'sesion';
-  const raiz = path.join(os.homedir(), 'Clawst');
+  const raiz = path.join(os.homedir(), 'Klaud');
   fs.mkdirSync(raiz, { recursive: true });
   for (let n = 1; ; n += 1) {
     const destino = path.join(raiz, n === 1 ? nombre : `${nombre}-${n}`);
@@ -950,7 +950,7 @@ async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode, desdeCer
     // La de otra máquina se comprueba al entrar en ella.
     if (ssh.esRemota(sesion.carpeta)) ssh.partir(sesion.carpeta);
     else if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
-    // Lo que sigue lo escribe Clawst: el historial local pasa a ser la fuente de verdad.
+    // Lo que sigue lo escribe Klaud: el historial local pasa a ser la fuente de verdad.
     if (sesion.importada) sesion.importada = false;
   } else {
     let elegida = carpeta || (desdeCero ? carpetaNueva(provisorio) : carpetas[0]);
@@ -1323,7 +1323,7 @@ function anotarCola(ficha, { operation, content }) {
 }
 
 // Convierte el JSONL de una sesión de Claude Code en los mismos mensajes/bloques que usa
-// Clawst: texto, razonamiento, herramientas con su entrada y el resultado de cada una.
+// Klaud: texto, razonamiento, herramientas con su entrada y el resultado de cada una.
 const origenDe = ({ sessionId, uuid, timestamp }) => `${sessionId}:${uuid ?? timestamp}`;
 
 function leerTranscripcion(rutaArchivo, ficha = {}) {

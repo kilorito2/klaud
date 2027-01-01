@@ -39,7 +39,7 @@ if (args[0] === 'plugin') {
   const estado = existsSync(archivo) ? JSON.parse(readFileSync(archivo, 'utf8')) : { 'revisor@tienda': true };
   const catalogo = ['revisor', 'code-tests', 'figma-sync', ...Array.from({ length: 30 }, (_, i) => `extra-${i + 1}`)];
   const [, accion, id] = args;
-  // Alta de marketplaces: queda anotada donde la lee Clawst.
+  // Alta de marketplaces: queda anotada donde la lee Klaud.
   if (accion === 'marketplace') {
     const lista = join(homedir(), '.claude', 'plugins', 'known_marketplaces.json');
     const antes = existsSync(lista) ? JSON.parse(readFileSync(lista, 'utf8')) : {};
@@ -135,7 +135,7 @@ if (args[0] === 'remote-control') {
 } else if (args[0] === 'sandbox') {
   escribir(JSON.stringify({ available: false, installed: false, reasons: ['The Windows sandbox is not enabled on this build.'] }));
 } else {
-  // Modo SDK: pedidos de control (inicio, `/usage`, permisos, herramientas de Clawst) y mensajes.
+  // Modo SDK: pedidos de control (inicio, `/usage`, permisos, herramientas de Klaud) y mensajes.
   const valor = (nombre) => args.find((arg) => arg.startsWith(`${nombre}=`))?.slice(nombre.length + 1) ?? (args.includes(nombre) ? args[args.indexOf(nombre) + 1] : null);
   const sessionId = valor('--session-id') ?? valor('--resume') ?? '11111111-1111-4111-8111-111111111111';
   let inicio = null;
@@ -244,7 +244,7 @@ if (args[0] === 'remote-control') {
       for (const [, file_path] of leidas) salidas.push((await preguntar({ subtype: 'can_use_tool', tool_name: 'Read', tool_use_id: 'tu_l', input: { file_path } })).behavior);
       return `Lecturas: ${salidas.join(', ')}`;
     }
-    // «herramienta: servidor nombre {json}», una por línea: usa las herramientas que ofrece Clawst.
+    // «herramienta: servidor nombre {json}», una por línea: usa las herramientas que ofrece Klaud.
     const llamadas = [...prompt.matchAll(/^herramienta: (\S+) (\S+) (.*)$/gm)];
     if (llamadas.length === 0) return null;
     const salidas = [];
@@ -252,7 +252,7 @@ if (args[0] === 'remote-control') {
       const input = JSON.parse(crudo);
       const id = `tu_h${salidas.length}`;
       bloque(id, [{ type: 'tool_use', id, name: `mcp__${servidor}__${nombre}`, input }]);
-      // Las de Clawst están en --allowedTools; las de un conector, no: Claude Code pregunta.
+      // Las de Klaud están en --allowedTools; las de un conector, no: Claude Code pregunta.
       if (!servidor.startsWith('rusty_')) {
         const { behavior } = await preguntar({ subtype: 'can_use_tool', tool_name: `mcp__${servidor}__${nombre}`, tool_use_id: id, input, mcp_server: { name: servidor, source: 'sdk' } });
         if (behavior !== 'allow') { resultado(id, 'Rechazado', true); salidas.push('Rechazado'); continue; }

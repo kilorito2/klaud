@@ -268,7 +268,7 @@ class ClienteHttp {
     this.espera = null;
   }
 
-  // Con un encabezado de autorización propio, la sesión no la maneja Clawst.
+  // Con un encabezado de autorización propio, la sesión no la maneja Klaud.
   get conClavePropia() {
     return Object.keys(this.config.headers ?? {}).some((clave) => clave.toLowerCase() === 'authorization');
   }
@@ -502,7 +502,7 @@ class Conectores {
     await this.reiniciar(nombre);
   }
 
-  // Conectores que Clawst mantiene conectados con una sesión propia (o que la están esperando).
+  // Conectores que Klaud mantiene conectados con una sesión propia (o que la están esperando).
   conSesion() {
     return [...this.entradas].filter(([, { cliente, estado }]) => cliente?.sesion?.iniciada || ['sesion', 'conectando'].includes(estado)).map(([nombre]) => nombre);
   }

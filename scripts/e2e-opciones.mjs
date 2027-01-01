@@ -153,7 +153,7 @@ const sonda = http.createServer();
 const [apiPort, nubePort, sitioPort, tiendaPort, bovedaPort, debugPort] = await Promise.all([api, conector, sitio, tienda, boveda, sonda].map(escuchar));
 await new Promise((listo) => sonda.close(listo));
 
-/* ---------- Clawst ---------- */
+/* ---------- Klaud ---------- */
 
 const salida = [];
 const entorno = {
@@ -424,8 +424,8 @@ try {
 
     paso('Actualizaciones: encuentra, comprueba la huella y prepara; rechaza un instalador alterado');
     const publicar = (version, contenido, huella = contenido) => {
-      writeFileSync(join(publicadas, `Clawst-${version}.exe`), contenido);
-      writeFileSync(join(publicadas, 'actualizacion.json'), JSON.stringify({ version, archivo: `Clawst-${version}.exe`, sha512: createHash('sha512').update(huella).digest('base64'), novedades: 'Mejoras de prueba', variante: process.env.E2E_VARIANTE ?? 'personal' }));
+      writeFileSync(join(publicadas, `Klaud-${version}.exe`), contenido);
+      writeFileSync(join(publicadas, 'actualizacion.json'), JSON.stringify({ version, archivo: `Klaud-${version}.exe`, sha512: createHash('sha512').update(huella).digest('base64'), novedades: 'Mejoras de prueba', variante: process.env.E2E_VARIANTE ?? 'personal' }));
     };
     await ajustar({ origenActualizaciones: publicadas });
     publicar('9.0.0', 'alterado', 'original');
@@ -436,7 +436,7 @@ try {
     assert.equal((await page.ipcResultado('actualizar:buscar')).fase, 'lista');
     await abrirSeccion('aplicacion', 'La versión 9.0.1 está lista para instalar.');
     await foto('aplicacion');
-    assert.ok((await page.ipcResultado('actualizar:instalar')).simulado.endsWith('Clawst-9.0.1.exe'));
+    assert.ok((await page.ipcResultado('actualizar:instalar')).simulado.endsWith('Klaud-9.0.1.exe'));
     await cerrarConfig();
 
     paso('Plantillas: se fijan, sobreviven al reinicio de la vista y se desfijan');
@@ -588,8 +588,8 @@ try {
     await ajustar({ colorLetra: '' });
     // Estilos de letra.
     await page.click('.letra-bloques');
-    await until('letra de bloques', async () => (await estilo('body', 'fontFamily')).startsWith('"Clawst Bloques"'));
-    assert.ok(await page.eval(`document.fonts.load("16px 'Clawst Bloques'", 'ñ').then((f) => f.length > 0)`));
+    await until('letra de bloques', async () => (await estilo('body', 'fontFamily')).startsWith('"Klaud Bloques"'));
+    assert.ok(await page.eval(`document.fonts.load("16px 'Klaud Bloques'", 'ñ').then((f) => f.length > 0)`));
     assert.equal(await page.eval(`document.querySelector('.letra-ficha[aria-pressed=true]').innerText.trim().endsWith('Bloques')`), true);
     await page.eval(`document.querySelector('.letra-lista').scrollIntoView()`);
     await foto('letra-bloques');
@@ -744,7 +744,7 @@ try {
     await until('vista de enfoque', () => page.eval(`document.querySelectorAll('#code-messages .step').length === 0`));
     await page.ipcResultado('codigo:preferencias', { vista: 'normal' });
 
-    paso('Navegador integrado: abre el enlace de la respuesta, aislado de Clawst');
+    paso('Navegador integrado: abre el enlace de la respuesta, aislado de Klaud');
     await page.clickTexto('#code-messages a', 'la página');
     const guia = await until('vista del navegador', async () => (await objetivos()).find((t) => t.type === 'webview' && t.url.includes(String(sitioPort))));
     const web = await Remote.open(guia.webSocketDebuggerUrl);
@@ -1013,7 +1013,7 @@ try {
     assert.deepEqual(Object.keys(inicio.mcpServers).filter((n) => n.startsWith('claude.ai')), ['claude.ai Agenda']);
     assert.ok(args.includes('--strict-mcp-config'), 'los demás conectores no entran');
     assert.deepEqual(conValor(args, '--tools').split(',').filter((n) => !n.startsWith('Web')), ['ToolSearch', 'Skill', 'Read']);
-    assert.ok(!conValor(args, '--allowedTools').split(',').includes('Read'), 'leer archivos siempre pasa por Clawst');
+    assert.ok(!conValor(args, '--allowedTools').split(',').includes('Read'), 'leer archivos siempre pasa por Klaud');
     assert.equal(JSON.parse(conValor(args, '--settings')).disableSkillShellExecution, true);
     const propio = conValor(args, '--plugin-dir-no-mcp');
     assert.deepEqual(inicio.skills, ['rusty:informe']);
@@ -1029,7 +1029,7 @@ try {
     await responde('Sin conector Agenda');
     assert.ok(!ultimo().args.some((a) => /^--(plugin-dir|settings$|settings=)/.test(a)) && !ultimo().inicio.mcpServers && !ultimo().args.some((a) => /^--tools=.*(Skill|Read|ToolSearch)/.test(a)), 'sin nada elegido, el chat queda como antes');
 
-    paso('Code usa los conectores de Clawst, pregunta antes, y no repite los de Claude Code');
+    paso('Code usa los conectores de Klaud, pregunta antes, y no repite los de Claude Code');
     const falso = { command: process.execPath, args: [join(root, 'scripts', 'fake-mcp.mjs')] };
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { Repetido: { type: 'stdio', ...falso } } }));
     await page.ipcResultado('conectores:guardar', JSON.stringify({ mcpServers: { Saludos: falso, Repetido: falso } }));
@@ -1055,7 +1055,7 @@ try {
     const tecla = (key) => page.eval(`document.querySelector('#prompt-code').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
     await page.fill('#prompt-code', '/');
     await until('lista de comandos', async () => (await opciones())?.length === 4);
-    // La carpeta no es de confianza: lo que trae el proyecto no se lee. `/focus` no sirve en Clawst.
+    // La carpeta no es de confianza: lo que trae el proyecto no se lee. `/focus` no sirve en Klaud.
     assert.deepEqual(await opciones(), ['/btw', '/informe', '/equipo:plan', '/context']);
     await page.see('Muestra en qué se va el contexto');
     await foto('barra-comandos');
@@ -1073,7 +1073,7 @@ try {
     await page.fill('#prompt-code', '');
   }
 
-  // Texto y atributos visibles de Clawst, sin lo que escribió la persona ni lo que respondió Claude.
+  // Texto y atributos visibles de Klaud, sin lo que escribió la persona ni lo que respondió Claude.
   const visibles = () => page.eval(`(() => {
     const propio = '.bubble, .markdown, code, pre, script, style, [data-propio]';
     const vistos = new Set();

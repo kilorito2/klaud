@@ -138,7 +138,7 @@ async function refrescarEstado() {
   }
 }
 
-// Cierra la sesión de Claude Code que Clawst comparte con las terminales del usuario.
+// Cierra la sesión de Claude Code que Klaud comparte con las terminales del usuario.
 async function cerrarSesion() {
   const respuesta = await correrCli(['auth', 'logout']);
   if (!respuesta.ok) {
@@ -307,7 +307,7 @@ function servidorPropio(sdk, { alArtefacto, propias, alBuscarChats, plugins }) {
   return createSdkMcpServer({ name: SERVIDOR_PROPIO, version: app.getVersion(), tools: herramientas, alwaysLoad: true });
 }
 
-// Los conectores con sesión propia pasan por la conexión que ya tiene Clawst: así su token no sale
+// Los conectores con sesión propia pasan por la conexión que ya tiene Klaud: así su token no sale
 // de la app (viajaría a la vista en la línea de comandos de Claude Code) y se renueva solo.
 async function puenteConectores(conectores, nombres) {
   if (nombres.length === 0) return {};
@@ -576,7 +576,7 @@ async function responder({ chat, turno, proyecto, ajustes, senal, alCambiar, alA
     settingSources: [],
     mcpServers,
     strictMcpConfig: true, // ver SOLO_LO_NUESTRO
-    // Clawst ya guarda el chat. Sin esto quedaría otra copia en ~/.claude/projects, incluso en
+    // Klaud ya guarda el chat. Sin esto quedaría otra copia en ~/.claude/projects, incluso en
     // incógnito, y el importador la mostraría como una sesión de Código.
     persistSession: false,
     model: modeloAlias(ajustes.modelo),
@@ -847,7 +847,7 @@ const conectoresPlugins = () => consultarSinMensaje(async (consulta) => {
 // pasa ninguna clave. Hay que dejarlo abierto hasta que la persona termine.
 const ESPERA_INGRESO = 5 * 60_000;
 const conectarMcp = (clave, abrir, senal) => consultarSinMensaje(async (consulta) => {
-  if (typeof consulta.mcpAuthenticate !== 'function') throw new Error('Esta versión de Claude Code no permite iniciar sesión desde Clawst. Usá /mcp en una terminal.');
+  if (typeof consulta.mcpAuthenticate !== 'function') throw new Error('Esta versión de Claude Code no permite iniciar sesión desde Klaud. Usá /mcp en una terminal.');
   const estado = async () => (await consulta.mcpServerStatus()).find(({ name }) => name === clave);
   const empieza = Date.now();
   while ((await estado())?.status === 'pending' && Date.now() - empieza < 15_000) await esperar(500);

@@ -1,5 +1,5 @@
-// Las páginas de claude.ai que se ven dentro de Clawst: Explorar y el Claude Duet de la cuenta. Es la
-// página de verdad en una vista aislada, con sus propias cookies: Clawst no lee ni guarda esa sesión.
+// Las páginas de claude.ai que se ven dentro de Klaud: Explorar y el Claude Duet de la cuenta. Es la
+// página de verdad en una vista aislada, con sus propias cookies: Klaud no lee ni guarda esa sesión.
 const { app, shell } = require('electron');
 
 const PARTICION = 'claude-web';

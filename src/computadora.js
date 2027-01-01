@@ -1,5 +1,5 @@
 // Uso de la computadora (Windows): Claude ve la pantalla y maneja las aplicaciones que se aprueban.
-// La CLI de Claude Code solo lo trae en macOS, así que acá lo hace Clawst. Reglas:
+// La CLI de Claude Code solo lo trae en macOS, así que acá lo hace Klaud. Reglas:
 //  · nada funciona sin aprobar la aplicación, y la aprobación dura lo que la sesión abierta;
 //  · en las capturas, las ventanas sin aprobar salen tapadas;
 //  · navegadores: solo mirar; terminales y editores de código: mirar y hacer clic, no escribir;
@@ -192,7 +192,7 @@ function tomar(duenio, detener) {
   if (enUso && enUso.duenio !== duenio) throw new Error('Otra sesión está usando la computadora. Esperá a que termine.');
   if (enUso) return;
   enUso = { duenio, detener };
-  // Las ventanas de Clawst no salen en las capturas.
+  // Las ventanas de Klaud no salen en las capturas.
   for (const win of BrowserWindow.getAllWindows()) win.setContentProtection(true);
   escuchar(true);
 }
@@ -210,7 +210,7 @@ const denegada = (programa) => nivel(programa) === 'nunca' || (preferencias().ap
 
 function comprobar(duenio, ventana, accion) {
   if (!ventana?.programa) throw new Error('No se pudo saber de qué aplicación es esa ventana, así que no la toco.');
-  if (ventana.pid === process.pid) throw new Error('Ahí está la ventana de Clawst. Traé al frente la aplicación con open_application.');
+  if (ventana.pid === process.pid) throw new Error('Ahí está la ventana de Klaud. Traé al frente la aplicación con open_application.');
   const { programa } = ventana;
   if (denegada(programa)) throw new Error(`«${programa}» está bloqueada para Claude.`);
   if (!aprobadas.get(duenio)?.has(programa)) throw new Error(`«${programa}» no está aprobada. Pedila con request_access.`);

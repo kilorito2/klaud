@@ -17,7 +17,7 @@ const filasDe = (hay) => [
   hay.conectores.length > 0 && ['conectores', 'Conectores', h('span', { 'data-propio': '' }, hay.conectores.join(', ')), (r) => `Conectores importados: ${r.conectores.length}`],
   hay.instrucciones && ['instrucciones', 'Tus instrucciones', 'Las de ~/.claude/CLAUDE.md', () => 'Listo'],
   hay.editores.length > 0 && ['editores', 'Preferencias de tu editor', h('span', {}, h('span', { 'data-propio': '' }, hay.editores.join(', ')), ': ', h('span', {}, 'letra, tema, atajos y conectores')), (r) => `Preferencias importadas: ${r.importadas}.`],
-  ['export', 'Chats, proyectos y memoria de tu cuenta', hay.export ? 'Encontré tu export en Descargas' : entraSolo() ? 'Claude los entrega en un archivo que tenés que pedir vos. Cuando lo descargues, Clawst lo importa solo.' : 'Claude los entrega en un archivo que tenés que pedir vos. Descargalo y volvé a abrir esta ventana.',
+  ['export', 'Chats, proyectos y memoria de tu cuenta', hay.export ? 'Encontré tu export en Descargas' : entraSolo() ? 'Claude los entrega en un archivo que tenés que pedir vos. Cuando lo descargues, Klaud lo importa solo.' : 'Claude los entrega en un archivo que tenés que pedir vos. Descargalo y volvé a abrir esta ventana.',
     (r) => (r ? resumenImportacion(r) || 'Listo' : entraSolo() ? 'Cuando descargues el archivo, se importa solo.' : 'Descargá el archivo y volvé a abrir esta ventana.')],
 ].filter(Boolean);
 
@@ -74,8 +74,8 @@ export async function abrirBienvenida() {
   const empezar = h('button', { class: 'btn-light', type: 'button', hidden: true, onclick: () => dialog.close() }, 'Empezar');
   const rotulo = () => { importar.textContent = filas.every(({ marca }) => marca.checked) ? 'Importar todo' : 'Importar lo elegido'; importar.disabled = !filas.some(({ marca }) => marca.checked); };
   for (const { marca } of filas) marca.addEventListener('change', rotulo);
-  const dialog = createDialog(primera ? 'Te damos la bienvenida a Clawst' : 'Traer todo de Claude', [
-    h('img', { class: 'bien-logo', src: 'assets/clawst.svg', alt: '' }), pregunta,
+  const dialog = createDialog(primera ? 'Te damos la bienvenida a Klaud' : 'Traer todo de Claude', [
+    h('img', { class: 'bien-logo', src: 'assets/klaud.svg', alt: '' }), pregunta,
     h('div', { class: 'bien-filas' }, filas.map(({ elemento }) => elemento), pedir),
     (hay.conectores.length > 0 || hay.editores.length > 0) && h('p', { class: 'hint' }, 'Un conector se copia con sus claves y ejecuta su programa en tu computadora. Si no conocés alguno, desmarcalo.'),
     aviso,

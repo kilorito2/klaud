@@ -1,4 +1,4 @@
-// Listas, colores, fechas y horas con el aspecto de Clawst en vez de las ventanitas del navegador.
+// Listas, colores, fechas y horas con el aspecto de Klaud en vez de las ventanitas del navegador.
 // Los campos siguen siendo los de siempre (<select>, <input>): acá solo se reemplaza lo que se abre.
 import { locale } from './idioma.js';
 import { h, icon, iconButton, openMenu } from './ui.js';

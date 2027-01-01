@@ -35,16 +35,16 @@ const archivos = await build({
   projectDir: raiz,
   config: {
     appId: distribuible ? 'com.rusty.api' : 'com.rusty.desktop',
-    productName: distribuible ? 'Clawst API' : 'Clawst',
+    productName: distribuible ? 'Klaud API' : 'Klaud',
     directories: { output: taller, buildResources: join(raiz, 'scripts', 'instalador') },
     extraMetadata: {
-      name: distribuible ? 'rusty-api' : 'rusty', version, author: 'Clawst',
-      description: distribuible ? 'Clawst: chat de escritorio para la API de Claude' : 'Clawst',
+      name: distribuible ? 'rusty-api' : 'rusty', version, author: 'Klaud',
+      description: distribuible ? 'Klaud: chat de escritorio para la API de Claude' : 'Klaud',
       rusty: { variante: edicion, actualizaciones: origen },
     },
     files: [
       'src/**/*', 'package.json',
-      // El Claude Code que trae el SDK pesa 314 MB y no se usa: Clawst usa el que ya está instalado.
+      // El Claude Code que trae el SDK pesa 314 MB y no se usa: Klaud usa el que ya está instalado.
       '!node_modules/@anthropic-ai/claude-agent-sdk-win32-*/**',
       '!node_modules/**/*.{map,d.ts,d.mts,d.cts,md}',
       // La terminal: solo su parte para Windows, sin símbolos de depuración ni fuentes.

@@ -15,7 +15,7 @@ async function enviarPregunta() {
   const texto = campo.value.trim();
   if (!texto || enviar.disabled) return;
   if (!window.rusty) {
-    mostrarEstado('Clawst todavía se está iniciando…', 'error');
+    mostrarEstado('Klaud todavía se está iniciando…', 'error');
     return;
   }
   enviar.disabled = true;

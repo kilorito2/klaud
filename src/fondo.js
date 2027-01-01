@@ -65,7 +65,7 @@ async function agregar(win) {
   return { id };
 }
 
-// Borra solo la copia de Clawst; el archivo original no se toca.
+// Borra solo la copia de Klaud; el archivo original no se toca.
 async function quitar(id) {
   if (!NOMBRE.test(String(id))) throw new Error('Ese fondo no existe.');
   if (datos.verAjustes().fondo === `propio:${id}`) datos.cambiarAjustes({ fondo: 'ninguno' });

@@ -1,4 +1,4 @@
-// Todos los atajos de Clawst en un solo lugar: el menú los registra y Configuración los muestra y edita.
+// Todos los atajos de Klaud en un solo lugar: el menú los registra y Configuración los muestra y edita.
 // `ajustes.atajos` guarda solo lo que la persona cambió: { id: 'Ctrl+Alt+P' } o { id: '' } para quitarlo.
 const GRUPOS = { general: 'General', buscar: 'Búsqueda', ventanas: 'Ventanas', panel: 'Panel de Code' };
 
@@ -82,7 +82,7 @@ function combinar(propios, cambios) {
     else {
       const atajo = normalizar(valor);
       if (!atajo) throw new Error('Ese atajo no sirve: usá Ctrl o Alt con otra tecla, o una tecla de función.');
-      if (RESERVADOS.includes(atajo)) throw new Error(`${atajo} ya lo usa Clawst para otra cosa y no se puede cambiar.`);
+      if (RESERVADOS.includes(atajo)) throw new Error(`${atajo} ya lo usa Klaud para otra cosa y no se puede cambiar.`);
       nuevos[id] = atajo;
     }
     const mias = teclasDe(accion, nuevos);

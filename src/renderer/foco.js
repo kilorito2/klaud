@@ -1,4 +1,4 @@
-// Si Clawst está al frente. Cuando se usa otra ventana, lo que se mueve solo se pausa: ahorra procesador.
+// Si Klaud está al frente. Cuando se usa otra ventana, lo que se mueve solo se pausa: ahorra procesador.
 const raiz = document.documentElement;
 const oyentes = new Set();
 

@@ -74,7 +74,7 @@ function carrusel() {
       h('div', { class: 'hero-copy' },
         h('h2', {}, titulo),
         h('p', {}, texto),
-        h('span', { class: 'hero-autor' }, h('img', { src: 'assets/clawst.svg', alt: '' }), h('span', {}, 'Ejemplo de Clawst')),
+        h('span', { class: 'hero-autor' }, h('img', { src: 'assets/klaud.svg', alt: '' }), h('span', {}, 'Ejemplo de Klaud')),
         h('div', { class: 'hero-acciones' },
           h('button', { class: 'btn-light', onclick: () => abrir(id) }, 'Abrir'),
           h('button', { class: 'hero-copiar', onclick: () => copiar(id) }, 'Crear tu propia copia'))),
@@ -110,7 +110,7 @@ const tarjeta = (id) => {
 
 const seccion = (titulo, bajada, ...cuerpo) => h('section', { class: 'explore-section' }, h('h2', {}, titulo), h('p', { class: 'explore-bajada' }, bajada), cuerpo);
 
-const solapas = () => h('div', { class: 'lib-tabs', role: 'tablist' }, [['comunidad', 'Comunidad'], ['ejemplos', 'Ejemplos de Clawst']].map(([id, label]) =>
+const solapas = () => h('div', { class: 'lib-tabs', role: 'tablist' }, [['comunidad', 'Comunidad'], ['ejemplos', 'Ejemplos de Klaud']].map(([id, label]) =>
   h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': String(solapa === id), ...conFoco(`explorar-${id}`), onclick: () => { solapa = id; redibujar(); } }, label)));
 
 export function explorePage() {

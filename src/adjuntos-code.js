@@ -1,4 +1,4 @@
-// Archivos que acompañan un mensaje de Code. A una sesión de Clawst viajan dentro del mensaje; a una
+// Archivos que acompañan un mensaje de Code. A una sesión de Klaud viajan dentro del mensaje; a una
 // terminal abierta solo se le puede teclear, así que se escribe una mención «@"ruta"» y Claude Code
 // lee el archivo de esta computadora.
 const { createHash } = require('node:crypto');

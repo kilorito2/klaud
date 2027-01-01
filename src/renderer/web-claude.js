@@ -1,4 +1,4 @@
-// Páginas de claude.ai dentro de Clawst. Viven fuera de la pantalla que las muestra, que solo les deja el
+// Páginas de claude.ai dentro de Klaud. Viven fuera de la pantalla que las muestra, que solo les deja el
 // lugar: moverlas en la página las recargaría. Qué direcciones se permiten lo decide src/web-claude.js.
 import { attempt, data, onRoute } from './store.js';
 import { $, h, iconButton } from './ui.js';

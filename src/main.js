@@ -26,7 +26,7 @@ const dictado = require('./dictado');
 if (!app.isPackaged && process.env.RUSTY_DATA_DIR) app.setPath('userData', process.env.RUSTY_DATA_DIR);
 // La edición para distribuir guarda lo suyo aparte, por si conviven las dos en el mismo equipo.
 else if (app.isPackaged && variante.distribuible && !app.commandLine.hasSwitch('user-data-dir')) {
-  app.setPath('userData', path.join(app.getPath('appData'), 'Clawst API'));
+  app.setPath('userData', path.join(app.getPath('appData'), 'Klaud API'));
 // La personal nació como «Rusty»: sus chats siguen en esa carpeta aunque la app cambie de nombre.
 } else if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), 'rusty'));
@@ -128,7 +128,7 @@ function confine(contents, win) {
   });
 }
 
-// Navegador del panel de Code: páginas ajenas, sin acceso a Clawst ni al sistema. La partición la
+// Navegador del panel de Code: páginas ajenas, sin acceso a Klaud ni al sistema. La partición la
 // decide esta función y no la página, según Configuración → Code → Conservar cookies.
 function protegerNavegador(win) {
   let sesionNueva = null;
@@ -177,7 +177,7 @@ function toggleQuick() {
       movable: true,
       skipTaskbar: true,
       alwaysOnTop: true,
-      title: idioma.t('Clawst: pregunta rápida'),
+      title: idioma.t('Klaud: pregunta rápida'),
       icon: recurso('icon.png'),
       backgroundColor: fondoActual(),
       webPreferences: {
@@ -227,7 +227,7 @@ function mostrarPrincipal(opciones = {}) {
   else avisar();
 }
 
-// Con `oculta`, la ventana se prepara pero no aparece: Clawst queda en la bandeja.
+// Con `oculta`, la ventana se prepara pero no aparece: Klaud queda en la bandeja.
 function createWindow(ruta, { oculta = false } = {}) {
   const win = new BrowserWindow({
     width: 1200,
@@ -235,7 +235,7 @@ function createWindow(ruta, { oculta = false } = {}) {
     minWidth: 480,
     minHeight: 320,
     show: false,
-    title: 'Clawst',
+    title: 'Klaud',
     icon: recurso('icon.png'),
     backgroundColor: fondoActual(),
     // Oculta la barra de título del sistema y deja solo sus botones, sobre la nuestra.
@@ -294,7 +294,7 @@ function crearBandeja() {
     imagen = nativeImage.createEmpty();
   }
   tray = new Tray(imagen);
-  tray.setToolTip('Clawst');
+  tray.setToolTip('Klaud');
   ponerMenuBandeja();
   tray.on('click', () => mostrarPrincipal());
   tray.on('double-click', () => mostrarPrincipal());
@@ -303,7 +303,7 @@ function crearBandeja() {
 function ponerMenuBandeja() {
   tray.setContextMenu(
     Menu.buildFromTemplate(idioma.menu([
-      { label: 'Abrir Clawst', click: () => mostrarPrincipal() },
+      { label: 'Abrir Klaud', click: () => mostrarPrincipal() },
       { label: 'Pregunta rápida', click: () => toggleQuick() },
       { type: 'separator' },
       { label: 'Salir', click: () => { quitting = true; app.quit(); } },
@@ -340,7 +340,7 @@ function crearAtajo(clave, accion) {
 
 const ATAJOS = {
   rapido: crearAtajo('atajoRapido', () => toggleQuick()),
-  // Trae Clawst al frente, con el cursor en el mensaje, y empieza a dictar.
+  // Trae Klaud al frente, con el cursor en el mensaje, y empieza a dictar.
   dictado: crearAtajo('atajoDictado', () => {
     mostrarPrincipal();
     mainWindow.webContents.send('orden', 'dictar');
@@ -371,7 +371,7 @@ function aplicarNativo(ajustes, cambios, { estricto = true } = {}) {
 function datosDiagnostico() {
   const ajustes = datos.verAjustes();
   return [
-    `Clawst ${app.getVersion()}`,
+    `Klaud ${app.getVersion()}`,
     `Electron ${process.versions.electron} · Chromium ${process.versions.chrome} · Node ${process.versions.node}`,
     `Sistema: ${process.platform} ${os.release()} (${os.arch()})`,
     `ID de instalación: ${ajustes.idInstalacion}`,
@@ -452,7 +452,7 @@ function registrarSistema() {
     clipboard.writeText(id);
     return id;
   });
-  // «Enviar comentarios» del menú del perfil: Clawst es local, así que se guarda en el equipo.
+  // «Enviar comentarios» del menú del perfil: Klaud es local, así que se guarda en el equipo.
   atenderSistema('sistema:comentario', (texto) => {
     const contenido = String(texto ?? '').trim().slice(0, 20_000);
     if (!contenido) throw new Error('El comentario está vacío.');
@@ -499,7 +499,7 @@ function registrarSistema() {
     shell.showItemInFolder(destino);
     return { ruta: destino, informe };
   });
-  // Una copia de lo que hay en Clawst. Sin claves, sesiones de conectores ni mcp.json, que puede tener tokens.
+  // Una copia de lo que hay en Klaud. Sin claves, sesiones de conectores ni mcp.json, que puede tener tokens.
   atenderSistema('sistema:exportar-datos', async (_valor, event) => {
     const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
       title: idioma.t('Exportar datos'), defaultPath: path.join(app.getPath('downloads'), `rusty-datos-${new Date().toISOString().slice(0, 10)}.zip`), filters: [{ name: 'ZIP', extensions: ['zip'] }],
@@ -539,7 +539,7 @@ function registrarSistema() {
   });
   atenderSistema('sistema:dictar', () => dictado.iniciar());
   atenderSistema('sistema:avisar-prueba', () => avisos.notificar({
-    clase: 'completada', titulo: 'Clawst', cuerpo: 'Así se ven los avisos de Clawst.', siempre: true,
+    clase: 'completada', titulo: 'Klaud', cuerpo: 'Así se ven los avisos de Klaud.', siempre: true,
   }) ?? 'no');
 
   atenderSistema('sistema:elegir-carpeta', async (_valor, event) => {
@@ -581,7 +581,7 @@ app.on('will-quit', (event) => {
 
 app.whenReady().then(async () => {
   app.setAboutPanelOptions({
-    applicationName: 'Clawst',
+    applicationName: 'Klaud',
     applicationVersion: app.getVersion(),
     copyright: variante.distribuible ? 'Aplicación independiente para la API de Claude' : 'Clon local de Claude Desktop para la API de Claude',
     credits: 'Electron · Anthropic SDK · Claude Code CLI · MCP',
@@ -612,7 +612,7 @@ app.whenReady().then(async () => {
   });
   aplicarNativo(datos.verAjustes(), {}, { estricto: false });
   // La primera vez que se abre instalada, la edición personal queda para arrancar con Windows: sin
-  // Clawst en la bandeja nadie detecta las terminales. Se apaga en Aplicación de escritorio.
+  // Klaud en la bandeja nadie detecta las terminales. Se apaga en Aplicación de escritorio.
   if (datos.verAjustes().ejecutarAlInicio === null && app.isPackaged) {
     try { datos.cambiarAjustes({ ejecutarAlInicio: !variante.distribuible }); } catch (error) { console.error('[Inicio]', error); }
   }

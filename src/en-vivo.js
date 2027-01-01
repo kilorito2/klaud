@@ -13,7 +13,7 @@ let servidor = null;
 let clave = '';
 let alLlegar = () => {};
 
-// El aviso de Clawst dentro de settings.json, o null. Los de la persona no se tocan.
+// El aviso de Klaud dentro de settings.json, o null. Los de la persona no se tocan.
 const esDeRusty = (gancho) => gancho?.type === 'http' && typeof gancho.url === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/rusty-en-vivo$/.test(gancho.url);
 const leer = (ajustes) => (Array.isArray(ajustes?.hooks?.MessageDisplay) ? ajustes.hooks.MessageDisplay : []).flatMap((grupo) => grupo?.hooks ?? []).find(esDeRusty) ?? null;
 
@@ -29,7 +29,7 @@ function quitar(ajustes) {
 function poner(ajustes, { puerto, clave: valor }) {
   quitar(ajustes);
   ajustes.hooks ??= {};
-  // Con Clawst cerrado la conexión se rechaza al instante y Claude Code sigue como siempre.
+  // Con Klaud cerrado la conexión se rechaza al instante y Claude Code sigue como siempre.
   (ajustes.hooks.MessageDisplay ??= []).push({ hooks: [{ type: 'http', url: `http://127.0.0.1:${puerto}${RUTA}`, headers: { 'X-Rusty': valor }, timeout: 2 }] });
 }
 
@@ -79,7 +79,7 @@ async function abrir(anterior, recibir) {
 
 /* ---------- Lo que va llegando ---------- */
 
-const parciales = new Map(); // id de la sesión de Clawst → { mensaje, partes, previos }
+const parciales = new Map(); // id de la sesión de Klaud → { mensaje, partes, previos }
 const textosDe = (mensajes) => mensajes.flatMap((mensaje) => (mensaje.rol === 'assistant' ? mensaje.bloques.filter((bloque) => bloque.t === 'texto') : []));
 
 function sumar(id, { mensaje, indice, texto }, mensajes) {

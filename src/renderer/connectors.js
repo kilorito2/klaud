@@ -17,7 +17,7 @@ async function conectar(nombre) {
   await refresh();
 }
 
-// Conectores remotos conocidos que aceptan iniciar sesión desde una aplicación como Clawst.
+// Conectores remotos conocidos que aceptan iniciar sesión desde una aplicación como Klaud.
 export const CONECTORES_CONOCIDOS = [
   { nombre: 'Notion', url: 'https://mcp.notion.com/mcp', descripcion: 'Buscá, leé y actualizá las páginas de tu espacio de Notion.' },
   { nombre: 'Canva', url: 'https://mcp.canva.com/mcp', descripcion: 'Creá, buscá y exportá diseños de Canva.' },
@@ -49,7 +49,7 @@ export async function sumarConector(valores) {
 // Botones según el estado del conector.
 export function accionesConector({ nombre, estado, url, conSesion }) {
   const quitar = async () => {
-    if (!(await confirmDialog('Quitar conector', `Se va a quitar «${nombre}» de Clawst, con su sesión si la tiene.`, 'Quitar'))) return;
+    if (!(await confirmDialog('Quitar conector', `Se va a quitar «${nombre}» de Klaud, con su sesión si la tiene.`, 'Quitar'))) return;
     await attempt('conectores:quitar', nombre);
     await refresh();
   };

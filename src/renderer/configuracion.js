@@ -33,7 +33,7 @@ export function resumenImportacion(resultado) {
     if (partes.length === 0) {
       if (resultado.conversacionesExistentes > 0) return `El export «${resultado.archivo}» ya estaba importado.`;
       return (resultado.categorias?.length ?? 0) > 0
-        ? `El archivo «${resultado.archivo}» se archivó en Clawst (${resultado.categorias.join(', ')}).`
+        ? `El archivo «${resultado.archivo}» se archivó en Klaud (${resultado.categorias.join(', ')}).`
         : `El export «${resultado.archivo}» no tenía conversaciones nuevas.`;
     }
     return `Importé ${partes.join(', ')} de Claude${resultado.conversaciones > 0 ? ` (${resultado.mensajes} mensajes)` : ''}.`;
@@ -53,8 +53,8 @@ export function resumenImportacion(resultado) {
     const faltan = resultado.faltantes?.length ?? 0;
     if (resultado.yaRegistrado) return '';
     return faltan > 0
-      ? `Claude exportó un manifiesto con ${resultado.total} archivos. Faltan descargar ${faltan}: abrí los enlaces del export en tu navegador y dejalos en Descargas; Clawst los importa solos.`
-      : `El manifiesto de export de Claude ya tiene sus ${resultado.total} archivos en Descargas; Clawst los está importando.`;
+      ? `Claude exportó un manifiesto con ${resultado.total} archivos. Faltan descargar ${faltan}: abrí los enlaces del export en tu navegador y dejalos en Descargas; Klaud los importa solos.`
+      : `El manifiesto de export de Claude ya tiene sus ${resultado.total} archivos en Descargas; Klaud los está importando.`;
   }
   if (resultado.tipo === 'local') {
     const partes = [];

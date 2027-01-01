@@ -291,7 +291,7 @@ function cambiarAjustes(cambios) {
     const nuevos = cambios.atajos === null ? {} : atajos.combinar(ajustes.atajos, cambios.atajos);
     const globales = [ajustes.atajoRapido, ajustes.atajoDictado].map(atajos.normalizar).filter(Boolean);
     const choca = Object.keys(cambios.atajos ?? {}).map((id) => nuevos[id]).find((tecla) => tecla && globales.includes(tecla));
-    if (choca) throw new Error(`${choca} ya abre Clawst desde cualquier lugar. Elegí otro.`);
+    if (choca) throw new Error(`${choca} ya abre Klaud desde cualquier lugar. Elegí otro.`);
     cambios = { ...cambios, atajos: nuevos };
   }
   const antes = { ...ajustes, plugins: { ...ajustes.plugins }, mcpPermisos: { ...ajustes.mcpPermisos } };
@@ -672,7 +672,7 @@ function recuperarArtefactos(recorrer) {
       const id = idArtefacto(chat, identificador);
       const antes = vistos[id] ?? 0;
       const previo = artefactos.get(id);
-      // Un export más nuevo puede traer más versiones. Lo que la persona cambió en Clawst no se pisa.
+      // Un export más nuevo puede traer más versiones. Lo que la persona cambió en Klaud no se pisa.
       const crecio = previo && lista.length > antes && previo.contenido === lista[antes - 1]?.contenido;
       if (antes > 0 ? !crecio : previo) continue;
       vistos[id] = lista.length;

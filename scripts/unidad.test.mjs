@@ -245,7 +245,7 @@ describe('opciones', () => {
     assert.equal(t('Última ejecución: recién'), 'Last run: just now');
     assert.equal(t('Falló la tarea: x', { patrones: false }), 'Falló la tarea: x');
     assert.equal(t('Mi receta de pan'), 'Mi receta de pan');
-    assert.equal(crearTraductor({}, { marcaPropia: true })('Acerca de Claude'), 'Acerca de Clawst');
+    assert.equal(crearTraductor({}, { marcaPropia: true })('Acerca de Claude'), 'Acerca de Klaud');
   });
 
   test('cada traducción usa solo los huecos de su texto', () => {
@@ -774,7 +774,7 @@ describe('archivos en Code', () => {
   const guardado = pedir('../src/datos.js');
   const imagen = { id: '12345678-1234-4234-8234-123456789abc', nombre: 'image.png', clase: 'imagen', tipo: 'image/png' };
 
-  test('en una sesión de Clawst la imagen viaja dentro del mensaje', () => {
+  test('en una sesión de Klaud la imagen viaja dentro del mensaje', () => {
     guardado.iniciar();
     writeFileSync(guardado.rutaAdjunto(imagen), 'datos');
     const [validada] = adjuntosCode.validos([imagen]);
@@ -881,7 +881,7 @@ describe('archivos que cambió cada respuesta', () => {
     assert.ok(!cambios.diffDe(archivo, 'a', 'C:\\p\\dos.js'), 'otra respuesta');
   });
 
-  test('en las sesiones de Clawst el diff se guarda con tope y no viaja a la ventana', () => {
+  test('en las sesiones de Klaud el diff se guarda con tope y no viaja a la ventana', () => {
     let suma;
     suma = cambios.sumarGuardando(suma, 'a', { type: 'create', filePath: '/home/x/A.js', content: 'hola\n', structuredPatch: [] });
     suma = cambios.sumarGuardando(suma, 'b', { filePath: '/home/x/a.js', structuredPatch: [trozo(`+${'x'.repeat(90_000)}`)] });

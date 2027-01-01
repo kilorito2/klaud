@@ -4,7 +4,7 @@ import { ESTADOS_CONECTOR } from './connectors.js';
 import { attempt, data, navigate, refresh, request } from './store.js';
 
 const porSuscripcion = () => data.variante !== 'distribuible' && data.suscripcion?.activa && (data.ajustes.modoAcceso ?? 'auto') !== 'api';
-const SIN_SUSCRIPCION = 'Hace falta tu suscripción: con clave de API, el chat usa solo los conectores que agregaste en Clawst.';
+const SIN_SUSCRIPCION = 'Hace falta tu suscripción: con clave de API, el chat usa solo los conectores que agregaste en Klaud.';
 
 export const enElChat = (clave, id) => (data.ajustes[clave] ?? []).includes(id);
 
@@ -45,7 +45,7 @@ function menuConectores(repintar) {
   const perdidos = cuenta?.lista ? (data.ajustes.chatConectores ?? []).filter((id) => !cuenta.lista.some(({ nombre }) => nombre === id)).map((nombre) => ({ nombre, estado: 'failed', herramientas: [] })) : [];
   return [
     { label: 'Conectores', back: true, icon: 'flecha-izq' },
-    ...(propios.length ? [{ heading: 'En Clawst' }, ...propios.map(({ nombre, estado, herramientas }) => ({
+    ...(propios.length ? [{ heading: 'En Klaud' }, ...propios.map(({ nombre, estado, herramientas }) => ({
       label: nombre, propio: true, checked: estado !== 'detenido', mantener: true,
       detail: estado === 'lista' ? `${herramientas.length} herramientas` : ESTADOS_CONECTOR[estado] ?? estado,
       action: async () => { await attempt('conectores:alternar', { nombre, activo: estado === 'detenido' }); await refresh(); },

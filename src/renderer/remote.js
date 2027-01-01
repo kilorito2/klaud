@@ -113,7 +113,7 @@ export async function openRemote({ carpeta = '' } = {}) {
       avisoConfianza.replaceChildren(
         h('b', {}, 'Claude Code todavía no confía en esta carpeta'),
         h('span', {}, 'Por seguridad, la primera vez Claude Code pide confirmar la carpeta en su propia terminal. ' +
-          'Escribí claude en una terminal dentro de la carpeta y aceptá el diálogo; Clawst lo detecta solo.'),
+          'Escribí claude en una terminal dentro de la carpeta y aceptá el diálogo; Klaud lo detecta solo.'),
         h('div', { class: 'remote-actions' },
           h('button', { class: 'btn-quiet', onclick: () => comprobarConfianza(true) }, 'Comprobar de nuevo'),
         ),
@@ -172,7 +172,7 @@ export async function openRemote({ carpeta = '' } = {}) {
       const acciones = [
         s.url && h('button', { class: 'btn-light', onclick: () => abrirUrl(s.url) }, icon('web'), h('span', {}, 'Abrir en claude.ai/code')),
         s.url && iconButton('copiar', 'Copiar enlace', (event) => copyText(s.url, event.currentTarget)),
-        s.sessionId && h('button', { class: 'btn-quiet', onclick: () => abrirEnRusty(s) }, 'Abrir en Clawst'),
+        s.sessionId && h('button', { class: 'btn-quiet', onclick: () => abrirEnRusty(s) }, 'Abrir en Klaud'),
       ];
       return h(
         'article',
@@ -191,7 +191,7 @@ export async function openRemote({ carpeta = '' } = {}) {
     const { terminales = [] } = estado;
     listaTerminales.replaceChildren(...[
       ...terminales.map((t) => h('p', { class: 'hint' },
-        `«${t.nombre}» está abierta en ${t.carpeta} y se maneja desde Clawst. Para seguirla también desde el celular, escribí /remote-control en esa terminal.`)),
+        `«${t.nombre}» está abierta en ${t.carpeta} y se maneja desde Klaud. Para seguirla también desde el celular, escribí /remote-control en esa terminal.`)),
     ].filter(Boolean));
   }
 
@@ -329,11 +329,11 @@ export async function openRemote({ carpeta = '' } = {}) {
     h('h3', {}, 'Sesiones activas en este equipo'),
     listaSesiones,
     listaTerminales,
-    h('label', { class: 'remote-check' }, abrirCheck, h('span', {}, 'Abrir en Clawst cada sesión que inicie en una terminal')),
-    h('label', { class: 'remote-check' }, despiertaCheck, h('span', {}, 'No dejar que la computadora se suspenda mientras haya una sesión remota (y Clawst esté abierto)')),
+    h('label', { class: 'remote-check' }, abrirCheck, h('span', {}, 'Abrir en Klaud cada sesión que inicie en una terminal')),
+    h('label', { class: 'remote-check' }, despiertaCheck, h('span', {}, 'No dejar que la computadora se suspenda mientras haya una sesión remota (y Klaud esté abierto)')),
     h('details', { class: 'remote-servidor', open: (estado.servidores ?? []).length > 0 },
       h('summary', {}, 'Avanzado: servidor en segundo plano'),
-      h('p', { class: 'hint' }, 'Sin terminal: espera pedidos desde claude.ai/code o el celular. Se detiene al cerrar Clawst.'),
+      h('p', { class: 'hint' }, 'Sin terminal: espera pedidos desde claude.ai/code o el celular. Se detiene al cerrar Klaud.'),
       formulario,
       listaServidores),
   ];

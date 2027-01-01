@@ -133,7 +133,7 @@ function armar(id, { carpeta, conexion, dejarPasar }) {
   return una;
 }
 
-// Muestra en `cuerpo` la terminal de `id`. `dejarPasar(event)`: los atajos que siguen siendo de Clawst.
+// Muestra en `cuerpo` la terminal de `id`. `dejarPasar(event)`: los atajos que siguen siendo de Klaud.
 export async function mostrarTerminal(cuerpo, { id, textoFin, ...datos }) {
   let una = armadas.get(id);
   const nueva = !una;

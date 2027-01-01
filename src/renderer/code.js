@@ -210,7 +210,7 @@ function updateComposer() {
   const modo = PERMISOS.find(([id]) => id === permisos()) ?? PERMISOS[0];
   box.querySelector('#code-perm-opt span').textContent = modo[1];
   const p = prefs();
-  // En una terminal manda lo que usó en su última respuesta, no lo elegido en Clawst.
+  // En una terminal manda lo que usó en su última respuesta, no lo elegido en Klaud.
   const { modelo: modeloVisible, esfuerzo: esfuerzoVisible } = estadoModelo();
   const modelo = box.querySelector('#code-model-opt');
   modelo.style.visibility = viva && !modeloVisible ? 'hidden' : '';
@@ -815,7 +815,7 @@ function marcaSesion(sesion) {
 /* ---------- Filtro de la lista ---------- */
 
 const LISTA_GUARDADA = 'rusty.sesiones.lista';
-// Cómo se agrupa y ordena queda guardado; los filtros no, para que al abrir Clawst no falten sesiones.
+// Cómo se agrupa y ordena queda guardado; los filtros no, para que al abrir Klaud no falten sesiones.
 const verLista = { agrupar: 'nada', orden: 'actividad', ...JSON.parse(localStorage.getItem(LISTA_GUARDADA) ?? '{}') };
 let filtro = { ...VACIO };
 const ESTADOS_FILTRO = [['activas', 'Activas'], ['trabajando', 'Trabajando'], ['espera', 'Esperan tu permiso'], ['sin-nube', 'Sin conexión con la nube'], ['cerradas', 'Cerradas'], ['sinleer', 'Sin leer']];
@@ -1057,7 +1057,7 @@ function menuCarpetas() {
   return [
     { buscar: 'Buscar carpetas' },
     { heading: actual ? `Sesión en ${base(actualCarpeta)}` : 'Recientes' },
-    { label: 'Empezar desde cero', detail: 'Claude trabaja en una carpeta nueva, dentro de Clawst en tu carpeta personal', icon: 'mas', checked: !actual && !carpetaElegida(), action: () => { carpetaNueva = ''; if (actual) showHome(); updateComposer(); } },
+    { label: 'Empezar desde cero', detail: 'Claude trabaja en una carpeta nueva, dentro de Klaud en tu carpeta personal', icon: 'mas', checked: !actual && !carpetaElegida(), action: () => { carpetaNueva = ''; if (actual) showHome(); updateComposer(); } },
     ...(actual ? [{ label: `Nueva sesión en ${base(actualCarpeta)}`, icon: 'mas', action: () => nuevaSesionEn(actualCarpeta) }] : []),
     ...recientes,
     'hr',
@@ -1334,7 +1334,7 @@ async function pintarCambios(cuerpo) {
   ].filter(Boolean));
 }
 
-// Los atajos que siguen siendo de Clawst con el foco en la terminal; el resto le llega al programa.
+// Los atajos que siguen siendo de Klaud con el foco en la terminal; el resto le llega al programa.
 const DE_RUSTY = ['terminal', 'cerrar-panel', 'cambios', 'archivos', 'navegador'];
 function dejarPasar(event) {
   const pulsado = atajoDe(event);
@@ -1347,7 +1347,7 @@ async function pintarTerminal(cuerpo) {
   await mostrarTerminal(cuerpo, { id: idTerminal(), carpeta, dejarPasar, textoFin: () => t('La terminal se cerró. Presioná Enter para abrir otra.') });
 }
 
-// Navegador integrado: una vista aislada, sin acceso a Clawst. main.js decide qué cookies conserva.
+// Navegador integrado: una vista aislada, sin acceso a Klaud. main.js decide qué cookies conserva.
 // Cada sesión tiene la suya, y sigue viva fuera de la pantalla: Claude puede usarla aunque se esté
 // viendo otra cosa. Moverla en la página la recargaría, así que se ubica encima del panel.
 const navegadores = new Map(); // id de sesión → { marco, url, error }

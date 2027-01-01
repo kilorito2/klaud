@@ -1,5 +1,5 @@
 // Notificaciones de Windows: banner, insignia en la barra de tareas y parpadeo del icono.
-// Solo aparecen cuando no estás mirando Clawst; al tocarlas se abre lo que avisan.
+// Solo aparecen cuando no estás mirando Klaud; al tocarlas se abre lo que avisan.
 const { app, Notification, nativeImage } = require('electron');
 const fs = require('node:fs');
 const datos = require('./datos');
@@ -55,7 +55,7 @@ function enSilencio(ajustes, ahora = new Date()) {
 // `destino`: { chatId } o { sesionId }. Devuelve cómo se avisó (o null si no hacía falta).
 function notificar({ clase, titulo, cuerpo, destino = {}, siempre = false }) {
   titulo = idioma.t(titulo);
-  // Lo que dijo Claude no se toca; los avisos de Clawst sí se traducen.
+  // Lo que dijo Claude no se toca; los avisos de Klaud sí se traducen.
   cuerpo = clase === 'completada' ? idioma.exacto(cuerpo) : idioma.t(cuerpo);
   const ajustes = datos.verAjustes();
   const nivel = ajustes[AJUSTE[clase]] ?? 'banner';

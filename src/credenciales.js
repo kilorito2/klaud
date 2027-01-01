@@ -1,5 +1,5 @@
 // Almacén de credenciales: cada una sirve para un solo sitio. El valor se cifra con la cuenta de
-// Windows y Claude nunca lo ve: pide una acción, la persona la aprueba y Clawst agrega la credencial.
+// Windows y Claude nunca lo ve: pide una acción, la persona la aprueba y Klaud agrega la credencial.
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const datos = require('./datos');
@@ -161,7 +161,7 @@ const sitios = () => ver().map(({ nombre, origen, tipo }) => `${nombre} → ${or
 // Herramienta para los chats.
 const herramientas = ({ preguntar, senal }) => (ver().length ? [{
   name: 'pedir_con_credencial',
-  description: `Hace un pedido HTTP a un sitio con la credencial que la persona guardó para él. Clawst la agrega: tú nunca la ves ni debes pedirla. La persona aprueba cada uso. Guardadas: ${sitios()}.`,
+  description: `Hace un pedido HTTP a un sitio con la credencial que la persona guardó para él. Klaud la agrega: tú nunca la ves ni debes pedirla. La persona aprueba cada uso. Guardadas: ${sitios()}.`,
   input_schema: {
     type: 'object',
     properties: {
@@ -180,7 +180,7 @@ const herramientas = ({ preguntar, senal }) => (ver().length ? [{
 const SERVIDOR = 'rusty_credenciales';
 function servidor({ sdk, z, preguntar, senal }) {
   return sdk.createSdkMcpServer({ name: SERVIDOR, version: '1.0.0', tools: [
-    sdk.tool('http_request', `Make an HTTP request to a site with the credential the user stored for it. Clawst adds the credential: you never see it and must not ask for it. The user approves its use. Stored: ${sitios()}.`, {
+    sdk.tool('http_request', `Make an HTTP request to a site with the credential the user stored for it. Klaud adds the credential: you never see it and must not ask for it. The user approves its use. Stored: ${sitios()}.`, {
       url: z.string(), metodo: z.enum(METODOS).optional().describe('HTTP method, GET by default'), cuerpo: z.string().optional().describe('Request body'),
       cabeceras: z.string().optional().describe('Other headers as a JSON object, without credentials'), credencial: z.string().optional().describe('Credential name, if the site has several'),
     }, async (entrada) => {

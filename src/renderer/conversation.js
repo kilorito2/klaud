@@ -183,7 +183,7 @@ const valorar = (message, index, valor, nombre) => h('button', {
 }, icon(valor));
 
 function createUser(message, index) {
-  // Lo que pidió Clawst a la hora programada no lo escribió la persona: se ve como un separador.
+  // Lo que pidió Klaud a la hora programada no lo escribió la persona: se ve como un separador.
   if (message.interno) return h('article', { class: 'message interno' }, h('span', {}, INTERNOS[message.interno] ?? 'Automático'));
   const copyButton = iconButton('copiar', 'Copiar', () => copyText(message.texto, copyButton));
   const element = h(

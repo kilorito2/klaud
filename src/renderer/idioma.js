@@ -37,7 +37,7 @@ function recorrer(raiz) {
   }
 }
 
-// El mate de Clawst, para la edición que no lleva las marcas de Anthropic.
+// El mate de Klaud, para la edición que no lleva las marcas de Anthropic.
 const LOGO = 'M8.500 10.500h16l-.5 3h-15zM10 13.500c0 3.500-3.500 5-3.500 10c0 5 4 8 10 8s10-3 10-8c0-5-3.500-6.500-3.500-10M17.500 10.500l4-7 6.500-1';
 
 export async function fijarIdioma(id, { marcaPropia = false } = {}) {

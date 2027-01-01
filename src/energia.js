@@ -1,4 +1,4 @@
-// Evita que la computadora se suspenda sola: siempre que Clawst esté abierto, o solo mientras
+// Evita que la computadora se suspenda sola: siempre que Klaud esté abierto, o solo mientras
 // Claude trabaja. La pantalla se puede apagar igual, y cerrar la tapa siempre suspende.
 const { powerMonitor, powerSaveBlocker } = require('electron');
 

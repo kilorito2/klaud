@@ -1,4 +1,4 @@
-// Plugins: conectores, plugins y Skills de Claude Code, y las herramientas de Clawst. Muestra lo que
+// Plugins: conectores, plugins y Skills de Claude Code, y las herramientas de Klaud. Muestra lo que
 // hay de verdad en esta computadora y en la cuenta, y el catálogo de los marketplaces agregados.
 import { enElChat, elegirParaChat } from './elegidos.js';
 import { accionesConector, agregarConector, CONECTORES_CONOCIDOS, editarMcp, ESTADOS_CONECTOR, sumarConector } from './connectors.js';
@@ -196,7 +196,7 @@ const faltaIngresar = (plugin) => deEste(plugin).filter(({ estado }) => estado =
 async function conectar({ clave, nombre }) {
   conectando = clave;
   llego();
-  toast('Terminá de iniciar sesión en tu navegador. Después volvé a Clawst.');
+  toast('Terminá de iniciar sesión en tu navegador. Después volvé a Klaud.');
   const lista = await attempt('plugins:conectar', clave);
   if (conectando === clave) conectando = null;
   if (lista) { dePlugins = lista; toast(`${nombre} quedó conectado. Se usa en las sesiones de Code nuevas.`); }
@@ -270,7 +270,7 @@ const conocidos = () => {
 const filaConocido = (conector) => filaPlugin({
   nombre: conector.nombre, imagen: logoDeSitio(conector.url), descripcion: conector.descripcion, clase: 'del-catalogo', sub: partes('Conector', propio(lugarDe(conector))),
   acciones: [iconButton('mas', `Agregar ${conector.nombre}`, async () => {
-    const aceptado = await confirmDialog(`Agregar ${conector.nombre}`, `Clawst se va a conectar a ${lugarDe(conector)}. ${conector.sinSesion ? 'No pide iniciar sesión.' : 'Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.'}`, 'Agregar');
+    const aceptado = await confirmDialog(`Agregar ${conector.nombre}`, `Klaud se va a conectar a ${lugarDe(conector)}. ${conector.sinSesion ? 'No pide iniciar sesión.' : 'Se abre tu navegador para que inicies sesión y elijas a qué puede entrar.'}`, 'Agregar');
     if (aceptado) sumarConector({ nombre: conector.nombre, url: conector.url }).catch((error) => toast(error.message));
   }, 'icon-btn plug-sumar')],
 });

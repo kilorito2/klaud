@@ -210,7 +210,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
             { id: 'aceleracion', label: 'Aceleración de hardware', type: 'checkbox', checked: true, click: ordenar('aceleracion') },
             separador,
             { label: 'Importar sesiones de la CLI de Claude Code…', click: ordenar('importar-cli') },
-            { label: 'Reiniciar Clawst', click: reiniciar },
+            { label: 'Reiniciar Klaud', click: reiniciar },
             { label: 'Borrar caché y reiniciar', click: ordenar('limpiar-cache') },
           ],
         },
@@ -223,7 +223,7 @@ function crearMenu({ nuevaVentana, cambiarZoom, mostrarPrincipal }) {
         { label: 'Términos del servicio', click: () => abrirExterna('https://www.anthropic.com/legal/consumer-terms') },
         separador,
         { label: 'Buscar actualizaciones…', click: ordenar('buscar-actualizaciones') },
-        { label: 'Acerca de Clawst', click: (_item, win) => acerca.abrir(win) },
+        { label: 'Acerca de Klaud', click: (_item, win) => acerca.abrir(win) },
       ],
     },
   ];

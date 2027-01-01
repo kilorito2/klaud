@@ -59,7 +59,7 @@ function sumar(cambios, idHerramienta, resultado, diff = null) {
   return cambios;
 }
 
-// En las sesiones de Clawst el diff se guarda con la respuesta, con tope.
+// En las sesiones de Klaud el diff se guarda con la respuesta, con tope.
 function sumarGuardando(cambios, idHerramienta, resultado) {
   return sumar(cambios, idHerramienta, resultado, (archivo, texto) => {
     const usado = (cambios?.archivos ?? []).reduce((suma, { diff }) => suma + (diff?.length ?? 0), 0);

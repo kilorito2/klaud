@@ -26,12 +26,12 @@
 }
 
 @font-face {
-  font-family: 'Clawst Bloques';
+  font-family: 'Klaud Bloques';
   src: url('assets/fonts/rusty-bloques-400.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Clawst Bloques';
+  font-family: 'Klaud Bloques';
   font-weight: 700;
   src: url('assets/fonts/rusty-bloques-700.woff2') format('woff2');
 }
@@ -3670,7 +3670,7 @@ button.plug-nombre:hover {
    ====================================================================== */
 
 /* En Code la barra oficial conserva «Crear» y muestra solo Recientes debajo; las filas
-   extra de Clawst (Control remoto, Nueva sesión, Carpetas) siguen accesibles desde el
+   extra de Klaud (Control remoto, Nueva sesión, Carpetas) siguen accesibles desde el
    menú, el compositor y Configuración, pero no se muestran en la barra. */
 [data-modo='code'] #btn-remote,
 [data-modo='code'] #btn-code-new,
@@ -9221,7 +9221,7 @@ body { letter-spacing: var(--letra-espacio, normal); }
 :is(.letra-ficha, .fondo-ficha)[aria-pressed='true'] { border-color: var(--novedad); box-shadow: 0 0 0 1px var(--novedad); }
 .letra-muestra { display: grid; place-items: center; height: 46px; border-radius: 7px; background: var(--cfg-input-bg); font-size: 18px; letter-spacing: 0; text-shadow: none; }
 .letra-clasica .letra-muestra { font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
-.letra-bloques .letra-muestra { font-family: 'Clawst Bloques'; font-size: 20px; text-shadow: 2px 2px 0 rgb(0 0 0 / 0.5); }
+.letra-bloques .letra-muestra { font-family: 'Klaud Bloques'; font-size: 20px; text-shadow: 2px 2px 0 rgb(0 0 0 / 0.5); }
 .letra-libro .letra-muestra { font-family: 'Newsreader', Georgia, serif; font-size: 20px; }
 .letra-consola .letra-muestra { color: #7fcf8a; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 15px; }
 .letra-mano .letra-muestra { font-family: 'Segoe Print', 'Comic Sans MS', cursive; font-size: 15px; }

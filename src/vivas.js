@@ -1,5 +1,5 @@
 // Terminales en vivo: cuando alguien escribe `claude` en cualquier terminal, la sesión aparece
-// en Clawst, se sigue en tiempo real (leyendo la transcripción que escribe Claude Code) y se
+// en Klaud, se sigue en tiempo real (leyendo la transcripción que escribe Claude Code) y se
 // maneja desde acá: lo que se envía se teclea en esa misma terminal, no en una copia.
 const adjuntosCode = require('./adjuntos-code');
 const codigo = require('./codigo');
@@ -7,7 +7,7 @@ const remoto = require('./remoto');
 const { escribirEnConsola } = require('./terminal');
 
 const RITMO = 1000;
-// sessionId → { pid, id (sesión de Clawst), firma, proxima }
+// sessionId → { pid, id (sesión de Klaud), firma, proxima }
 const vivas = new Map();
 let alAbrir = () => {};
 let avisarCambio = () => {};
@@ -54,7 +54,7 @@ function revisar({ inicial = false } = {}) {
     if (!viva) {
       viva = { pid: s.pid, id: codigo.vincularViva(s), firma: '', proxima: 0 };
       vivas.set(sessionId, viva);
-      // Las que ya estaban abiertas al iniciar Clawst solo se listan.
+      // Las que ya estaban abiertas al iniciar Klaud solo se listan.
       if (!inicial && remoto.ver().prefs.abrirTerminales) alAbrir(viva.id);
       cambio = true;
     }
@@ -76,7 +76,7 @@ function buscar(id) {
   const [sessionId, viva] = [...vivas].find(([, v]) => v.id === id) ?? [];
   // Se vuelve a leer el registro: el estado pudo cambiar desde la última revisión.
   const actual = viva && registradas().find((s) => s.sessionId === sessionId && s.pid === viva.pid);
-  if (!actual) throw new Error('Esa terminal ya se cerró. Volvé a enviar el mensaje para seguir la conversación en Clawst.');
+  if (!actual) throw new Error('Esa terminal ya se cerró. Volvé a enviar el mensaje para seguir la conversación en Klaud.');
   return actual;
 }
 
@@ -123,7 +123,7 @@ function ajustar({ id, ...cambios }) {
     if (actual.estado === 'busy' || pregunta(actual)) throw new Error('La terminal está ocupada. Probá cuando termine.');
     await escribirEnConsola(actual.pid, { texto: comando, tecla: 'enter', apartar: true });
     if (!comando.startsWith('/model')) return true;
-    // Con la conversación empezada, `/model` pide confirmar: ya se eligió en Clawst.
+    // Con la conversación empezada, `/model` pide confirmar: ya se eligió en Klaud.
     for (let i = 0; i < 10; i += 1) {
       await new Promise((listo) => { setTimeout(listo, 250); });
       const { estado, esperando } = buscar(id);

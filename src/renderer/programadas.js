@@ -77,7 +77,7 @@ export function tareaDialog(tarea, plantilla) {
   const secciones = {
     general: ['General', [
       h('label', {}, h('span', {}, 'Proyecto'), proyecto),
-      h('p', { class: 'hint' }, 'Requiere esta computadora: la tarea corre con Clawst abierto o en la bandeja. Si a la hora indicada está cerrado, corre una vez al abrirlo.'),
+      h('p', { class: 'hint' }, 'Requiere esta computadora: la tarea corre con Klaud abierto o en la bandeja. Si a la hora indicada está cerrado, corre una vez al abrirlo.'),
       data.variante !== 'distribuible' && h('p', { class: 'hint' }, 'Para que corra en la nube o sobre un repositorio, creala en claude.ai/code.'),
     ]],
     conectores: ['Conectores', disponibles.length
@@ -85,7 +85,7 @@ export function tareaDialog(tarea, plantilla) {
       : [h('p', { class: 'hint' }, 'No hay conectores en uso. Se agregan en Plugins.')]],
     avisos: ['Notificaciones', [
       h('label', { class: 'tarea-avisar' }, h('span', {}, 'Avisarme cuando esta tarea termine', h('small', {}, 'Con una notificación de Windows. Si falla, te avisa igual.')), avisar),
-      h('p', { class: 'hint' }, 'Clawst no manda correos ni avisos al teléfono o a Slack.'),
+      h('p', { class: 'hint' }, 'Klaud no manda correos ni avisos al teléfono o a Slack.'),
     ]],
   };
   const cuerpoAvanzado = h('div', { class: 'tarea-seccion' });
@@ -144,11 +144,11 @@ export function programadasPage(id) {
   return [
     head(
       'Programadas',
-      'Pedidos que Clawst envía solo a la hora indicada, mientras la aplicación esté abierta.',
+      'Pedidos que Klaud envía solo a la hora indicada, mientras la aplicación esté abierta.',
       crear,
     ),
     tareas.length === 0
-      ? empty('Todavía no tienes tareas programadas. Crea una para que Clawst trabaje por su cuenta.')
+      ? empty('Todavía no tienes tareas programadas. Crea una para que Klaud trabaje por su cuenta.')
       : h(
           'div',
           { class: 'task-list' },

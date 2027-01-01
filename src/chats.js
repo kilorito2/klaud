@@ -496,7 +496,7 @@ function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal, modo
   });
 }
 
-// Los conectores de Clawst, sin los que una tarea dejó afuera.
+// Los conectores de Klaud, sin los que una tarea dejó afuera.
 function sinLos(nombres) {
   if (!nombres?.length) return conectores;
   return Object.create(conectores, { herramientas: { value: () => conectores.herramientas().filter(({ servidor }) => !nombres.includes(servidor)) } });
@@ -861,7 +861,7 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
 
   // En la edición para distribuir, lo que depende de la suscripción no se puede pedir.
   const soloPersonal = (accion) => (...valores) => {
-    if (variante.distribuible) throw new Error('Esta edición de Clawst usa solo la clave de la API de Claude.');
+    if (variante.distribuible) throw new Error('Esta edición de Klaud usa solo la clave de la API de Claude.');
     return accion(...valores);
   };
 
