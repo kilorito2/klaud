@@ -844,6 +844,48 @@ describe('contexto y modelo en Code', () => {
   });
 });
 
+describe('archivos que cambió cada respuesta', () => {
+  const cambios = pedir('../src/cambios-turno.js');
+  const trozo = (...lines) => ({ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines });
+  const linea = (objeto) => `${JSON.stringify(objeto)}\n`;
+  const persona = (content, extra) => linea({ type: 'user', message: { role: 'user', content }, ...extra });
+  const hizo = (id, toolUseResult) => linea({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, toolUseResult });
+  const mensaje = (...ids) => ({ rol: 'assistant', bloques: ids.map((id) => ({ t: 'herramienta', id })) });
+
+  test('suma todas las ediciones, también a través de una compactación, y no mezcla respuestas', () => {
+    const archivo = join(base, 'turnos.jsonl');
+    writeFileSync(archivo, persona('primero')
+      + hizo('a', { filePath: 'C:/p/uno.js', structuredPatch: [trozo('-x', '+y', ' z')] })
+      + persona('resumen interno', { isCompactSummary: true })
+      + hizo('b', { bashEditDiff: { files: [{ filePath: 'C:\\p\\uno.js', hunks: [trozo('+1', '+2')] }], changedFiles: ['C:\\p\\uno.js', 'C:\\p\\foto.png'], moreFiles: 1 } })
+      + hizo('b', { filePath: 'C:/p/uno.js', structuredPatch: [trozo('+repetida')] })
+      + persona('segundo')
+      + hizo('c', { type: 'create', filePath: 'C:/p/dos.js', content: 'uno\ndos\n', structuredPatch: [] })
+      + hizo('d', 'Error: no se pudo'));
+    const leer = () => cambios.anotar([{ rol: 'user' }, mensaje('a'), { rol: 'nota' }, mensaje('b'), { rol: 'user' }, mensaje('c', 'd')], archivo).map(({ cambios: c }) => c && [c.total, c.mas, c.menos]);
+    assert.deepEqual(leer(), [undefined, undefined, undefined, [2, 3, 1], undefined, [1, 2, 0]]);
+    // Solo se lee lo nuevo, y una línea a medio escribir espera.
+    const nueva = hizo('e', { filePath: 'C:/p/dos.js', structuredPatch: [trozo('-dos')] });
+    writeFileSync(archivo, readFileSync(archivo, 'utf8') + nueva.slice(0, 40));
+    assert.deepEqual(leer().at(-1), [1, 2, 0]);
+    writeFileSync(archivo, readFileSync(archivo, 'utf8') + nueva.slice(40));
+    assert.deepEqual(leer().at(-1), [1, 2, 1]);
+    assert.match(cambios.diffDe(archivo, 'a', 'C:\\p\\uno.js').diff, /-x\n\+y\n z\n@@ .* @@\n\+1\n\+2\n$/);
+    assert.equal(cambios.diffDe(archivo, 'a', 'C:\\p\\foto.png'), null, 'sin líneas no hay diff');
+    assert.ok(!cambios.diffDe(archivo, 'a', 'C:\\p\\dos.js'), 'otra respuesta');
+  });
+
+  test('en las sesiones de Rusty el diff se guarda con tope y no viaja a la ventana', () => {
+    let suma;
+    suma = cambios.sumarGuardando(suma, 'a', { type: 'create', filePath: '/home/x/A.js', content: 'hola\n', structuredPatch: [] });
+    suma = cambios.sumarGuardando(suma, 'b', { filePath: '/home/x/a.js', structuredPatch: [trozo(`+${'x'.repeat(90_000)}`)] });
+    assert.equal(suma.total, 2, 'en Linux las mayúsculas distinguen');
+    assert.deepEqual([suma.archivos[1].diff.length, suma.archivos[1].cortado], [60_000, true]);
+    assert.deepEqual(cambios.visibles(suma).archivos, [{ ruta: '/home/x/A.js', nuevo: true, mas: 1, menos: 0 }, { ruta: '/home/x/a.js', mas: 1, menos: 0 }]);
+    assert.equal(cambios.sumarGuardando(undefined, 'c', { stdout: 'nada' }), undefined);
+  });
+});
+
 describe('cambios y terminal de Code', () => {
   const codigo = pedir('../src/codigo.js');
   const consola = pedir('../src/consola.js');

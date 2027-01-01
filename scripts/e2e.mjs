@@ -889,7 +889,7 @@ try {
     pid: process.pid, sessionId: idViva, cwd: espacio, startedAt: Date.now(), kind: 'interactive', entrypoint: 'cli',
     name: 'proyecto-7f', status: 'idle', bridgeSessionId: 'session_viva1', ...extra,
   }));
-  const anotar = (type, content) => appendFileSync(transcripcion, `${JSON.stringify({ type, sessionId: idViva, cwd: espacio, message: { role: type, content } })}\n`);
+  const anotar = (type, content) => appendFileSync(transcripcion, `${JSON.stringify({ type, timestamp: new Date().toISOString(), sessionId: idViva, cwd: espacio, message: { role: type, content } })}\n`);
   const enPantalla = (texto) => page.eval(`document.querySelector('#code-messages').innerText.includes(${JSON.stringify(texto)})`);
   const tira = () => page.eval(`document.querySelector('.code-viva:not([hidden])')?.innerText ?? ''`);
   const enVivo = () => page.eval(`document.querySelector('#code-viva-opt').hidden ? '' : document.querySelector('#code-viva-opt').innerText.trim()`);
@@ -918,6 +918,11 @@ try {
   const suelto = (objeto) => appendFileSync(transcripcion, `${JSON.stringify({ sessionId: idViva, ...objeto })}\n`);
   suelto({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'auto', preTokens: 366_100, postTokens: 40_000 } });
   suelto({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'RESUMEN INTERNO' } });
+  anotar('assistant', [{ type: 'tool_use', id: 't0', name: 'Bash', input: { command: 'npm test', description: 'Probar todo' } }]);
+  await until('lo que está haciendo y hace cuánto', () => page.eval(`/^Ejecutando un comando\\s+\\d+s$/.test(document.querySelector('#code-messages .step.vivo summary')?.innerText.trim() ?? '')`), 10_000);
+  await foto(page, '13a-paso-en-curso');
+  suelto({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't0', content: 'ok' }] } });
+  await until('el renglón queda con la descripción del comando', () => page.eval(`[...document.querySelectorAll('#code-messages .step summary')].some((x) => x.innerText.trim() === 'Probar todo')`), 10_000);
   await until('compactada y trabajando: todavía sin número', async () => (await cuadro()).uso === 'Contexto: recién compactado', 10_000);
   registrar({ status: 'idle', name: 'Saludo inicial' });
   await until('límite deducido de la terminal', async () => (await cuadro()).uso === 'Contexto: 8% usado', 10_000);
@@ -934,6 +939,7 @@ try {
   // La terminal sigue trabajando y vuelve a pedir la herramienta.
   anotar('assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]);
   registrar({ status: 'waiting', waitingFor: 'permission prompt', name: 'Saludo inicial' });
+  assert.equal(await page.eval(`document.querySelectorAll('#code-messages .step.vivo').length`), 0, 'Esperando un permiso no corre nada');
   await until('permiso visible con lo que se aprueba', async () => { const t = await tira(); return t.includes('Bash') && t.includes('npm test') && t.includes('Permitir') && t.includes('Rechazar'); }, 10_000);
   await foto(page, '13-terminal-en-vivo');
   const vivaId = (await page.ipcResultado('codigo:todo')).sesiones.find((x) => x.viva).id;
@@ -942,6 +948,25 @@ try {
   // Dos herramientas pendientes: no se sabe cuál se aprueba, así que se manda a la terminal.
   anotar('assistant', [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'otro' } }]);
   await until('permiso ambiguo sin botones', async () => { const t = await tira(); return t.includes('contestá en la terminal') && !t.includes('Permitir'); }, 10_000);
+  // Los archivos que cambió se listan cuando termina, no mientras espera o trabaja.
+  const tarjeta = () => page.eval(`document.querySelector('#code-messages .hechos')?.innerText.replace(/\\s+/g, ' ').trim() ?? ''`);
+  const editado = (nombre, lines) => ({ filePath: join(espacio, nombre), hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 2, lines }] });
+  const hecho = (id, toolUseResult) => suelto({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, toolUseResult });
+  hecho('t1', { stdout: '', bashEditDiff: { files: ['uno.js', 'dos.js', 'tres.js'].map((n) => editado(n, ['-viejo', `+nuevo de ${n}`, '+otra'])), changedFiles: [...['uno.js', 'dos.js', 'tres.js'].map((n) => join(espacio, n)), join(espacio, 'foto.png')], createdFiles: [join(espacio, 'foto.png')], moreFiles: 1 } });
+  hecho('t2', { filePath: join(espacio, 'uno.js').replaceAll('\\', '/'), structuredPatch: [{ oldStart: 9, oldLines: 0, newStart: 9, newLines: 1000, lines: Array.from({ length: 1000 }, (_, i) => `+linea ${i}`) }] });
+  anotar('assistant', [{ type: 'text', text: 'Quedaron los cambios.' }]);
+  await until('final en la terminal', () => enPantalla('Quedaron los cambios.'), 10_000);
+  assert.equal(await tarjeta(), '', 'Esperando un permiso todavía no terminó');
+  registrar({ status: 'idle', name: 'Saludo inicial' });
+  await until('archivos modificados', async () => (await tarjeta()) === 'Se modificaron 4 archivos +1.006 −3 uno.js +1.002 −1 dos.js +2 −1 tres.js +2 −1 Mostrar 1 más', 10_000).catch(async (error) => { throw new Error(`${error.message}: ${await tarjeta()}`); });
+  // Los pasos seguidos van en un solo renglón, con lo que editó cada uno adentro.
+  const renglones = () => page.eval(`[...document.querySelectorAll('#code-messages .step-body, #code-messages .message-body')].filter((x) => x.matches('.message-body')).flatMap((x) => [...x.children]).filter((x) => x.matches('.step')).map((x) => x.querySelector('summary').innerText.replace(/\\s+/g, ' ').trim())`);
+  assert.equal((await renglones()).at(-1), 'Editó 3 archivos +1.006 −3', JSON.stringify(await renglones()));
+  await page.click('.hechos-mas');
+  assert.match(await tarjeta(), /foto\.png Sin detalle Mostrar menos$/, 'Sin las líneas no se inventa un número');
+  await page.click('.hecho-detalle:nth-of-type(2) > summary');
+  await until('lo que cambió en el archivo', async () => (await tarjeta()).includes('-viejo +nuevo de dos.js +otra'), 10_000);
+  await foto(page, '13b-archivos-modificados');
   // Un menú abierto en la terminal (/model): se avisa y no se escribe, para no elegir una opción.
   registrar({ status: 'waiting', waitingFor: 'dialog open', name: 'Saludo inicial' });
   await until('menú abierto avisado', async () => (await tira()).includes('un menú con opciones'), 10_000);

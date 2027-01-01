@@ -200,7 +200,7 @@ if (args[0] === 'remote-control') {
 
   const evento = (event) => send({ type: 'stream_event', event, session_id: sessionId, parent_tool_use_id: null });
   const bloque = (id, content) => send({ type: 'assistant', parent_tool_use_id: null, message: { id, role: 'assistant', model: 'fake-model', content, usage: { input_tokens: 1000, cache_read_input_tokens: 49_000 } }, session_id: sessionId });
-  const resultado = (id, texto, falla = false) => send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: texto }], is_error: falla }] }, session_id: sessionId });
+  const resultado = (id, texto, falla = false, detalle = undefined) => send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: texto }], is_error: falla }] }, tool_use_result: detalle, session_id: sessionId });
 
   // Pedidos especiales de las pruebas; devuelven el texto final.
   async function especial(prompt) {
@@ -310,7 +310,7 @@ if (args[0] === 'remote-control') {
       evento({ type: 'content_block_stop', index: 0 });
       bloque('m2', [{ type: 'tool_use', id: 'tu_1', name: nombreHerramienta, input: entrada }]);
       await dormir(20);
-      resultado('tu_1', 'Contenido de nota.txt');
+      resultado('tu_1', 'Contenido de nota.txt', false, escribe ? { type: 'create', filePath: entrada.file_path, content: entrada.content, structuredPatch: [], originalFile: null } : undefined);
       await dormir(20);
       final = falla ? 'No pude completar la tarea.' : escribe ? `Listo. Mirá [la página](${process.env.PRUEBA_PAGINA ?? 'https://example.com'}).` : 'Hecho. Cambié el archivo.';
     }

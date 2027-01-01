@@ -457,9 +457,12 @@ try {
     await page.fill('#prompt-code', 'escribe el informe');
     await page.click('#code-send');
     await page.see('Informe de prueba terminado');
+    await until('archivo modificado', () => page.eval(`document.querySelector('.hechos')?.innerText.replace(/\\s+/g, ' ').trim() === 'Se modificó 1 archivo +1 −0 informe.md +1 −0'`));
+    await page.click('.hechos summary');
+    await until('líneas del archivo', () => page.eval(`document.querySelector('.hechos .mas')?.innerText === '+Informe de prueba terminado'`));
     await foto('code-archivo');
     const { args, inicio } = JSON.parse(readFileSync(join(home, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
-    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { autoMemoryEnabled: false, disableWorkflows: true, switchModelsOnFlag: false, outputStyle: 'Pirata' });
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { bashEditDiffEnabled: true, autoMemoryEnabled: false, disableWorkflows: true, switchModelsOnFlag: false, outputStyle: 'Pirata' });
     assert.ok(inicio.promptSuggestions && inicio.appendSystemPrompt.includes('Comentá en voseo') && inicio.appendSystemPrompt.includes('sesión nueva'), JSON.stringify(inicio));
     await until('sugerencia', () => page.eval(`document.querySelector('#prompt-code').placeholder.startsWith('agregá una prueba')`));
     await page.eval(`document.querySelector('#prompt-code').focus()`);

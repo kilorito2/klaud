@@ -4,7 +4,7 @@ import { readFiles, recibirArchivos, verAdjunto, verPendientes } from './adjunto
 import { atajoDe, textoAtajo } from './atajos.js';
 import { conectarComandos } from './comandos.js';
 import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
-import { t } from './idioma.js';
+import { locale, t } from './idioma.js';
 import { renderMarkdown } from './markdown.js';
 import { abrirDividida } from './dividida.js';
 import { abrirMenuModelo, nombreModelo } from './modelo.js';
@@ -294,44 +294,175 @@ const vista = () => prefs().vista ?? 'normal';
 const VISTAS = [['normal', 'Normal'], ['enfoque', 'Enfoque'], ['pensamiento', 'Pensamiento'], ['detallada', 'Detallada']];
 let vistaPintada = null;
 
-function bloqueHerramienta(bloque) {
-  const nombre = String(bloque.nombre ?? 'herramienta');
-  const propia = /^mcp__(rusty_navegador|rusty_computadora|claude-in-chrome)__/.exec(nombre)?.[1];
-  const etiqueta = propia ? { rusty_navegador: 'Usó el navegador', rusty_computadora: 'Usó la computadora', 'claude-in-chrome': 'Usó Chrome' }[propia] : TOOL_LABELS[nombre.toLowerCase()] ?? `Usó ${nombre}`;
-  const detalle = bloque.resultado?.error ? 'Falló' : bloque.parcial || !bloque.resultado ? 'En curso…' : '';
-  const entrada = bloque.entrada && Object.keys(bloque.entrada).length ? JSON.stringify(bloque.entrada, null, 2) : '';
-  return h(
-    'details',
-    { class: 'step', open: vista() === 'detallada' },
-    h('summary', {}, icon('codigo'), h('span', { class: 'clip' }, etiqueta), detalle && h('span', { class: 'step-error' }, detalle)),
-    h(
-      'div',
-      { class: 'step-body' },
-      nombre && h('small', { class: 'tool-name' }, nombre),
-      entrada && h('pre', {}, entrada),
-      bloque.resultado?.salida && h('pre', {}, bloque.resultado.salida),
-      bloque.resultado?.error && h('p', {}, bloque.resultado.error),
-    ),
-  );
+// Lo que se abrió o cerró a mano se conserva mientras llega la respuesta.
+const pasosAbiertos = new Map(); // id del paso → abierto
+function plegable(id, clase, abierto, resumen, contenido) {
+  const cuerpo = h('div', { class: 'step-body' });
+  const paso = h('details', { class: `step ${clase}`, open: pasosAbiertos.get(id) ?? abierto }, h('summary', {}, resumen), cuerpo);
+  const llenar = () => { if (paso.open && !cuerpo.childElementCount) cuerpo.append(...contenido().filter(Boolean)); };
+  paso.addEventListener('toggle', () => { pasosAbiertos.set(id, paso.open); llenar(); });
+  llenar();
+  return paso;
 }
 
+function nombrePaso(nombre) {
+  const propia = /^mcp__(rusty_navegador|rusty_computadora|claude-in-chrome)__/.exec(nombre)?.[1];
+  return propia ? { rusty_navegador: 'Usó el navegador', rusty_computadora: 'Usó la computadora', 'claude-in-chrome': 'Usó Chrome' }[propia] : TOOL_LABELS[nombre.toLowerCase()] ?? `Usó ${nombre}`;
+}
+
+const detalleHerramienta = (bloque) => {
+  const entrada = bloque.entrada && Object.keys(bloque.entrada).length ? JSON.stringify(bloque.entrada, null, 2) : '';
+  return [
+    bloque.nombre && h('small', { class: 'tool-name' }, bloque.nombre),
+    entrada && h('pre', {}, entrada),
+    bloque.resultado?.salida && h('pre', {}, bloque.resultado.salida),
+    bloque.resultado?.error && h('p', {}, bloque.resultado.error),
+  ];
+};
+
+// Cada clase de paso: en pasado, uno y varios; en curso, uno y varios.
+const CLASES_PASO = {
+  editar: ['editó un archivo', (n) => `editó ${n} archivos`, 'Editando un archivo', (n) => `Editando ${n} archivos`],
+  leer: ['leyó un archivo', (n) => `leyó ${n} archivos`, 'Leyendo un archivo', (n) => `Leyendo ${n} archivos`],
+  buscar: ['buscó en los archivos', (n) => `buscó ${n} veces en los archivos`, 'Buscando en los archivos', () => 'Buscando en los archivos'],
+  comando: ['ejecutó un comando', (n) => `ejecutó ${n} comandos`, 'Ejecutando un comando', (n) => `Ejecutando ${n} comandos`],
+  web: ['consultó la web', (n) => `consultó la web ${n} veces`, 'Consultando la web', () => 'Consultando la web'],
+  agente: ['usó un subagente', (n) => `usó ${n} subagentes`, 'Trabajando con un subagente', (n) => `Trabajando con ${n} subagentes`],
+  otra: ['usó una herramienta', (n) => `usó ${n} herramientas`, 'Usando una herramienta', (n) => `Usando ${n} herramientas`],
+};
+const CLASE_DE = {
+  edit: 'editar', write: 'editar', multiedit: 'editar', notebookedit: 'editar', read: 'leer', grep: 'buscar', glob: 'buscar', ls: 'buscar',
+  bash: 'comando', powershell: 'comando', websearch: 'web', webfetch: 'web', task: 'agente', agent: 'agente',
+};
+const claseDe = ({ nombre }) => CLASE_DE[String(nombre).toLowerCase()] ?? 'otra';
+const enFrase = (partes) => { const frase = partes.join(', '); return frase.charAt(0).toUpperCase() + frase.slice(1); };
+const contar = (clase, n, enMarcha) => { const [uno, varios, haciendo, haciendoVarios] = CLASES_PASO[clase]; return t(enMarcha ? (n === 1 ? haciendo : haciendoVarios(n)) : n === 1 ? uno : varios(n)); };
+
+// «Editó 3 archivos, ejecutó un comando». Un comando que editó archivos cuenta como edición.
+function frasePasos(herramientas) {
+  const cuenta = {};
+  const editados = new Set();
+  for (const bloque of herramientas) {
+    const clase = bloque.hecho ? 'editar' : claseDe(bloque);
+    if (clase === 'editar') for (const ruta of bloque.hecho?.archivos ?? [bloque.entrada?.file_path ?? bloque.entrada?.notebook_path ?? bloque.id]) editados.add(ruta);
+    else cuenta[clase] = (cuenta[clase] ?? 0) + 1;
+  }
+  if (editados.size) cuenta.editar = editados.size;
+  return enFrase(Object.keys(CLASES_PASO).filter((clase) => cuenta[clase]).map((clase) => contar(clase, cuenta[clase])));
+}
+
+// Lo que pasó desde que se mandó el mensaje.
+function hace(desde) {
+  const s = Math.max(0, Math.floor((Date.now() - desde) / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}min ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}min`;
+}
+const puntos = () => h('span', { class: 'puntos-vivos', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+const tiempoVivo = () => { const desde = actual?.mensajes.findLast((m) => m.rol === 'user')?.hora; return desde && h('span', { class: 'tiempo-vivo', 'data-propio': '', 'data-desde': desde }, hace(desde)); };
+const trabajando = () => h('p', { class: 'working' }, puntos(), h('span', {}, 'Trabajando…'), tiempoVivo());
+setInterval(() => { for (const el of messagesEl.querySelectorAll('.tiempo-vivo')) el.textContent = hace(Number(el.dataset.desde)); }, 1000);
+
+// Los pasos seguidos van en un solo renglón; adentro está el detalle de cada uno.
+function grupoPasos(bloques, id, vivo) {
+  const herramientas = bloques.filter((bloque) => bloque.t === 'herramienta');
+  const pendientes = vivo ? herramientas.filter((bloque) => bloque.parcial || !bloque.resultado) : [];
+  const flecha = icon('abajo', 'paso-flecha');
+  const renglon = (bloque) => {
+    const comando = claseDe(bloque) === 'comando' && bloque.entrada?.description;
+    return comando ? h('span', { class: 'clip', 'data-propio': '' }, comando) : h('span', { class: 'clip' }, nombrePaso(String(bloque.nombre ?? 'herramienta')));
+  };
+  const razonamiento = (bloque, n) => plegable(`${id}:r${n}`, 'paso', false, [h('span', { class: 'clip' }, 'Razonamiento'), icon('abajo', 'paso-flecha')], () => [renderMarkdown(bloque.texto)]);
+  const fallo = (cuantos) => cuantos > 0 && h('span', { class: 'step-error' }, cuantos === 1 ? 'Falló' : `Fallaron ${cuantos}`);
+  const lineas = (hechos) => { const [mas, menos] = [hechos.reduce((n, x) => n + x.mas, 0), hechos.reduce((n, x) => n + x.menos, 0)]; return mas + menos > 0 && lineasCambiadas({ mas, menos }); };
+  const unPaso = (bloque) => plegable(bloque.id, 'paso', false, [renglon(bloque), bloque.hecho && lineas([bloque.hecho]), fallo(bloque.resultado?.error ? 1 : 0), icon('abajo', 'paso-flecha')].filter(Boolean), () => detalleHerramienta(bloque));
+  const adentro = () => bloques.map((bloque, n) => (bloque.t === 'pensando' ? razonamiento(bloque, n) : unPaso(bloque)));
+  if (pendientes.length) {
+    const clase = claseDe(pendientes.at(-1));
+    const cuantos = pendientes.filter((bloque) => claseDe(bloque) === clase).length;
+    return plegable(`${id}:grupo`, 'paso vivo', false, [puntos(), h('span', { class: 'clip', 'data-propio': '' }, contar(clase, cuantos, true)), tiempoVivo(), flecha].filter(Boolean), adentro);
+  }
+  if (bloques.length === 1) return adentro()[0];
+  // Un solo paso con su razonamiento: el renglón es el del paso.
+  const [unico] = herramientas;
+  const texto = herramientas.length === 0 ? h('span', { class: 'clip' }, 'Razonamiento')
+    : herramientas.length === 1 ? renglon(unico)
+      : h('span', { class: 'clip', 'data-propio': '' }, frasePasos(herramientas));
+  return plegable(`${id}:grupo`, 'paso', false, [texto, lineas(herramientas.flatMap((bloque) => bloque.hecho ?? [])), fallo(herramientas.filter((bloque) => bloque.resultado?.error).length), flecha].filter(Boolean), adentro);
+}
+
+// En la vista detallada, cada paso por separado y abierto.
+const bloqueHerramienta = (bloque) => {
+  const detalle = bloque.resultado?.error ? 'Falló' : bloque.parcial || !bloque.resultado ? 'En curso…' : '';
+  return plegable(`${bloque.id}:detalle`, '', true, [icon('codigo'), h('span', { class: 'clip' }, nombrePaso(String(bloque.nombre ?? 'herramienta'))), detalle && h('span', { class: 'step-error' }, detalle)].filter(Boolean), () => detalleHerramienta(bloque));
+};
+const bloqueRazonamiento = (bloque, id) => plegable(id, '', true, [icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')], () => [renderMarkdown(bloque.texto)]);
+
 const lineaCompactado = () => h('p', { class: 'code-compactado' }, h('span', {}, 'Claude resumió la conversación para liberar contexto'));
+
+const cambiosDesplegados = new Set(); // respuestas con la lista completa a la vista
+const diffsAbiertos = new Map(); // «respuesta ruta» → lo que se muestra al abrir el archivo
+const numero = (n) => n.toLocaleString(locale(), { useGrouping: 'always' });
+const lineasCambiadas = ({ mas, menos }) => h('span', { class: 'hechos-lineas' }, h('b', {}, `+${numero(mas)}`), h('i', {}, `−${numero(menos)}`));
+
+function filaHecho(turno, archivo) {
+  const propia = `${turno} ${archivo.ruta}`;
+  const nombre = h('span', { class: 'clip', 'data-propio': '' }, base(archivo.ruta));
+  // Claude Code avisó que cambió, pero no guardó las líneas: no se inventan.
+  if (archivo.mas === undefined) return h('div', { class: 'hecho', title: archivo.ruta }, icon('codigo'), nombre, h('small', {}, 'Sin detalle'));
+  const contenido = h('div', { class: 'cambio-diff' }, diffsAbiertos.get(propia));
+  const fila = h('details', { class: 'hecho-detalle', open: diffsAbiertos.has(propia) }, h('summary', { class: 'hecho', title: archivo.ruta }, icon('codigo'), nombre, lineasCambiadas(archivo)), contenido);
+  fila.addEventListener('toggle', async () => {
+    if (!fila.open) { diffsAbiertos.delete(propia); return; }
+    if (diffsAbiertos.has(propia)) return;
+    const caja = h('div', {}, h('p', { class: 'hint' }, 'Leyendo el cambio…'));
+    diffsAbiertos.set(propia, caja);
+    contenido.replaceChildren(caja);
+    try { caja.replaceChildren(verDiff(await request('codigo:diff', { id: actualId, turno, ruta: archivo.ruta }))); } catch (error) { caja.replaceChildren(h('p', { class: 'form-error' }, error.message)); }
+  });
+  return fila;
+}
+
+// Al final de cada respuesta: qué archivos cambió Claude, con las líneas de todas sus ediciones.
+function tarjetaHechos(cambios) {
+  const { id, total, archivos } = cambios;
+  const todos = cambiosDesplegados.has(id);
+  const resto = archivos.length - 3;
+  const tarjeta = h('section', { class: 'hechos' },
+    h('header', {}, h('span', {}, total === 1 ? 'Se modificó 1 archivo' : `Se modificaron ${numero(total)} archivos`), archivos.some((archivo) => archivo.mas !== undefined) && lineasCambiadas(cambios)),
+    archivos.slice(0, todos ? undefined : 3).map((archivo) => filaHecho(id, archivo)),
+    resto > 0 && h('button', { class: 'hechos-mas', type: 'button', 'aria-expanded': String(todos), onclick: () => {
+      if (todos) cambiosDesplegados.delete(id); else cambiosDesplegados.add(id);
+      const nueva = tarjetaHechos(cambios);
+      tarjeta.replaceWith(nueva);
+      nueva.querySelector('.hechos-mas').focus();
+    } }, todos ? 'Mostrar menos' : `Mostrar ${numero(resto)} más`),
+    todos && total > archivos.length && h('p', { class: 'hint' }, `Se muestran los primeros ${archivos.length}.`));
+  return tarjeta;
+}
 
 function renderAssistant(mensaje, index, esUltimo) {
   const cuerpo = h('div', { class: 'message-body' });
   const ultimoTexto = mensaje.bloques.findLast((bloque) => bloque.t === 'texto');
-  for (const bloque of mensaje.bloques) {
-    if (vista() === 'enfoque' && bloque !== ultimoTexto) continue;
-    if (bloque.t === 'texto') cuerpo.append(renderMarkdown(bloque.texto));
-    else if (bloque.t === 'pensando') {
-      cuerpo.append(h('details', { class: 'step', open: ['pensamiento', 'detallada'].includes(vista()) }, h('summary', {}, icon('programadas'), h('span', { class: 'clip' }, 'Razonamiento')), renderMarkdown(bloque.texto)));
-    } else if (bloque.t === 'herramienta') cuerpo.append(bloqueHerramienta(bloque));
-    else if (bloque.t === 'compactado') cuerpo.append(lineaCompactado());
-  }
-  const pie = h('div', { class: 'message-foot' });
   const vivo = esUltimo && enCurso;
+  let juntos = [];
+  const soltar = (alFinal = false) => {
+    if (juntos.length) cuerpo.append(grupoPasos(juntos, juntos.find((bloque) => bloque.id)?.id ?? `${actualId}:${index}:${cuerpo.childElementCount}`, vivo && alFinal));
+    juntos = [];
+  };
+  mensaje.bloques.forEach((bloque, n) => {
+    if (vista() === 'enfoque' && bloque !== ultimoTexto) return;
+    const paso = bloque.t === 'herramienta' || bloque.t === 'pensando';
+    if (paso && vista() !== 'detallada' && !(bloque.t === 'pensando' && vista() === 'pensamiento')) { juntos.push(bloque); return; }
+    soltar();
+    if (bloque.t === 'texto') cuerpo.append(renderMarkdown(bloque.texto));
+    else if (bloque.t === 'pensando') cuerpo.append(bloqueRazonamiento(bloque, `${actualId}:${index}:r${n}`));
+    else if (bloque.t === 'herramienta') cuerpo.append(bloqueHerramienta(bloque));
+    else if (bloque.t === 'compactado') cuerpo.append(lineaCompactado());
+  });
+  soltar(true);
+  const pie = h('div', { class: 'message-foot' });
   if (vivo) {
-    pie.append(h('p', { class: 'working' }, icon('logo'), 'Trabajando…'));
+    // Mientras corre un paso, su renglón ya dice qué está haciendo.
+    if (!cuerpo.lastElementChild?.classList.contains('vivo')) pie.append(trabajando());
   } else {
     const finales = {
       detenido: 'Detuviste la respuesta.',
@@ -358,14 +489,16 @@ function renderAssistant(mensaje, index, esUltimo) {
     }
     if (partes.length) pie.append(h('div', { class: 'actions' }, partes));
   }
-  return h('article', { class: 'message assistant' }, cuerpo, pie);
+  // Una terminal que espera un permiso todavía no terminó.
+  const sigue = vivo || (esUltimo && actual?.viva?.estado === 'waiting');
+  return h('article', { class: 'message assistant' }, cuerpo, !sigue && mensaje.cambios && tarjetaHechos(mensaje.cambios), pie);
 }
 
 function renderMensajes() {
   if (!actual) return;
   const cerca = nearBottom();
-  // Se conserva lo que se abrió o cerró a mano mientras llega la respuesta.
-  const abiertos = vistaPintada === `${actualId} ${vista()}` ? [...messagesEl.querySelectorAll('details.step')].map(({ open }) => open) : [];
+  // Al cambiar de sesión o de vista, los pasos vuelven a como van.
+  if (vistaPintada !== `${actualId} ${vista()}`) pasosAbiertos.clear();
   vistaPintada = `${actualId} ${vista()}`;
   const nodos = [];
   if (actual.mensajes.length === 0) {
@@ -387,9 +520,8 @@ function renderMensajes() {
     }
   });
   // En una terminal, el mensaje aparece antes de que empiece la respuesta.
-  if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(h('p', { class: 'working' }, icon('logo'), 'Trabajando…'));
+  if (actual.viva && enCurso && actual.mensajes.at(-1)?.rol === 'user') nodos.push(trabajando());
   messagesEl.replaceChildren(...nodos);
-  messagesEl.querySelectorAll('details.step').forEach((paso, i) => { if (abiertos[i] !== undefined) paso.open = abiertos[i]; });
   if (cerca) requestAnimationFrame(toBottom);
   titleBtn.firstElementChild.textContent = actual.titulo;
 }

@@ -9,6 +9,7 @@ const path = require('node:path');
 const uso = require('./uso');
 const adjuntosCode = require('./adjuntos-code');
 const arboles = require('./arboles');
+const cambiosTurno = require('./cambios-turno');
 const datosRusty = require('./datos');
 const computadora = require('./computadora');
 const consola = require('./consola');
@@ -225,6 +226,7 @@ function verSesion(sesion) {
             costo: mensaje.costo,
             duracionMs: mensaje.duracionMs,
             turnos: mensaje.turnos,
+            cambios: cambiosTurno.visibles(mensaje.cambios),
           }
         : mensaje,
     ),
@@ -397,6 +399,7 @@ function ajustesSesion(sesion = null) {
     // El de un modelo le gana al general: si la persona tiene uno guardado, taparía al elegido acá.
     ...(modeloEfectivo && { modelSettings: { [modeloEfectivo]: { autoCompactWindow: compactar } } }),
     ...(sesion?.ultracode && { ultracode: true }),
+    bashEditDiffEnabled: true, // los archivos que cambia con comandos también se listan al terminar
     ...(!preferencias.memoria && { autoMemoryEnabled: false }),
     ...(!preferencias.flujos && { disableWorkflows: true }),
     ...(!preferencias.cambiarModelo && { switchModelsOnFlag: false }),
@@ -619,6 +622,8 @@ function procesarEvento(sesion, turno, evento, estado) {
   if (evento.type === 'user') {
     const content = evento.message?.content;
     if (!Array.isArray(content)) return;
+    const primero = content.find((bloque) => bloque.type === 'tool_result');
+    if (primero) turno.cambios = cambiosTurno.sumarGuardando(turno.cambios, primero.tool_use_id, evento.tool_use_result);
     for (const bloque of content) {
       if (bloque.type !== 'tool_result') continue;
       const destino = [...turno.bloques, ...(turno._parcial ?? [])].find((b) => b?.t === 'herramienta' && b.id === bloque.tool_use_id);
@@ -632,6 +637,7 @@ function procesarEvento(sesion, turno, evento, estado) {
         salida: texto.slice(0, 20_000),
         ...(bloque.is_error && { error: 'La herramienta falló' }),
       };
+      if (bloque === primero) destino.hecho = cambiosTurno.deUnPaso(evento.tool_use_result);
     }
     return;
   }
@@ -899,7 +905,7 @@ async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode, desdeCer
   const turno = { rol: 'assistant', bloques: [], fin: null };
   sesion.sugerencia = null;
   sesion.archivada = false;
-  sesion.mensajes.push({ rol: 'user', texto, ...(adjuntos.length > 0 && { adjuntos }) }, turno);
+  sesion.mensajes.push({ rol: 'user', texto, hora: Date.now(), ...(adjuntos.length > 0 && { adjuntos }) }, turno);
   sesion.modificado = Date.now();
   guardarSesion(sesion);
 
@@ -1099,7 +1105,21 @@ async function cambiosGit(carpeta) {
   return { disponible: true, rama, total: archivos.length, archivos: archivos.slice(0, 500).map((archivo) => ({ ...archivo, ...lineas.get(archivo.ruta) })) };
 }
 
-async function diffArchivo({ carpeta, ruta: relativa } = {}) {
+// Lo que cambió un archivo en una respuesta: guardado con ella o en la transcripción de Claude Code.
+function diffDeTurno({ id, turno, ruta: pedida }) {
+  const sesion = obtener(id);
+  const archivo = sesion.mensajes.find((mensaje) => mensaje.cambios?.id === turno)?.cambios.archivos.find((uno) => uno.ruta === pedida);
+  if (!archivo) throw new Error('Ese cambio ya no está en la sesión.');
+  if (archivo.diff) return { diff: archivo.diff, cortado: Boolean(archivo.cortado) };
+  const transcripcion = sesion.archivoCli ?? (sesion.cliId ? archivoDeSesion(sesion.cliId) : null);
+  let leido = null;
+  try { leido = transcripcion && cambiosTurno.diffDe(transcripcion, turno, pedida); } catch { /* ya no está */ }
+  if (!leido) throw new Error('Claude Code ya no guarda el detalle de este cambio.');
+  return leido;
+}
+
+async function diffArchivo({ carpeta, ruta: relativa, ...valor } = {}) {
+  if (valor.turno) return diffDeTurno({ ...valor, ruta: relativa });
   const raiz = await git(carpeta, ['rev-parse', '--show-toplevel']);
   if (!raiz.ok) throw new Error('Esta carpeta no es un repositorio de Git.');
   const base = enSuMaquina(carpeta, raiz.salida.trim());
@@ -1283,7 +1303,7 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
       }
       cerrar();
       if (escrito) { mensajes.push({ rol: 'user', texto: `${comando.nombre} ${comando.argumentos}`.trim() }); continue; }
-      mensajes.push({ rol: 'user', ...adjuntosCode.deTerminal(limpio) });
+      mensajes.push({ rol: 'user', hora: Date.parse(objeto.timestamp) || undefined, ...adjuntosCode.deTerminal(limpio) });
       continue;
     }
     if (!Array.isArray(contenido)) continue;
@@ -1307,7 +1327,7 @@ function leerTranscripcion(rutaArchivo, ficha = {}) {
     const limpio = partesTexto.map((bloque) => bloque.text).join('\n').trim();
     if (!limpio) continue;
     cerrar();
-    mensajes.push({ rol: 'user', ...adjuntosCode.deTerminal(limpio) });
+    mensajes.push({ rol: 'user', hora: Date.parse(objeto.timestamp) || undefined, ...adjuntosCode.deTerminal(limpio) });
   }
   cerrar();
   return mensajes.slice(-MAX_MENSAJES_IMPORTADOS);
@@ -1358,7 +1378,8 @@ function crearSesionImportada(datos, rutaArchivo, mtime, mensajes = null) {
     importada: true,
     archivoCli: rutaArchivo ?? null,
     cliMtime: rutaArchivo ? Math.round(mtime) : 0,
-    mensajes: mensajes ?? (rutaArchivo ? leerTranscripcion(rutaArchivo) : []),
+    conCambios: true,
+    mensajes: mensajes ?? (rutaArchivo ? cambiosTurno.anotar(leerTranscripcion(rutaArchivo), rutaArchivo) : []),
   };
   sesiones.set(sesion.id, sesion);
   guardarSesion(sesion);
@@ -1372,11 +1393,12 @@ function sincronizarTranscripcion(sesion, { forzar = false } = {}) {
   try {
     const stat = fs.statSync(sesion.archivoCli);
     const mtime = Math.round(stat.mtimeMs);
-    if (!forzar && mtime === sesion.cliMtime) return false;
+    if (!forzar && mtime === sesion.cliMtime && sesion.conCambios) return false;
     const ficha = {};
     const mensajes = leerTranscripcion(sesion.archivoCli, ficha);
     if (mensajes.length === 0 && sesion.mensajes.length > 0) return false;
-    sesion.mensajes = mensajes;
+    sesion.mensajes = cambiosTurno.anotar(mensajes, sesion.archivoCli);
+    sesion.conCambios = true;
     if (ficha.modelo) sesion.ficha = ficha;
     sesion.cliMtime = mtime;
     sesion.modificado = Math.max(sesion.modificado ?? 0, mtime);
@@ -1552,7 +1574,7 @@ function importarSesionCli(cliId, pistas = {}) {
   for (const candidato of candidatos) {
     const mensajes = leerTranscripcion(candidato.ruta);
     if (mensajes.length > 0) {
-      elegido = { ...candidato, mensajes };
+      elegido = { ...candidato, mensajes: cambiosTurno.anotar(mensajes, candidato.ruta) };
       break;
     }
   }
