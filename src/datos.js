@@ -46,6 +46,8 @@ const AJUSTES = {
   chromeChat: false, // Claude en Chrome dentro de los chats (con la suscripción)
   chatConectores: [], // conectores de la cuenta que se usan en los chats, por nombre
   chatSkills: [], // Skills que se usan en los chats, por id
+  permisoChat: 'manual', // 'auto': lo que solo lee se usa sin preguntar
+  recientesOcultos: [], // artefactos quitados de la portada
   // Notificaciones de Windows
   avisoPermiso: 'banner',
   avisoPregunta: 'banner',
@@ -98,9 +100,10 @@ const REGLAS = {
   silencioDias: (valor) => (Array.isArray(valor) ? [0, 1, 2, 3, 4, 5, 6].filter((dia) => valor.includes(dia)) : undefined),
   atajoDictado: texto(60),
   origenActualizaciones: texto(500),
+  permisoChat: una(['manual', 'auto']),
   plantillasFijas: (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string'))].slice(0, 20) : undefined),
 };
-for (const clave of ['chatConectores', 'chatSkills']) {
+for (const clave of ['chatConectores', 'chatSkills', 'recientesOcultos']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
 for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'chromeChat', 'llamarAtencion', 'silencioActivo',
@@ -252,8 +255,9 @@ function cambiarAjustes(cambios) {
   }
 }
 
+// `permitir`: true, 'nunca' o false (vuelve a preguntar).
 function permitirHerramienta(clave, permitir = true) {
-  if (permitir) ajustes.mcpPermisos[clave] = true;
+  if (permitir) ajustes.mcpPermisos[clave] = permitir === 'nunca' ? 'nunca' : true;
   else delete ajustes.mcpPermisos[clave];
   guardarAjustes();
 }

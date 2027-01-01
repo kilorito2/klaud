@@ -694,7 +694,7 @@ try {
 
     paso('Menú «/» en Code: filtra, se maneja con el teclado y no envía hasta que esté completo');
     await until('sesión quieta', async () => (await todo()).codigo.sesiones.every(({ enCurso }) => !enCurso));
-    const opciones = () => page.eval(`document.querySelector('.comandos').hidden ? null : [...document.querySelectorAll('.comando-nombre')].map((n) => n.firstChild.data)`);
+    const opciones = () => page.eval(`document.querySelector('#comandos').hidden ? null : [...document.querySelectorAll('.comando-nombre')].map((n) => n.firstChild.data)`);
     const tecla = (key) => page.eval(`document.querySelector('#prompt-code').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
     await page.fill('#prompt-code', '/');
     await until('lista de comandos', async () => (await opciones())?.length === 4);
@@ -756,7 +756,8 @@ try {
       await refresh(); navigate('duet');
     })()`);
     await juntar();
-    for (const solapa of ['tareas', 'creado', 'ajustes']) {
+    await foto('duet-hilo');
+    for (const solapa of ['tareas', 'crear', 'ajustes']) {
       await page.eval(`import('./store.js').then(({ navigate }) => navigate('duet', ${JSON.stringify(solapa)}))`);
       await juntar();
       await foto(`duet-${solapa}`);

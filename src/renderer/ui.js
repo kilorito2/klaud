@@ -97,6 +97,7 @@ export function openMenu(at, items, { className = '' } = {}) {
             'aria-checked': item.checked === undefined ? null : String(item.checked),
             'aria-haspopup': item.submenu ? 'menu' : null,
             'data-tecla': item.tecla ?? null,
+            'data-filtra': item.filtra ? '' : null,
             disabled: item.disabled ?? false,
             onclick: () => {
               if (item.submenu) {
@@ -134,7 +135,7 @@ export function openMenu(at, items, { className = '' } = {}) {
 
   function filtrar() {
     const palabras = (menu.querySelector('.menu-buscar')?.value ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    for (const fila of menu.querySelectorAll('[role=menuitemcheckbox]')) fila.hidden = !palabras.every((p) => fila.textContent.toLowerCase().includes(p));
+    for (const fila of menu.querySelectorAll('[role=menuitemcheckbox], [data-filtra]')) fila.hidden = !palabras.every((p) => fila.textContent.toLowerCase().includes(p));
   }
   const repintar = () => {
     const [arriba, busqueda, enfocado] = [menu.scrollTop, menu.querySelector('.menu-buscar')?.value ?? '', [...menu.children].indexOf(document.activeElement)];
@@ -149,7 +150,7 @@ export function openMenu(at, items, { className = '' } = {}) {
   pintar(items);
   menu.showPopover();
   colocar();
-  menu.querySelector('button')?.focus({ focusVisible: false });
+  (menu.querySelector('.menu-buscar') ?? menu.querySelector('button'))?.focus({ focusVisible: false });
 }
 
 const NOMBRE_TECLA = { Backspace: 'Retroceso' };

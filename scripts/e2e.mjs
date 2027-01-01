@@ -170,6 +170,8 @@ const api = http.createServer((req, res) => {
         eventos.push(...herramienta('duet_recordatorio', { texto: 'tomar agua', cuando }));
       } else if (pedido.includes('#memoria')) {
         eventos.push(...herramienta('leer_memoria', { recuerdos: ['areas/prueba', 'no/existe'] }));
+      } else if (pedido.includes('#sumar')) {
+        eventos.push(...herramienta('mcp__falso__sumar', { a: 2, b: 3 }));
       } else if (pedido.includes('#mcp')) {
         eventos.push(...herramienta('mcp__falso__saludar', { nombre: 'Ana' }));
       } else {
@@ -358,6 +360,54 @@ try {
   await page.clickTexto('.lib-mostrar-mas', 'Mostrar más');
   await until('segunda tanda del catálogo', async () => page.eval(`document.querySelectorAll('.del-catalogo').length === 31`));
 
+  paso('Chat: modo de permiso, «/», opciones de un mensaje, valorar, compartir y archivar');
+  const pedirA = async (texto) => { await page.click('.side-nav .side-item[data-id="crear"]'); await page.fill('#prompt-chat', texto); await page.click('#btn-send'); };
+  const dialogoPermiso = () => page.eval(`Boolean(document.querySelector('.permiso-dialog[open]'))`);
+  await page.ipcResultado('conectores:revocar', { clave: 'falso:saludar' });
+  await page.click('.side-nav .side-item[data-id="crear"]');
+  await page.click('#opt-tools');
+  await page.clickTexto('#menu button', 'Automático');
+  await until('modo automático', async () => page.eval(`document.querySelector('#opt-tools').innerText.trim() === 'Automático'`));
+  await pedirA('#mcp en automático');
+  await page.see('El conector dijo: Hola, Ana desde MCP');
+  assert.equal(await dialogoPermiso(), false, 'lo que solo lee no pregunta');
+  await pedirA('#sumar en automático');
+  await until('lo que no dice si solo lee, pregunta', dialogoPermiso, 15_000);
+  await page.clickTexto('.permiso-dialog button', 'Denegar');
+  await page.ipcResultado('conectores:politica', { clave: 'falso:saludar', valor: 'nunca' });
+  await pedirA('#mcp bloqueada');
+  await until('bloqueada sin preguntar', async () => page.eval(`/El conector dijo: (?!Hola)/.test(document.querySelector('#messages').innerText)`), 15_000);
+  assert.equal(await dialogoPermiso(), false);
+  assert.ok((await page.ipc('conectores:politica', { clave: 'x', valor: 'siempre' })).error);
+  await page.ipcResultado('ajustes:cambiar', { permisoChat: 'manual' });
+  await page.ipcResultado('conectores:politica', { clave: 'falso:saludar', valor: 'siempre' });
+  await page.click('.side-nav .side-item[data-id="crear"]');
+  await page.click('#btn-add');
+  await page.clickTexto('#menu button', 'Investigación');
+  await until('aviso de investigación', async () => page.eval(`document.querySelector('#por-mensaje').innerText.includes('Investigación')`));
+  await foto(page, '05c-chat-por-mensaje');
+  await page.fill('#prompt-chat', '/');
+  await until('menú de Skills', async () => page.eval(`document.querySelector('#skills-chat').hidden === false`));
+  await page.fill('#prompt-chat', 'para archivar');
+  await page.click('#btn-send');
+  await page.see('Hola, soy una respuesta de prueba.');
+  const conTools = JSON.stringify((await page.ipcResultado('datos:todo')).ajustes.herramientas);
+  assert.equal(conTools, '"auto"', 'la investigación vale para un solo mensaje');
+  assert.equal(await page.eval(`document.querySelector('#por-mensaje').innerText`), '');
+  await page.click('#messages .actions [title="Buena respuesta"]');
+  await until('valoración guardada', async () => page.eval(`document.querySelector('#messages .actions [title="Buena respuesta"]').getAttribute('aria-pressed') === 'true'`));
+  const archivado = (await page.ipcResultado('datos:todo')).chats[0];
+  assert.equal((await page.ipcResultado('chat:abrir', archivado.id)).mensajes[1].valor, 'bien');
+  await page.click('#btn-compartir');
+  await page.see('Este chat está solo en tu computadora');
+  await foto(page, '05d-chat-compartir');
+  await page.eval(`document.querySelector('#menu').hidePopover()`);
+  await page.ipcResultado('chat:cambiar', { id: archivado.id, archivado: true });
+  assert.equal((await page.ipcResultado('datos:todo')).chats.find(({ id }) => id === archivado.id).archivado, true);
+  await page.ipcResultado('chat:enviar', { id: archivado.id, texto: 'sigo acá' });
+  await until('vuelve al escribirle', async () => { const c = (await page.ipcResultado('datos:todo')).chats.find(({ id }) => id === archivado.id); return !c.archivado && !c.enCurso; });
+  await page.ipcResultado('chat:eliminar', archivado.id);
+
   paso('Tareas programadas: crear, listar, ejecutar ahora y reprogramar');
   // En la barra oficial, Programadas vive en «Más» del modo Code.
   await page.click('.mode[data-mode="code"]');
@@ -414,10 +464,20 @@ try {
   await page.click('.mode[data-mode="chat"]');
   await page.click('#btn-more');
   await page.click('#flyout-items .side-item[data-id="duet"]');
-  await until('presentación', () => enDuet('sigue tus cosas en un solo hilo'));
+  await until('bienvenida', () => enDuet('Te damos la bienvenida a Claude Duet'));
   await foto(page, '06-duet-inicio');
-  await page.clickTexto('.duet-presentacion .btn-light', 'Empezar');
-  await until('hilo vacío', () => enDuet('¿Por dónde empezamos?'));
+  await page.click('.duet-seguir');
+  for (let i = 1; i <= 7; i += 1) {
+    await until(`paso ${i} del recorrido`, () => page.eval(`document.querySelector('.duet-avance')?.ariaLabel.startsWith('Paso ${i} ')`));
+    if (i === 4) { await page.click('.duet-datos summary'); await foto(page, '06-duet-datos'); }
+    await page.click(i === 7 ? '.duet-boton.suave' : '.duet-boton');
+  }
+  await until('notificaciones', () => enDuet('Recibe notificaciones'));
+  assert.equal((await page.ipcResultado('datos:todo')).duet.activo, false, 'No se activa antes de terminar el recorrido');
+  await foto(page, '06-duet-notificaciones');
+  await page.clickTexto('.duet-boton', 'Activar notificaciones');
+  await until('hilo vacío', () => enDuet('Te doy la bienvenida'));
+  assert.ok(await page.eval(`[...document.querySelectorAll('#nav-items [data-id]')].some((el) => el.dataset.id === 'duet')`), 'Al activarlo queda en la barra de Claude');
   await foto(page, '06-duet');
   await page.fill('#prompt-chat', '#tarea');
   await page.click('#btn-send');
@@ -427,12 +487,28 @@ try {
   await until('recordatorio anotado', () => enDuet('Anotado: Recordatorio'));
   await until('el recordatorio llegó solo', () => enDuet('Te recuerdo: tomar agua'), 15_000);
   await foto(page, '06b-duet-hilo');
-  await page.clickTexto('.duet-bar .lib-tab', 'Tareas');
-  await until('tarea en espera', async () => (await enDuet('Te esperan')) && enDuet('Llamar al contador'));
+  await page.clickTexto('#side-duet .side-item', 'Tareas');
+  await until('tarea en espera', async () => (await enDuet('Requiere información')) && enDuet('Llamar al contador'));
+  await page.clickTexto('.duet-tarea-boton', 'Llamar al contador');
   await foto(page, '06c-duet-tareas');
   await page.click('.duet-tarea .check');
   await until('tarea hecha por la persona', async () => (await page.ipcResultado('datos:todo')).duet.tareas[0].estado === 'hecha');
-  await page.clickTexto('.duet-cabecera .lib-tab', 'Ajustes');
+  await page.clickTexto('.duet-solapas button', 'Programadas');
+  await until('rutinas programadas', async () => (await enDuet('Resumen matutino')) && enDuet('Seguimiento'));
+  await foto(page, '06c-duet-programadas');
+  await page.click('#side-duet [aria-label="Nuevo canal o grupo"]');
+  await page.clickTexto('#menu button', 'Nuevo canal');
+  await page.fill('dialog[open] [name="nombre"]', 'Sitio web');
+  await page.click('dialog[open] [type="submit"]');
+  await until('canal abierto', () => enDuet('Este canal es una conversación aparte'));
+  await page.fill('#prompt-chat', 'hola canal');
+  await page.click('#btn-send');
+  await until('el canal contesta', async () => (await page.ipcResultado('chat:abrir', (await page.ipcResultado('datos:todo')).duet.canales[0].chat)).mensajes.length === 2);
+  await foto(page, '06e-duet-canal');
+  await page.clickTexto('#side-duet .side-item', 'Crear');
+  await until('Crear', () => enDuet('Crea algo que funcione para ti'));
+  await foto(page, '06f-duet-crear');
+  await page.click('#btn-duet-ajustes');
   await page.click('.cfg-switch[aria-label="Pausar todo"]');
   await until('todo en pausa', async () => (await page.ipcResultado('datos:todo')).duet.pausado === true);
   await foto(page, '06d-duet-ajustes');
@@ -617,7 +693,7 @@ try {
   await page.ipcResultado('codigo:modelo', { id: idSesion, modelo: '', esfuerzo: '', ultracode: false });
   await page.click('#code-mas');
   await page.clickTexto('.menu .side-item', 'Skills y comandos');
-  await until('menú de comandos desde +', async () => page.eval(`document.querySelector('.comandos').hidden === false && document.querySelector('#prompt-code').value === '/'`));
+  await until('menú de comandos desde +', async () => page.eval(`document.querySelector('#comandos').hidden === false && document.querySelector('#prompt-code').value === '/'`));
   await page.fill('#prompt-code', '');
 
   paso('Panel de Código: inicio con +, Archivos, Terminal, Cambios y Navegador');

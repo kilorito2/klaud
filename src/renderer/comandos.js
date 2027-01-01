@@ -1,4 +1,5 @@
 // Menú que aparece al escribir «/» en Code: las Skills y los comandos que Claude Code tiene en esa carpeta.
+import { t } from './idioma.js';
 import { request } from './store.js';
 import { h } from './ui.js';
 
@@ -31,10 +32,11 @@ export function filtrarComandos(lista, escrito) {
 }
 
 // `carpeta()`: dónde va a trabajar la sesión. `propios()`: comandos que resuelve Rusty.
-export function conectarComandos(campo, { carpeta, propios }) {
-  const panel = h('div', { class: 'comandos', id: 'comandos', role: 'listbox', 'aria-label': 'Skills y comandos', hidden: true });
+// `leer(carpeta)` y `alUsar(comando)` cambian de dónde salen y qué pasa al elegir uno.
+export function conectarComandos(campo, { carpeta = () => '', propios = () => [], id = 'comandos', leer = (cual) => request('codigo:comandos', { carpeta: cual }), alUsar, vacio = 'No hay ningún comando con ese nombre.', fallo = 'No pude leer los comandos de Claude Code:' }) {
+  const panel = h('div', { class: 'comandos', id, role: 'listbox', 'aria-label': 'Skills y comandos', hidden: true });
   campo.parentElement.append(panel);
-  campo.setAttribute('aria-controls', 'comandos');
+  campo.setAttribute('aria-controls', id);
   let lista = null;
   let deCarpeta = null;
   let error = null;
@@ -52,10 +54,10 @@ export function conectarComandos(campo, { carpeta, propios }) {
     lista = null;
     error = null;
     try {
-      const nuevos = await request('codigo:comandos', { carpeta: cual });
+      const nuevos = await leer(cual);
       if (deCarpeta === cual) lista = nuevos;
-    } catch (fallo) {
-      if (deCarpeta === cual) error = fallo.message;
+    } catch (problema) {
+      if (deCarpeta === cual) error = problema.message;
     }
     pintar();
   }
@@ -71,6 +73,7 @@ export function conectarComandos(campo, { carpeta, propios }) {
   function usar(comando) {
     campo.value = `/${comando.nombre} `;
     cerrar();
+    alUsar?.(comando);
     campo.focus();
     campo.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -82,14 +85,14 @@ export function conectarComandos(campo, { carpeta, propios }) {
     vistos = filtrarComandos([...propios(), ...(lista ?? [])], pedido).slice(0, VISIBLES);
     panel.hidden = false;
     panel.replaceChildren(...vistos.map((comando, i) => h('button', {
-      class: 'comando', type: 'button', role: 'option', id: `comando-${i}`, tabindex: -1,
+      class: 'comando', type: 'button', role: 'option', id: `${id}-${i}`, tabindex: -1,
       onmousedown: (event) => event.preventDefault(), onclick: () => usar(comando),
     },
     h('span', { class: 'comando-nombre', 'data-propio': '' }, `/${comando.nombre}`, comando.argumentos && h('i', {}, ` ${comando.argumentos}`)),
     comando.deRusty || (comando.deClaude && DE_CLAUDE[comando.nombre]) ? h('small', {}, comando.deRusty ? comando.descripcion : DE_CLAUDE[comando.nombre]) : h('small', { 'data-propio': '' }, comando.descripcion))),
-    ...(error ? [h('p', { class: 'form-error' }, `No pude leer los comandos de Claude Code: ${error}`)]
+    ...(error ? [h('p', { class: 'form-error' }, `${t(fallo)} ${error}`)]
       : lista === null ? [h('p', { class: 'hint' }, 'Leyendo tus Skills y comandos…')]
-        : vistos.length === 0 ? [h('p', { class: 'hint' }, 'No hay ningún comando con ese nombre.')] : []));
+        : vistos.length === 0 ? [h('p', { class: 'hint' }, vacio)] : []));
     if (vistos.length) marcar(0);
     return cargar();
   }

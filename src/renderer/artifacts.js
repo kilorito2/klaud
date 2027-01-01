@@ -57,7 +57,7 @@ function dibujar() {
     h('button', { class: 'tab', 'aria-pressed': String(code === codigo), data: { code }, onclick: () => { current.codigo = code; dibujar(); } }, label)));
   const copyButton = iconButton('copiar', 'Copiar', () => copyText(pieza.contenido, copyButton));
   const more = iconButton('puntos', 'Más opciones', () => {
-    const chat = artefacto.chat && (findChat(artefacto.chat) ?? (artefacto.chat === data.duet?.chat ? { id: artefacto.chat } : null));
+    const chat = artefacto.chat && (findChat(artefacto.chat) ?? ([data.duet?.chat, ...(data.duet?.canales ?? []).map((canal) => canal.chat)].includes(artefacto.chat) ? { id: artefacto.chat } : null));
     const ampliado = document.body.classList.contains('panel-ampliado');
     openMenu(more, [
       { label: 'Descargar', icon: 'bajar', action: () => descargar('artefacto:descargar', pieza) },

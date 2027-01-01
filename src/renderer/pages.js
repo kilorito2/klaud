@@ -237,7 +237,7 @@ const PAGES = {
   perfil: { draw: perfilPage, uses: () => [data.perfil, data.ajustes.nombrePerfil, data.artefactos] },
   plugins: { draw: pluginsPage, uses: usaPlugins },
   programadas: { draw: programadasPage, uses: () => data.programadas },
-  duet: { draw: duetPage, uses: () => [data.duet, data.artefactos.filter(({ chat }) => chat === data.duet.chat)] },
+  duet: { draw: duetPage, uses: () => [data.duet, data.artefactos] },
   comparar: { draw: compararPage, uses: () => null },
 };
 

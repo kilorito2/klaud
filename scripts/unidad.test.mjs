@@ -625,6 +625,37 @@ describe('Claude Duet', () => {
     assert.ok(!duet.esNada('Nada nuevo en el correo, pero vence la factura.'));
   });
 
+  test('canales y grupos: se crean, se agrupan y al borrar el grupo quedan sueltos', () => {
+    duet.grupo({ nombre: 'Trabajo' });
+    const [{ id: grupo }] = duet.ver().grupos;
+    duet.canal({ nombre: 'Sitio', grupo });
+    const [canal] = duet.ver().canales;
+    assert.deepEqual([canal.nombre, canal.grupo, canal.chat], ['Sitio', grupo, 'c1']);
+    assert.match(duet.contexto({ chat: canal.chat }), /canal «Sitio»/);
+    duet.canal({ id: canal.id, nombre: 'Sitio web' });
+    duet.grupo({ id: grupo, borrar: true });
+    assert.deepEqual([duet.ver().canales[0].nombre, duet.ver().canales[0].grupo], ['Sitio web', null]);
+    duet.canal({ id: canal.id, borrar: true });
+    assert.equal(duet.ver().canales.length, 0);
+    assert.throws(() => duet.canal({ nombre: '  ' }), /nombre/);
+  });
+
+  test('un recordatorio a mano se crea, se cambia y no acepta fechas pasadas', () => {
+    duet.recordatorio({ texto: 'Pagar', cuando: new Date(Date.now() + 3_600_000).toISOString() });
+    const { id } = duet.ver().recordatorios.at(-1);
+    duet.recordatorio({ id, repetir: 'semanal' });
+    assert.deepEqual([duet.ver().recordatorios.at(-1).texto, duet.ver().recordatorios.at(-1).repetir], ['Pagar', 'semanal']);
+    assert.throws(() => duet.recordatorio({ texto: 'Ayer', cuando: new Date(Date.now() - 1000).toISOString() }), /ya pasó/);
+  });
+
+  test('sugerir cuenta solo lo nuevo, informa el error y no queda trabado', async () => {
+    assert.deepEqual(await duet.sugerir(), { nuevas: 0 });
+    error = 'sin red';
+    await assert.rejects(duet.sugerir(), /sin red/);
+    error = null;
+    assert.equal(duet.ver().trabajando, null);
+  });
+
   test('apagar borra todo', () => {
     duet.apagar();
     assert.deepEqual([duet.ver().activo, duet.ver().tareas.length, duet.ver().recordatorios.length], [false, 0, 0]);

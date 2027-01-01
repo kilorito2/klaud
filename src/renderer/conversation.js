@@ -2,8 +2,8 @@
 import { verAdjunto } from './adjuntos.js';
 import { locale, t } from './idioma.js';
 import { openArtifact } from './artifacts.js';
-import { barraDuet, bienvenidaDuet, INTERNOS } from './duet.js';
-import { chatMenu } from './chat-actions.js';
+import { bienvenidaDuet, INTERNOS } from './duet.js';
+import { chatMenu, menuCompartir } from './chat-actions.js';
 import { sendMessage, setConversation, speak, speakReply } from './composer.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
 import { attempt, data, esEnvio, findChat, navigate, onData, onRoute, request, route } from './store.js';
@@ -143,7 +143,7 @@ function fillAssistant(element, message, index) {
   const text = plainText(message);
   const working = live && groups.at(-1)?.kind !== 'text';
   const ending = message.error ?? ENDINGS[message.fin];
-  reconcile(foot, [{ live, working, ending, isLast, text: live ? '' : text }], () => {
+  reconcile(foot, [{ live, working, ending, isLast, valor: message.valor, text: live ? '' : text }], () => {
     if (live) return h('div', {}, working && h('p', { class: 'working' }, icon('logo'), 'Pensando…'));
     const copyButton = iconButton('copiar', 'Copiar', () => copyText(text, copyButton));
     return h(
@@ -155,6 +155,8 @@ function fillAssistant(element, message, index) {
         { class: 'actions' },
         text && copyButton,
         text && iconButton('voz', 'Leer en voz alta', () => (speechSynthesis.speaking ? speechSynthesis.cancel() : speak(text))),
+        text && valorar(message, index, 'bien', 'Buena respuesta'),
+        text && valorar(message, index, 'mal', 'Mala respuesta'),
         isLast && !chat.mensajes[index - 1]?.interno && iconButton('repetir', 'Reintentar', () => resend(index - 1)),
         isLast && ['max_tokens', 'vueltas'].includes(message.fin) &&
           h('button', { class: 'btn-quiet', onclick: () => sendMessage({ id: chat.id, texto: 'Continúa desde donde quedaste.' }) }, 'Continuar'),
@@ -162,6 +164,18 @@ function fillAssistant(element, message, index) {
     );
   });
 }
+
+const valorar = (message, index, valor, nombre) => h('button', {
+  class: 'icon-btn', title: nombre, ariaLabel: nombre, 'aria-pressed': String(message.valor === valor),
+  onclick: async () => {
+    const nuevo = message.valor === valor ? null : valor;
+    const { id } = chat;
+    if ((await attempt('chat:valorar', { id, indice: index, valor: nuevo })) === undefined || chat?.id !== id) return;
+    chat.mensajes[index].valor = nuevo;
+    render();
+    if (nuevo) toast('Tu valoración queda en esta computadora: no se envía a nadie.');
+  },
+}, icon(valor));
 
 function createUser(message, index) {
   // Lo que pidió Rusty a la hora programada no lo escribió la persona: se ve como un separador.
@@ -242,19 +256,18 @@ function render() {
     }
     fillAssistant(element, message, index);
   });
-  if (chat.duet && chat.mensajes.length === 0) { list.replaceChildren(bienvenidaDuet()); return; }
+  if (chat.duet && chat.mensajes.length === 0) { list.replaceChildren(bienvenidaDuet(chat.id)); return; }
   while (list.children.length > chat.mensajes.length) list.lastElementChild.remove();
 }
 
 function renderTitle() {
   const visible = route().mode === 'chat' && route().view === 'chat' && chat;
   title.hidden = !visible || Boolean(chat.duet);
-  const barra = $('#duet-bar');
-  barra.hidden = !(visible && chat.duet);
-  barra.replaceChildren(...(barra.hidden ? [] : [barraDuet('chat')]));
+  $('#btn-compartir').hidden = !visible || Boolean(chat.duet);
   if (visible) title.firstElementChild.textContent = chat.temporal ? t('Incógnito') : (findChat(chat.id)?.titulo ?? chat.titulo);
 }
 
+$('#btn-compartir').addEventListener('click', (event) => openMenu(event.currentTarget, menuCompartir({ id: chat.id, titulo: findChat(chat.id)?.titulo ?? chat.titulo })));
 title.addEventListener('click', () => {
   const saved = findChat(chat.id);
   if (saved) openMenu(title, chatMenu(saved));

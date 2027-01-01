@@ -85,13 +85,13 @@ export function openSearch() {
   const requierenAtencion = () => [
     ...(data.codigo?.sesiones ?? []).filter((s) => !s.archivada && (s.esperando || s.noLeido))
       .map((s) => ({ clase: 'codigo', id: s.id, titulo: s.titulo, detalle: s.esperando ? t('Espera tu permiso') : t('Sin leer'), urgente: s.esperando, modificado: s.modificado })),
-    ...data.chats.filter((chat) => chat.noLeido && !chat.temporal).map((chat) => ({ clase: 'chat', id: chat.id, titulo: chat.titulo, detalle: t('Sin leer'), modificado: chat.modificado })),
+    ...data.chats.filter((chat) => chat.noLeido && !chat.temporal && !chat.archivado).map((chat) => ({ clase: 'chat', id: chat.id, titulo: chat.titulo, detalle: t('Sin leer'), modificado: chat.modificado })),
   ].filter((item) => tab === 'todo' || TIPO_DE_CLASE[item.clase] === tab)
     .sort((a, b) => Number(Boolean(b.urgente)) - Number(Boolean(a.urgente)) || (b.modificado ?? 0) - (a.modificado ?? 0)).slice(0, 5);
 
   // Sin consulta: chats y sesiones de código recientes mezclados, como la oficial.
   const recientes = () => {
-    const chats = data.chats.filter((chat) => !chat.temporal).slice(0, 8)
+    const chats = data.chats.filter((chat) => !chat.temporal && !chat.archivado).slice(0, 8)
       .map((chat) => ({ clase: 'chat', id: chat.id, titulo: chat.titulo, modificado: chat.modificado, detalle: '' }));
     const sesiones = (data.codigo?.sesiones ?? []).slice(0, 8)
       .map((sesion) => ({ clase: 'codigo', id: sesion.id, titulo: sesion.titulo, modificado: sesion.modificado, detalle: '' }));

@@ -7,7 +7,7 @@ import { $, h, iconButton, openMenu } from './ui.js';
 const STORAGE_KEY = 'secciones';
 const SECTIONS = {
   pinned: { button: $('#btn-pinned'), list: $('#list-pinned'), chats: () => data.chats.filter(({ fijado }) => fijado), empty: 'Fija un chat para tenerlo a mano' },
-  recent: { button: $('#btn-recent'), list: $('#list-recent'), chats: () => data.chats.filter(({ fijado }) => !fijado), empty: 'Todavía no hay chats' },
+  recent: { button: $('#btn-recent'), list: $('#list-recent'), chats: () => data.chats.filter(({ fijado, archivado }) => !fijado && !archivado), empty: 'Todavía no hay chats' },
 };
 const dot = $('#unread-dot');
 // Como en la oficial, «Fijados» arranca colapsado; la persona lo abre si lo necesita.
@@ -55,7 +55,7 @@ function render() {
     list.hidden = !open[name];
     list.replaceChildren(...(rows.length ? rows.map(createRow) : [h('li', { class: 'list-empty' }, empty)]));
   }
-  dot.hidden = open.recent || !data.chats.some(({ noLeido, fijado }) => noLeido && !fijado);
+  dot.hidden = open.recent || !data.chats.some(({ noLeido, fijado, archivado }) => noLeido && !fijado && !archivado);
 }
 
 for (const [name, { button }] of Object.entries(SECTIONS)) {

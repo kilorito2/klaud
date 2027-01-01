@@ -4,6 +4,7 @@ import './chat-list.js';
 import './code.js';
 import { cerrarDividida, ordenDividida } from './dividida.js';
 import { closeArtifact, createThumbnail, toggleArtifactPanel } from './artifacts.js';
+import { verArtefactos } from './library.js';
 import { addAttachments, dictar, importFolder, salirDeIncognito, startDraft } from './composer.js';
 import { openDevices } from './devices.js';
 import { abrirPerfil, pintarFotoLateral, tienePerfil } from './profile.js';
@@ -13,7 +14,7 @@ import { cambiarIdioma, IDIOMAS, openSettings, resumenImportacion } from './sett
 import { closeFlyout, setSidebarMode } from './sidebar.js';
 import { planBonito } from './usage.js';
 import { attempt, canGo, data, enPagina, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
-import { $, configurarAvisosAuto, confirmDialog, createDialog, h, openMenu, showDialog, toast } from './ui.js';
+import { $, configurarAvisosAuto, confirmDialog, createDialog, h, icon, openMenu, showDialog, toast } from './ui.js';
 
 // Selector de modo de la barra superior (chat / código).
 const modes = document.querySelectorAll('.mode');
@@ -60,13 +61,16 @@ let homeDrawn = null;
 const distribuible = () => data.variante === 'distribuible';
 
 function renderHomeArtifacts() {
-  const recent = data.artefactos.slice(0, 3);
+  const ocultos = data.ajustes.recientesOcultos ?? [];
+  const recent = data.artefactos.filter(({ id }) => !ocultos.includes(id)).slice(0, 3);
   const signature = JSON.stringify(recent);
   if (signature === homeDrawn) return;
   homeDrawn = signature;
   $('#home-artifacts').replaceChildren(
     ...(recent.length
-      ? recent.map((artifact) => createThumbnail(artifact, true, true))
+      ? recent.map((artifact) => h('div', { class: 'reciente' }, createThumbnail(artifact, true, true), h('button', {
+        class: 'reciente-quitar', title: 'Quitar de recientes', ariaLabel: 'Quitar de recientes', onclick: () => attempt('ajustes:cambiar', { recientesOcultos: [...(data.ajustes.recientesOcultos ?? []), artifact.id].slice(-60) }),
+      }, icon('cerrar'))))
       : SAMPLES.map(([name, text], index) =>
           h(
             'button',
@@ -79,7 +83,7 @@ function renderHomeArtifacts() {
 
 onData(renderHomeArtifacts);
 renderHomeArtifacts();
-$('#btn-see-all').addEventListener('click', () => navigate('biblioteca'));
+$('#btn-see-all').addEventListener('click', verArtefactos);
 
 const abrirEnlace = (url) => request('sistema:abrir', { que: 'url', url }).catch((error) => toast(error.message));
 

@@ -21,7 +21,7 @@ function atender(mensaje) {
       result: {
         tools: [
           {
-            name: 'saludar', description: 'Saluda a una persona',
+            name: 'saludar', description: 'Saluda a una persona', annotations: { readOnlyHint: true },
             inputSchema: { type: 'object', properties: { nombre: { type: 'string' } }, required: ['nombre'] },
           },
           {

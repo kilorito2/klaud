@@ -275,6 +275,17 @@ window.addEventListener('storage', (event) => {
   render();
 });
 
+// Claude Duet pasa a la vista al activarlo y vuelve a «Más» al apagarlo.
+export function ponerEnBarra(id, visible) {
+  const { visible: antes, hidden } = layout.chat;
+  if (antes.includes(id) === visible) return;
+  layout.chat = visible
+    ? { visible: [...antes, id], hidden: hidden.filter((otro) => otro !== id) }
+    : { visible: antes.filter((otro) => otro !== id), hidden: [...hidden, id] };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+  render();
+}
+
 export function closeFlyout() {
   flyout.hidePopover();
 }

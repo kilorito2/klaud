@@ -13,8 +13,8 @@ const LIVE_THUMBNAILS = 40;
 const TANDA = { filas: 60, tarjetas: 24 };
 
 const TIPOS = { html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Diagrama', markdown: 'Markdown', codigo: 'Código' };
-const CLASES = { artefacto: 'Artefacto', chat: 'Chat', code: 'Code', archivo: 'Archivo' };
-const ICONOS = { artefacto: 'artefacto', chat: 'espera', code: 'codigo', archivo: 'archivo', programada: 'programadas' };
+const CLASES = { artefacto: 'Artefacto', chat: 'Chat', code: 'Code', archivo: 'Archivo', tarea: 'Tarea programada' };
+const ICONOS = { artefacto: 'artefacto', chat: 'espera', code: 'codigo', archivo: 'archivo', programada: 'programadas', tarea: 'programadas' };
 const NOVEDADES = PLANTILLAS.filter(({ color }) => color);
 
 const PERSONAS = [
@@ -41,7 +41,7 @@ async function eliminarArtefacto({ id, titulo }) {
   if (accepted) attempt('artefacto:eliminar', id);
 }
 
-const deClaude = (id) => id === data.duet?.chat || Boolean(data.chats.find((chat) => chat.id === id)?.automatico);
+const deClaude = (id) => id === data.duet?.chat || data.duet?.canales.some(({ chat }) => chat === id) || Boolean(data.chats.find((chat) => chat.id === id)?.automatico);
 
 const PIEZAS = {
   artefacto: () => data.artefactos.map((artefacto) => ({
@@ -55,18 +55,21 @@ const PIEZAS = {
     ],
   })),
   chat: () => data.chats.map((chat) => ({
-    clase: 'chat', titulo: chat.titulo, tiempo: chat.modificado, claude: chat.automatico, abrir: () => navigate('chat', chat.id), menu: () => chatMenu(chat),
+    clase: 'chat', titulo: chat.titulo, tiempo: chat.modificado, claude: chat.automatico, archivado: chat.archivado, miniatura: data.artefactos.find((artefacto) => artefacto.chat === chat.id), abrir: () => navigate('chat', chat.id), menu: () => chatMenu(chat),
   })),
   code: () => (data.codigo?.sesiones ?? []).map((sesion) => ({
     clase: 'code', titulo: sesion.titulo, tiempo: sesion.modificado, archivado: sesion.archivada, detalle: sesion.carpeta?.split(/[\\/]/).filter(Boolean).at(-1), ayuda: sesion.carpeta,
     abrir: () => window.dispatchEvent(new CustomEvent('code-open', { detail: sesion.id })),
     menu: (boton) => { window.dispatchEvent(new CustomEvent('code-menu', { detail: { id: sesion.id, boton } })); },
   })),
+  tarea: () => (data.programadas ?? []).map((tarea) => ({
+    clase: 'tarea', titulo: tarea.nombre, tiempo: tarea.ultima ?? tarea.creado ?? 0, detalle: REPETIR[tarea.repetir], claude: false, abrir: () => navigate('programadas', tarea.id),
+  })),
   archivo: () => data.archivos.map((archivo) => ({
     clase: 'archivo', titulo: archivo.nombre, tiempo: data.chats.find(({ id }) => id === archivo.chat)?.modificado ?? 0, detalle: archivo.tituloChat, abrir: () => navigate('chat', archivo.chat),
   })),
 };
-const EN_RECIENTES = { chat: ['artefacto', 'chat', 'archivo'], code: ['artefacto', 'code'] };
+const EN_RECIENTES = { chat: ['artefacto', 'chat', 'archivo'], code: ['artefacto', 'code', 'tarea'] };
 
 function buscar(piezas, { texto, orden }) {
   const palabras = texto.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -79,7 +82,7 @@ function buscar(piezas, { texto, orden }) {
 const filtrar = (piezas, { persona, estado, tipo }) => piezas.filter((pieza) =>
   (persona === 'todas' || Boolean(pieza.claude) === (persona === 'claude'))
   && (estado === 'todo' || Boolean(pieza.archivado) === (estado === 'archivados'))
-  && (!tipo || pieza.clase !== 'artefacto' || pieza.tipo === tipo));
+  && (!tipo || pieza.clase === tipo || (pieza.clase === 'artefacto' && pieza.tipo === tipo)));
 
 /* ---------- Cómo se ve ---------- */
 
@@ -93,7 +96,7 @@ function fila(pieza, conClase) {
   const datos = [conClase && CLASES[pieza.clase]].filter(Boolean);
   return h('li', { class: 'lib-fila', data: { clase: pieza.clase } },
     h('button', { class: 'lib-fila-abrir', title: pieza.ayuda ?? pieza.titulo, onclick: pieza.abrir },
-      icon(ICONOS[pieza.clase]),
+      pieza.miniatura ? h('span', { class: 'lib-fila-mini', 'aria-hidden': 'true' }, pieza.miniatura.muestra ?? '') : icon(ICONOS[pieza.clase]),
       h('span', { class: 'lib-fila-titulo clip', 'data-propio': '' }, pieza.titulo),
       h('span', { class: 'lib-fila-datos' },
         pieza.detalle && h('span', { class: 'clip', 'data-propio': '' }, pieza.detalle),
@@ -204,6 +207,11 @@ function contenido() {
 
 /* ---------- Pantalla ---------- */
 
+const NOMBRE_CLASE = { artefacto: 'Artefactos', chat: 'Chat', code: 'Code', archivo: 'Archivos', tarea: 'Tareas programadas' };
+
+// «Ver todo» de la portada.
+export const verArtefactos = () => { Object.assign(elegido[route().mode], { tab: 'artefactos', tipo: '', texto: '', persona: 'todas', tandas: 1 }); navigate('biblioteca'); };
+
 function filtros(mode) {
   const { tab, tipo, persona, estado, tareas, orden, vista } = actual();
   const tipos = Object.assign([['', 'Todos los tipos'], ...Object.entries(TIPOS).filter(([id]) => data.artefactos.some((a) => a.tipo === id))], { titulo: 'Tipo' });
@@ -216,10 +224,11 @@ function filtros(mode) {
     else openMenu(crear, [...PLANTILLAS, PROPIA].map((plantilla) => ({ label: plantilla.label, icon: plantilla.icon, action: () => usarPlantilla(plantilla) })));
   } }, 'Crear', (mode === 'chat' || tab === 'programadas') && icon('abajo'));
   return h('div', { class: 'lib-filtros' },
+    tab === 'recientes' && desplegable(Object.assign([['', 'Todo'], ...EN_RECIENTES[mode].map((clase) => [clase, NOMBRE_CLASE[clase]])], { titulo: 'Tipo' }), tipo, (id) => elegir({ tipo: id }), openMenu, 'tipo'),
     tab === 'artefactos' && desplegable(tipos, tipo, (id) => elegir({ tipo: id }), openMenu, 'tipo'),
     tab !== 'programadas' && tab !== 'code' && desplegable(PERSONAS, persona, (id) => elegir({ persona: id }), openMenu, 'persona'),
     tab === 'programadas' && desplegable(ESTADOS_TAREA, tareas, (id) => elegir({ tareas: id }), openMenu, 'tareas'),
-    mode === 'code' && (tab === 'recientes' || tab === 'code') && desplegable(ESTADOS, estado, (id) => elegir({ estado: id }), openMenu, 'estado'),
+    ['recientes', 'code', 'chats'].includes(tab) && desplegable(ESTADOS, estado, (id) => elegir({ estado: id }), openMenu, 'estado'),
     tab === 'artefactos' && h('div', { class: 'lib-vistas' }, verComo('grid', 'cuadricula', 'Vista de cuadrícula'), verComo('lista', 'lista', 'Vista de lista')),
     ordenar,
     crear);
@@ -241,7 +250,7 @@ export function libraryPage(_id, recienAbierta) {
       h('label', { class: 'library-search' }, icon('buscar'), campo, h('kbd', { 'aria-hidden': 'true' }, 'Ctrl'), h('kbd', { 'aria-hidden': 'true' }, 'F'))),
     h('div', { class: 'lib-toolbar' },
       h('div', { class: 'lib-tabs', role: 'tablist' }, tabs.map(([id, label]) =>
-        h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': String(estado.tab === id), onclick: () => elegir({ tab: id }), ...conFoco(`tab-${id}`) }, label))),
+        h('button', { class: 'lib-tab', role: 'tab', 'aria-selected': String(estado.tab === id), onclick: () => elegir({ tab: id, tipo: '' }), ...conFoco(`tab-${id}`) }, label))),
       filtros(mode)),
     cuerpo,
   ];

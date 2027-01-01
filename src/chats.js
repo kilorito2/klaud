@@ -129,8 +129,8 @@ function verMensaje(mensaje, contexto) {
 }
 
 // `automatico`: lo empezó una tarea programada. Los de antes de guardar ese dato se reconocen por el título.
-const resumen = ({ id, titulo, proyecto, fijado, temporal, modificado, automatico, noLeido }) => ({
-  id, titulo, proyecto, fijado, temporal, modificado, noLeido: Boolean(noLeido), enCurso: enCurso.has(id), automatico: automatico ?? titulo.startsWith('⏰ '),
+const resumen = ({ id, titulo, proyecto, fijado, temporal, modificado, automatico, noLeido, archivado }) => ({
+  archivado: Boolean(archivado), id, titulo, proyecto, fijado, temporal, modificado, noLeido: Boolean(noLeido), enCurso: enCurso.has(id), automatico: automatico ?? titulo.startsWith('⏰ '),
 });
 
 function verChat(chat) {
@@ -143,13 +143,20 @@ const verResumenArtefacto = ({ contenido, versiones, ...resto }) => ({ ...resto,
 
 const recientes = (mapa) => [...mapa.values()].sort((a, b) => b.modificado - a.modificado);
 
+// Los hilos de Claude Duet no van en la lista de chats: su estado viaja con él.
+function verDuet() {
+  const estado = duet.ver();
+  const de = (id) => ({ noLeido: Boolean(datos.chats.get(id)?.noLeido), enCurso: enCurso.has(id) });
+  return { ...estado, ...de(estado.chat), canales: estado.canales.map((canal) => ({ ...canal, ...de(canal.chat) })) };
+}
+
 function verTodo() {
   const guardados = recientes(datos.chats).filter(({ temporal }) => !temporal);
   return {
     chats: guardados.filter((chat) => !chat.duet).map(resumen),
     proyectos: recientes(datos.proyectos),
     artefactos: recientes(datos.artefactos).map(verResumenArtefacto),
-    duet: duet.ver(),
+    duet: verDuet(),
     archivos: guardados.flatMap(({ id, titulo, mensajes }) =>
       mensajes.flatMap(({ adjuntos = [] }) => adjuntos.map((adjunto) => ({ ...adjunto, chat: id, tituloChat: titulo }))),
     ),
@@ -210,8 +217,10 @@ async function enviar(valor) {
 }
 
 // `proactivo`: el mensaje lo manda Claude Duet solo (resumen, revision o recordatorio).
-async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo, tarea }, proactivo = null) {
-  const { clave, ajustes, estado, acceso } = await resolverAcceso();
+async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, titulo, tarea, investigar, sinMemoria }, proactivo = null) {
+  const { clave, ajustes: generales, estado, acceso } = await resolverAcceso();
+  // Lo que se eligió en el menú + vale solo para este mensaje.
+  const ajustes = { ...generales, ...(investigar && { herramientas: 'web' }), ...(sinMemoria && { usarMemoria: false, buscarChats: false }) };
   if (!acceso) return { faltaClave: true, faltaSuscripcion: !estado.activa, disponibleSuscripcion: estado.disponible };
   texto = String(texto ?? '').trim();
   if (!texto && adjuntos.length === 0) throw new Error('El mensaje está vacío.');
@@ -222,7 +231,7 @@ async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, t
     : obtenerChat(id);
   // Si Claude Duet estaba revisando por su cuenta, le cede el lugar a la persona.
   const curso = enCurso.get(chat.id);
-  if (curso?.proactivo === 'revision' && !proactivo) {
+  if (['revision', 'sugerencias'].includes(curso?.proactivo) && !proactivo) {
     curso.cortar.abort();
     await curso.fin;
   }
@@ -237,6 +246,7 @@ async function preparar({ id, desde, texto, adjuntos = [], proyecto, temporal, t
   const turno = { rol: 'assistant', modelo: ajustes.modelo, esfuerzo: ajustes.esfuerzo, api: [], fin: null };
   chat.mensajes.push({ rol: 'user', texto, adjuntos, ...(proactivo && { interno: proactivo }) }, turno);
   chat.modificado = Date.now();
+  chat.archivado = false; // Escribir en un chat archivado lo trae de vuelta.
   datos.guardarChat(chat);
   if (chat.duet && !proactivo) duet.anotarMensaje();
 
@@ -368,8 +378,8 @@ async function enviarDuet({ clase, texto, recordatorio }) {
 const servidoresConectados = () => [...new Set(conectores.herramientas().map(({ servidor }) => servidor))];
 
 const GANCHOS_DUET = {
-  crearChat() {
-    const chat = datos.crearChat({ titulo: 'Claude Duet' });
+  crearChat(titulo = 'Claude Duet') {
+    const chat = datos.crearChat({ titulo });
     chat.duet = true;
     datos.guardarChat(chat);
     return chat.id;
@@ -389,8 +399,14 @@ const GANCHOS_DUET = {
 // Pregunta a la interfaz si se puede usar una herramienta de un conector MCP.
 const permisosPendientes = new Map(); // id → { resolver, clave }
 
+// Lo dice el propio conector: una herramienta que no lo aclara se trata como si pudiera cambiar cosas.
+const soloLeeDatos = (clave) => conectores.herramientas().find(({ clavePermiso }) => clavePermiso === clave)?.soloLee || plugins.soloLee(clave);
+
 function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal }) {
-  if (datos.verAjustes().mcpPermisos[clave]) return Promise.resolve('siempre');
+  const ajustes = datos.verAjustes();
+  const recordado = ajustes.mcpPermisos[clave];
+  if (recordado) return Promise.resolve(recordado === 'nunca' ? 'denegar' : 'siempre');
+  if (ajustes.permisoChat === 'auto' && soloLeeDatos(clave)) return Promise.resolve('una');
   if (senal.aborted) return Promise.resolve('denegar');
   return new Promise((resolve) => {
     const id = randomUUID();
@@ -412,7 +428,7 @@ function pedirPermiso({ chat, clave, servidor, herramienta, entrada, senal }) {
 async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea, proactivo }) {
   const cortar = new AbortController();
   // Una revisión de rutina no se ve hasta saber si hay algo para contar.
-  const callada = proactivo === 'revision';
+  const callada = proactivo === 'revision' || proactivo === 'sugerencias';
   enCurso.set(chat.id, { cortar, turno, proactivo });
   avisarCambio();
   if (proactivo && !callada) avisar('chat:recargar', chat.id);
@@ -459,7 +475,7 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea,
       extra: [
         recuerdos,
         ajustes.plugins.artefactos && contextoArtefactos(chat, turno),
-        chat.duet && duet.contexto({ proactivo: Boolean(proactivo), conectores: [...servidoresConectados(), ...(elegidos?.nombres ?? [])] }),
+        chat.duet && duet.contexto({ proactivo: Boolean(proactivo), chat: chat.id, conectores: [...servidoresConectados(), ...(elegidos?.nombres ?? [])] }),
         elegidos?.skills && ajustes.herramientas !== 'ninguna' && contextoSkills(elegidos.skills),
       ].filter(Boolean).join('\n\n'),
       alBuscarChats: (consulta) => buscarEnChats(consulta, chat.id),
@@ -480,7 +496,7 @@ async function atender({ chat, turno, clave, acceso, ajustes, tituloPara, tarea,
   chat.modificado = Date.now();
   chat.noLeido = true; // La ventana que lo está mostrando lo marca leído enseguida.
   // Lo que salió mal o no tenía nada para contar no queda en el hilo de Claude Duet.
-  const sobra = proactivo && (turno.error || turno.fin === 'detenido' || (callada && duet.esNada(textoMensaje(turno))));
+  const sobra = proactivo && (proactivo === 'sugerencias' || turno.error || turno.fin === 'detenido' || (callada && duet.esNada(textoMensaje(turno))));
   if (sobra) chat.mensajes.splice(chat.mensajes.indexOf(turno) - 1, 2);
   datos.guardarChat(chat);
   if (proactivo) avisar('chat:recargar', chat.id);
@@ -497,8 +513,7 @@ const contextoSkills = ({ titulos }) => `El usuario eligió estas Skills para su
 
 // Claude Duet trabajando solo: usa lo que lee y ya estaba autorizado siempre. El resto espera.
 function permisoSinPersona({ clave }) {
-  const lee = conectores.herramientas().find(({ clavePermiso }) => clavePermiso === clave)?.soloLee || plugins.soloLee(clave);
-  return Promise.resolve(lee && datos.verAjustes().mcpPermisos[clave] ? 'siempre' : 'espera');
+  return Promise.resolve(soloLeeDatos(clave) && datos.verAjustes().mcpPermisos[clave] === true ? 'siempre' : 'espera');
 }
 
 function avisarFinal({ chat, turno, tarea }) {
@@ -816,14 +831,25 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('chat:abrir', (id) => verChat(obtenerChat(id)));
   atenderPedido('chat:enviar', (valor) => enviar(valor));
   atenderPedido('chat:detener', (id) => enCurso.get(id)?.cortar.abort());
-  atenderPedido('chat:cambiar', ({ id, titulo, fijado, proyecto, noLeido }) => {
+  atenderPedido('chat:cambiar', ({ id, titulo, fijado, proyecto, noLeido, archivado }) => {
     const chat = obtenerChat(id);
+    if (typeof archivado === 'boolean') Object.assign(chat, { archivado, ...(archivado && { fijado: false }) });
     if (typeof noLeido === 'boolean') chat.noLeido = noLeido;
     if (typeof titulo === 'string' && titulo.trim()) chat.titulo = titulo.trim().slice(0, 120);
     if (typeof fijado === 'boolean') chat.fijado = fijado;
     if (proyecto !== undefined) chat.proyecto = datos.proyectos.has(proyecto) ? proyecto : null;
     datos.guardarChat(chat);
   }, true);
+  // La valoración queda en el mensaje, en esta computadora.
+  atenderPedido('chat:valorar', ({ id, indice, valor }) => {
+    const chat = obtenerChat(id);
+    const mensaje = chat.mensajes[indice];
+    if (mensaje?.rol !== 'assistant' || !['bien', 'mal', null].includes(valor)) throw new Error('No se puede valorar ese mensaje.');
+    if (valor) mensaje.valor = valor;
+    else delete mensaje.valor;
+    datos.guardarChat(chat);
+    return valor;
+  });
   atenderPedido('chat:bifurcar', bifurcarChat, true);
   atenderPedido('memoria:exportar', (_valor, win) => {
     const texto = memoria.exportar();
@@ -920,6 +946,11 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
     return conectores.estados();
   }, true);
   atenderPedido('conectores:permisos', () => datos.verAjustes().mcpPermisos);
+  atenderPedido('conectores:politica', ({ clave, valor } = {}) => {
+    if (typeof clave !== 'string' || !/^[^:]+:.+/.test(clave) || clave.length > 300 || !['preguntar', 'siempre', 'nunca'].includes(valor)) throw new Error('Ese permiso no es válido.');
+    datos.permitirHerramienta(clave, valor === 'preguntar' ? false : valor === 'nunca' ? 'nunca' : true);
+    return datos.verAjustes().mcpPermisos;
+  }, true);
   atenderPedido('conectores:revocar', ({ clave } = {}) => {
     datos.revocarPermisos(clave);
     return datos.verAjustes().mcpPermisos;
@@ -970,6 +1001,10 @@ async function iniciar({ alAbrirTerminal, alCambiar: cambio } = {}) {
   atenderPedido('duet:cambiar', (cambios) => duet.cambiar(cambios ?? {}));
   atenderPedido('duet:tarea', (tarea) => duet.tarea(tarea ?? {}));
   atenderPedido('duet:quitar', (que) => duet.quitar(que ?? {}));
+  atenderPedido('duet:recordatorio', (cambios) => duet.recordatorio(cambios ?? {}));
+  atenderPedido('duet:canal', (cambios) => duet.canal(cambios ?? {}));
+  atenderPedido('duet:grupo', (cambios) => duet.grupo(cambios ?? {}));
+  atenderPedido('duet:sugerir', () => duet.sugerir());
   atenderPedido('duet:apagar', () => duet.apagar());
 
   /* ---------- Comparar modelos ---------- */

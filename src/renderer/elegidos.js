@@ -79,6 +79,14 @@ function menuSkills(repintar) {
   ];
 }
 
+// Al escribir «/» en el chat: las Skills que se pueden usar acá. Elegir una la deja en uso.
+export const skillsConBarra = {
+  id: 'skills-chat',
+  leer: async () => (porSuscripcion() ? (await request('plugins:skills')).map(({ id, nombre, descripcion, origen }) => ({ id, nombre: nombre.replace(/\s+/g, '-'), descripcion: descripcion ?? origen ?? '' })) : []),
+  alUsar: ({ id }) => { if (!enElChat('chatSkills', id)) elegirParaChat('chatSkills', id); },
+  vacio: 'No hay Skills con ese nombre para usar en el chat.', fallo: 'No pude leer tus Skills:',
+};
+
 // Las dos entradas del botón + del chat.
 export function menusDelChat() {
   alAbrir = null;

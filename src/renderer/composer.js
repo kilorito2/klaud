@@ -5,7 +5,8 @@ import { attempt, data, esEnvio, findChat, findProject, navigate, onData, onRout
 import { openSettings } from './settings.js';
 import { newProject } from './projects.js';
 import { $, h, icon, iconButton, openMenu, toast } from './ui.js';
-import { menusDelChat } from './elegidos.js';
+import { conectarComandos } from './comandos.js';
+import { menusDelChat, skillsConBarra } from './elegidos.js';
 import { conCreditos } from './modelo.js';
 import { textoAtajo } from './atajos.js';
 
@@ -24,9 +25,14 @@ const incognitoButton = $('#titlebar-incognito');
 const incognitoMore = $('#incognito-more');
 
 const TOOLS = [
-  { id: 'auto', label: 'Automático', detail: 'Usa los plugins cuando hacen falta' },
-  { id: 'web', label: 'Buscar en la web', detail: 'Busca siempre antes de responder' },
+  { id: 'auto', label: 'Cuando hagan falta', detail: 'Usa los plugins si el pedido lo necesita' },
+  { id: 'web', label: 'Buscar siempre en la web', detail: 'Busca antes de cada respuesta' },
   { id: 'ninguna', label: 'Sin herramientas', detail: 'Responde solo con lo que sabe' },
+];
+// Cuándo pide permiso para usar un conector. Lo que puede cambiar algo se pregunta en los dos.
+const PERMISOS = [
+  { id: 'manual', label: 'Manual', detail: 'Claude pregunta antes de usar cada herramienta de un conector.' },
+  { id: 'auto', label: 'Automático', detail: 'Claude usa sin preguntar las herramientas que solo leen, y se detiene a preguntar si pueden cambiar algo.' },
 ];
 
 const EXTENSIONES = { html: 'html', react: 'jsx', markdown: 'md', svg: 'svg', mermaid: 'mmd' };
@@ -38,6 +44,9 @@ let running = false;
 // Proyecto y modo temporal del próximo chat; en uno ya empezado manda el chat.
 let draftProject = null;
 let temporary = false;
+// Lo elegido en + para el próximo mensaje.
+let investigar = false;
+let sinMemoria = false;
 let openChat = null;
 let incognitoAplicado = null;
 
@@ -50,6 +59,10 @@ export function updateComposer() {
   sendButton.hidden = !stopButton.hidden || !hasContent;
   sendButton.disabled = sending || uploading > 0;
   voiceButton.hidden = !sendButton.hidden || !stopButton.hidden;
+  const enDuet = inChat && Boolean(openChat?.duet);
+  input.placeholder = t(enDuet ? 'Envía un mensaje a Claude Duet' : inChat ? 'Responder' : '¿Cómo puedo ayudarte hoy?');
+  input.ariaLabel = input.placeholder;
+  $('#pie-ia').textContent = t(enDuet ? 'Claude Duet es una IA y puede cometer errores.' : 'Claude es una IA y puede cometer errores.');
 
   const projectId = inChat ? (findChat(route().id)?.proyecto ?? openChat?.proyecto) : draftProject;
   projectButton.firstElementChild.textContent = findProject(projectId)?.nombre ?? t('Proyecto o carpeta');
@@ -57,7 +70,14 @@ export function updateComposer() {
   const { modelo, esfuerzo, herramientas } = data.ajustes;
   const name = (list, id) => list.find((item) => item.id === id)?.nombre ?? id;
   modelButton.replaceChildren(name(data.modelos, modelo), ' ', h('span', { class: 'muted' }, name(data.esfuerzos, esfuerzo)));
-  toolsButton.textContent = (TOOLS.find(({ id }) => id === herramientas) ?? TOOLS[0]).label;
+  toolsButton.textContent = t((PERMISOS.find(({ id }) => id === data.ajustes.permisoChat) ?? PERMISOS[0]).label);
+  toolsButton.title = t('Modo de permiso');
+  const avisos = [
+    (investigar || herramientas === 'web') && ['Investigación', () => { investigar = false; if (herramientas === 'web') attempt('ajustes:cambiar', { herramientas: 'auto' }); }],
+    herramientas === 'ninguna' && ['Sin herramientas', () => attempt('ajustes:cambiar', { herramientas: 'auto' })],
+    sinMemoria && ['Sin memoria', () => { sinMemoria = false; }],
+  ].filter(Boolean);
+  $('#por-mensaje').replaceChildren(...avisos.map(([texto, quitar]) => h('button', { class: 'por-mensaje', title: t('Quitar'), onclick: () => { quitar(); updateComposer(); input.focus(); } }, h('span', {}, texto), icon('cerrar'))));
 
   const ghost = inChat ? Boolean(openChat?.temporal) : route().view === 'home' && temporary;
   ghostButton.setAttribute('aria-pressed', String(ghost));
@@ -145,20 +165,27 @@ async function submit() {
   const files = attachments;
   sending = true;
   updateComposer();
-  const sent = await sendMessage(
-    inChat ? { id: route().id, texto, adjuntos: files } : { texto, adjuntos: files, proyecto: draftProject, temporal: temporary },
-  );
+  const sent = await sendMessage({
+    texto, adjuntos: files, investigar, sinMemoria,
+    ...(inChat ? { id: route().id } : { proyecto: draftProject, temporal: temporary }),
+  });
   sending = false;
   if (sent) {
     if (input.value === texto) input.value = '';
     attachments = attachments.filter((file) => !files.includes(file));
     draftProject = null;
     temporary = false;
+    investigar = false;
+    sinMemoria = false;
   }
   renderChips();
   input.focus();
 }
 
+// Antes que el Enter que envía: «/» abre las Skills.
+conectarComandos(input, skillsConBarra);
+input.addEventListener('focus', () => { if (data.variante !== 'distribuible') input.placeholder = t('Escribe / para ver las Skills'); });
+input.addEventListener('blur', () => updateComposer());
 input.addEventListener('input', updateComposer);
 input.addEventListener('keydown', (event) => {
   if (!esEnvio(event)) return;
@@ -186,9 +213,20 @@ $('#btn-add').addEventListener('click', (event) =>
       ...data.artefactos.slice(0, 12).map((artefacto) => ({ label: artefacto.titulo, propio: true, action: () => adjuntarArtefacto(artefacto.id) })),
       'hr', { label: 'Volver', back: true },
     ] }] : []),
+    { label: 'Investigación', icon: 'explorar', checked: investigar || data.ajustes.herramientas === 'web', detail: 'Busca en la web antes de responder este mensaje', action: () => {
+      if (data.ajustes.herramientas === 'web') attempt('ajustes:cambiar', { herramientas: 'auto' });
+      investigar = !(investigar || data.ajustes.herramientas === 'web');
+      updateComposer();
+    } },
+    ...(data.ajustes.usarMemoria !== false && !temporary && !openChat?.temporal ? [{ label: 'Memoria', icon: 'biblioteca', checked: !sinMemoria, detail: 'Usa tus recuerdos y tus otros chats en este mensaje', action: () => { sinMemoria = !sinMemoria; updateComposer(); } }] : []),
     { label: 'Elegir proyecto', icon: 'proyectos', action: () => openProjectMenu() },
     { label: 'Agregar carpeta…', icon: 'carpeta', action: async () => { const project = await importFolder(); if (project) chooseProject(project.id); } },
     ...menusDelChat(),
+    { label: 'Herramientas', icon: 'ajustes', submenu: [
+      { heading: 'Herramientas' },
+      ...TOOLS.map(({ id, label, detail }) => ({ label, detail, checked: id === data.ajustes.herramientas, action: () => attempt('ajustes:cambiar', { herramientas: id }) })),
+      'hr', { label: 'Volver', back: true },
+    ] },
     'hr',
     { label: 'Administrar plugins', icon: 'plugins', action: () => navigate('plugins') },
   ]),
@@ -208,8 +246,11 @@ function openProjectMenu() {
   const inChat = route().view === 'chat';
   const chosen = (inChat ? (findChat(route().id)?.proyecto ?? openChat?.proyecto) : draftProject) ?? null;
   openMenu(projectButton, [
-    { label: 'Sin proyecto', checked: chosen === null, action: () => chooseProject(null) },
-    ...data.proyectos.map(({ id, nombre }) => ({ label: nombre, checked: chosen === id, action: () => chooseProject(id) })),
+    ...(data.proyectos.length ? [
+      { buscar: 'Buscar proyectos' },
+      { label: 'Sin proyecto', checked: chosen === null, action: () => chooseProject(null) },
+      ...data.proyectos.map(({ id, nombre }) => ({ label: nombre, propio: true, filtra: true, checked: chosen === id, action: () => chooseProject(id) })),
+    ] : [{ nota: 'Aún no hay proyectos.' }]),
     'hr',
     {
       label: 'Nuevo proyecto…',
@@ -243,8 +284,9 @@ projectButton.addEventListener('click', openProjectMenu);
 
 modelButton.addEventListener('click', () =>
   openMenu(modelButton, [
+    { heading: 'Modelo' },
     ...data.modelos.map(({ id, nombre, detalle }) => ({
-      label: nombre, detail: detalle, checked: id === data.ajustes.modelo,
+      label: nombre, detail: conCreditos(id) ? 'Requiere créditos de uso' : detalle, checked: id === data.ajustes.modelo,
       action: () => attempt('ajustes:cambiar', { modelo: id }),
     })),
     'hr',
@@ -256,14 +298,17 @@ modelButton.addEventListener('click', () =>
       })),
       'hr', { label: 'Volver', back: true },
     ] },
-    ...(data.modelos.some(({ id }) => conCreditos(id)) && data.ajustes.modoAcceso !== 'api' ? [{ nota: 'Fable está incluido en los planes Max y Ultra. Con el plan Pro usa créditos aparte.' }] : []),
+    ...(data.modelos.some(({ id }) => conCreditos(id)) && data.ajustes.modoAcceso !== 'api' ? [
+      { label: 'Comprar créditos', icon: 'web', action: () => request('sistema:abrir', { que: 'url', url: 'https://claude.ai/settings/usage' }).catch((error) => toast(error.message)) },
+      { nota: 'Fable está incluido en los planes Max y Ultra, o disponible con créditos de uso en el plan Pro.' },
+    ] : []),
   ]),
 );
 
 toolsButton.addEventListener('click', () =>
-  openMenu(toolsButton, TOOLS.map(({ id, label, detail }) => ({
-    label, detail, checked: id === data.ajustes.herramientas,
-    action: () => attempt('ajustes:cambiar', { herramientas: id }),
+  openMenu(toolsButton, PERMISOS.map(({ id, label, detail }) => ({
+    label, detail, checked: id === (data.ajustes.permisoChat ?? 'manual'),
+    action: () => attempt('ajustes:cambiar', { permisoChat: id }),
   }))),
 );
 
