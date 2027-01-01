@@ -218,7 +218,7 @@ async function atenderHerramienta(bloque, { alArtefacto, propias = [], alBuscarC
   if (propia || bloque.name === ARTEFACTO.name || bloque.name === EDITAR_ARTEFACTO.name) {
     const respuesta = { type: 'tool_result', tool_use_id: bloque.id };
     try {
-      return { ...respuesta, content: propia ? propia.atender(bloque.input ?? {}) : alArtefacto(bloque.name, bloque.input ?? {}) };
+      return { ...respuesta, content: propia ? await propia.atender(bloque.input ?? {}) : alArtefacto(bloque.name, bloque.input ?? {}) };
     } catch (error) {
       return { ...respuesta, is_error: true, content: error.message };
     }

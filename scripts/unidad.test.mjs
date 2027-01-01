@@ -866,22 +866,32 @@ describe('cambios y terminal de Code', () => {
     await assert.rejects(codigo.diffArchivo({ carpeta: repo, ruta: '../fuera.txt' }));
   });
 
-  test('la terminal conserva la carpeta y las variables, y muestra los acentos', async () => {
+  test('la terminal es una consola de verdad: carpeta, variables, acentos, tamaño y cierre', async () => {
     const carpeta = join(base, 'consola');
     mkdirSync(join(carpeta, 'adentro'), { recursive: true });
-    const esperarTexto = async (comando, texto) => {
-      let una = consola.atender({ id: 't', carpeta, accion: 'escribir', texto: comando });
-      consola.conectar((id, vista) => { if (id === 't') una = vista; });
-      await esperar(comando, () => !una.ocupada && una.bloques.at(-1)?.comando === comando);
-      if (texto) assert.ok(una.bloques.at(-1).texto.includes(texto), JSON.stringify(una.bloques.at(-1)));
-      return una;
-    };
+    let texto = '';
+    let fin = null;
+    consola.conectar((id, avance) => { if (id !== 't') return; if (avance.fin) fin = avance.codigo; else texto += avance.datos; });
+    const escribir = (linea) => consola.atender({ id: 't', accion: 'teclear', texto: `${linea}\r` });
     try {
-      await esperarTexto('set RUSTY_X=valor');
-      await esperarTexto('echo %RUSTY_X%', 'valor');
-      await esperarTexto('echo año nuevo', 'año nuevo');
-      assert.match((await esperarTexto('cd adentro')).carpeta, /adentro$/);
+      process.env.RUSTY_SECRETO = 'no-tiene-que-verse';
+      const estado = await consola.atender({ id: 't', carpeta, accion: 'ver', cols: 100, filas: 30 });
+      assert.ok(estado.abierta);
+      await esperar('el indicador', () => texto.includes('consola>'));
+      await escribir('set RUSTY_Y=valor');
+      await escribir('echo [%RUSTY_Y%] año nuevo [%RUSTY_SECRETO%]');
+      await esperar('variables y acentos', () => texto.includes('[valor] año nuevo [%RUSTY_SECRETO%]'));
+      await escribir('cd adentro');
+      await esperar('la carpeta', () => texto.includes('adentro>'));
+      await consola.atender({ id: 't', accion: 'medir', cols: 132, filas: 40 });
+      await escribir('mode con');
+      await esperar('el tamaño', () => /\b132\b/.test(texto));
+      assert.ok((await consola.atender({ id: 't', accion: 'ver' })).historial.includes('[valor]'), 'recuerda lo que mostró');
+      await escribir('exit 3');
+      await esperar('el cierre', () => fin === 3);
+      await assert.rejects(consola.atender({ id: 'otra', carpeta: join(base, 'no-existe'), accion: 'ver' }), /ya no existe/);
     } finally {
+      delete process.env.RUSTY_SECRETO;
       await consola.cerrar('t');
     }
   });

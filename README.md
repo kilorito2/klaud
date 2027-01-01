@@ -180,7 +180,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - Modos de permiso, generales o de una sola sesión: **Automático**, **Aceptar ediciones**, **Solo planificar**, **Preguntar**, **No preguntar**, **Sin permisos** (hay que habilitarlo en Configuración → Code).
 - Streaming de texto, razonamiento, herramientas (`Read`, `Edit`, `Write`, `Bash`, agentes, etc.) con entrada JSON y resultado plegables, turnos, errores y costo estimado (o «Incluido en tu suscripción» si usás la suscripción).
 - Sesiones persistentes en `datos/codigo/*.json`; lista lateral con fijar, renombrar, eliminar y abrir en ventana nueva; carpetas recientes.
-- Barra lateral derecha de Código (`Ctrl+.` o botón): inicio con las cuatro acciones centradas, botón **+** con su menú flotante y atajos visibles. Abre **Cambios** (Git status + diff --stat), **Navegador**, **Archivos** (árbol con visor) o **Terminal** (comandos no interactivos en la carpeta, salida e historial) sin perder ninguna vista. El **Chat lateral** sigue disponible con `Ctrl+;` o `/btw`.
+- Barra lateral derecha de Código (`Ctrl+.` o botón): inicio con las cuatro acciones centradas, botón **+** con su menú flotante y atajos visibles. Abre **Cambios** (Git status + diff --stat), **Navegador**, **Archivos** (árbol con visor) o **Terminal** (una consola completa en la carpeta) sin perder ninguna vista. El **Chat lateral** sigue disponible con `Ctrl+;` o `/btw`.
 - **Worktrees** (menú *Local*): la sesión trabaja en una copia aparte del repositorio, con su rama `claude/…` (prefijo, ubicación y rama de partida configurables). `.worktreeinclude` lista archivos ignorados que hay que copiar, como `.env`. Al archivar o eliminar la sesión la copia se quita, salvo que tenga cambios sin confirmar; una rama con commits nunca se borra.
 - **Pull requests** (panel *Cambios*, con la CLI `gh`): muestra qué se va a publicar y lo publica cuando confirmás. En Configuración → Code se puede automatizar, solo para sesiones con worktree: crearlo al terminar, corregir las comprobaciones que fallen (hasta tres veces), unirlo cuando esté listo y archivar la sesión. Todo empieza apagado.
 - **Chat lateral** (`Ctrl+;`, que en teclados en español es la tecla `ñ`, o `/btw pregunta`): Claude contesta conociendo la conversación, pero nada se suma a ella ni cambia archivos.
@@ -191,6 +191,19 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Aislamiento:** limitar los archivos a la carpeta de trabajo, y el sandbox de comandos de Claude Code donde esté disponible. En Windows Claude Code todavía no lo ofrece: Rusty lo dice y no deja prenderlo.
 - Importación de sesiones existentes desde `%USERPROFILE%\.claude\projects\**\*.jsonl`: lee `cwd`, `sessionId` y **todo el historial** (mensajes del usuario, texto, razonamiento, herramientas y resultados) y quedan reanudables con `--resume`. Los archivos enormes se leen hasta 16 MB desde el final; se conservan hasta 160 mensajes. Al abrir una sesión importada se refresca si Claude Code la cambió por fuera. Las importadas con versiones anteriores se completan al arrancar.
 - Si la CLI no está instalada o falla, se muestra un error en la conversación (verificado en la prueba con una CLI falsa).
+
+#### Terminal y sesiones por SSH
+
+- **Terminal:** es una consola real (`node-pty` y `xterm`). Dibuja programas de pantalla completa como vim, con colores, cambio de tamaño, `Ctrl+C`, copiar y pegar.
+- **SSH:** en **Local → Agregar conexión SSH** se guarda una máquina con Linux o macOS. Claude Code corre allá, con su propia sesión iniciada; archivos, cambios y terminal también son de allá. Rusty usa el `ssh` de Windows y tus claves: no guarda contraseñas ni acepta solo una identidad desconocida.
+- Por SSH no hay worktrees ni control de la computadora.
+
+### Credenciales, voz, Skills grabadas y otros editores
+
+- **Credenciales** (Configuración → Capacidades): un token, un encabezado o un usuario y contraseña por sitio exacto, cifrado con la cuenta de Windows. Claude pide el uso, vos lo aprobás y Rusty lo agrega. No se lleva a otro sitio en una redirección, y lo que el sitio devuelva se tapa antes de llegar a Claude. «Permitir siempre» vale solo para leer. En el navegador de Code también sirve para iniciar sesión. No entra en la exportación de datos. El tapado busca el valor y sus formas comunes: un sitio malicioso podría devolverlo transformado, así que aprobá solo sitios de confianza.
+- **Aprobar por voz** (apagado de inicio): mientras hay un permiso en pantalla, reconoce «sí» o «no» con Windows, en esta computadora, hasta 60 segundos. Vale una vez. No sirve para credenciales, la computadora ni el navegador.
+- **Grabar una Skill** (menú `+` del chat, Windows): anota ventanas y clics con una captura, hasta 40 pasos, solo en la pantalla principal para las capturas. No graba teclas ni sonido, y saltea gestores de contraseñas, campos de contraseña y las ventanas privadas que reconoce por su título. Elegís qué se manda a Claude y revisás el resultado antes de guardarlo en `~/.claude/skills`.
+- **Importar desde otro editor** (Configuración → Code): letra, tamaño, tema, atajos equivalentes y servidores MCP de VS Code, Insiders, Cursor, Windsurf y VSCodium. Del editor solo lee, y los conectores van sin marcar.
 
 ### Control remoto de Claude Code
 - **Al escribir `claude` en cualquier terminal**, Rusty lo detecta en 1–2 s, abre la sesión en el modo Código (sin quitarle el foco a la terminal) y la marca en vivo. Rusty tiene que estar abierto o en la bandeja. Si hay algo a medio escribir en Rusty, avisa en vez de cambiar de pantalla. Las terminales que ya estaban abiertas al iniciar Rusty solo se listan. Se apaga con la casilla *Abrir en Rusty cada sesión que inicie en una terminal*.
@@ -205,6 +218,7 @@ La sonda real de esta ronda (con tu suscripción, sin clave de API) verificó el
 - **Registro del servidor** plegable con la salida real de la CLI (se limpian colores y se convierten los enlaces OSC 8 en URLs visibles). El parser acepta tanto el formato con marcas de tiempo como el de la interfaz de terminal (`·✔︎· Connected · <nombre>`).
 - En la lista de sesiones de Código, las que están en vivo en una terminal o en un servidor muestran un icono; el botón lateral muestra un punto verde si hay alguna sesión remota activa.
 - Una sesión iniciada en Rusty no se vuelve remota dentro de Rusty.
+- **Carpetas:** en Configuración → Code → Remote Control se arma una lista de carpetas, cada una con su worktree, su máximo de sesiones y su botón para conectarla.
 
 ### Importar datos de Claude
 - **Migración local automática** (al arrancar, en segundo plano): importa **todas** las sesiones de Claude Code que falten desde `~/.claude/projects/**/*.jsonl` (historial completo, en tandas para no congelar la interfaz, con el límite de 16 MB desde el final por archivo que ya usa el importador de sesiones), les aplica los **títulos de Claude Desktop** cuando existen, fusiona los conectores MCP de `claude_desktop_config.json` y de `~/.claude.json` (globales y por proyecto), e importa `~/.claude/CLAUDE.md` como instrucciones personales si todavía no hay unas. Lo ya importado o borrado no vuelve a aparecer (`datos/claude-import.json` guarda los ids vistos).

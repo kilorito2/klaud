@@ -492,6 +492,10 @@ const mostrarAtajos = () => openSettings(undefined, 'atajos');
 
 function mostrarCambios() {
   const novedades = [
+    ['Terminal completa y sesiones por SSH', 'La terminal de Code ya dibuja programas de pantalla completa, como vim. Y desde «Local» podés agregar una máquina con Linux o macOS para que Claude trabaje ahí.'],
+    ['Credenciales y aprobar por voz', 'Guardá la credencial de cada sitio sin que Claude la vea, y respondé los permisos diciendo «sí» o «no». La voz viene apagada.'],
+    ...(distribuible() ? [] : [['Grabar una Skill', 'Mostrá cómo hacés una tarea y Claude la escribe como Skill. Elegís qué pasos mandar y la revisás antes de guardarla.']]),
+    ['Importar de otro editor', 'Traé la letra, el tema, los atajos y los conectores de VS Code, Cursor, Windsurf o VSCodium.'],
     ['Configuración más completa', 'Temas de color para el código, cualquier fuente instalada, voz y velocidad de lectura, recuerdos propios, sistemas de diseño, modo de transmisión y exportar tus datos.'],
     ['Code y Programadas', 'Terminal que queda abierta, diff de cada archivo, permisos por sesión, tareas con varios horarios y una ficha para cada plugin.'],
     ['Atajos a tu gusto y menús nuevos', 'Escribí en Atajos de teclado cuál querés para cada acción. Los chats y las sesiones se marcan como no leídos, se bifurcan y muestran qué está esperando.'],

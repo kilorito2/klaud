@@ -70,6 +70,14 @@ public static class Pc {
   public static List<Ventana> Ventanas() { var l = new List<Ventana>(); EnumWindows((h, p) => { int oculta; if (!IsWindowVisible(h) || (DwmGetWindowAttribute(h, 14, out oculta, 4) == 0 && oculta != 0)) return true; var v = Ver(h); if (v.ancho > 0 && v.alto > 0) l.Add(v); return true; }, IntPtr.Zero); return l; }
   public static Ventana Frente() { return Ver(GetForegroundWindow()); }
   public static Ventana En(int x, int y) { return Ver(GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2)); }
+  // Para grabar una Skill: solo dónde se hizo clic. Nunca se leen las teclas.
+  static volatile bool grabando; static readonly Queue<int[]> clics = new Queue<int[]>();
+  [DllImport("user32")] static extern short GetAsyncKeyState(int k);
+  [DllImport("user32")] static extern int GetSystemMetrics(int n);
+  [DllImport("user32")] static extern bool GetCursorPos(out POINT p);
+  public static void Grabar(bool si) { lock (clics) clics.Clear(); if (si == grabando) return; grabando = si; if (!si) return;
+    var t = new System.Threading.Thread(() => { bool antes = true; int boton = GetSystemMetrics(23) != 0 ? 2 : 1; GetAsyncKeyState(boton); while (grabando) { int e = GetAsyncKeyState(boton); bool ahora = (e & 0x8000) != 0; if (!antes && (ahora || (e & 1) != 0)) { POINT p; GetCursorPos(out p); lock (clics) clics.Enqueue(new[] { p.X, p.Y }); } antes = ahora; System.Threading.Thread.Sleep(10); } }); t.IsBackground = true; t.Start(); }
+  public static int[][] Clics() { lock (clics) { var l = clics.ToArray(); clics.Clear(); return l; } }
   static void Mandar(List<INPUT> l) { if (l.Count > 0 && SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(INPUT))) != l.Count) throw new Exception("Windows bloqueó la entrada. La aplicación puede estar abierta como administrador."); }
   static INPUT Raton(uint f, uint d = 0) { var i = new INPUT { tipo = 0 }; i.u.m = new MOUSE { flags = f, data = d }; return i; }
   static INPUT Tecla(ushort vk, ushort sc, uint f) { var i = new INPUT { tipo = 1 }; i.u.k = new TECLA { vk = vk, scan = sc, flags = f }; return i; }
@@ -98,6 +106,10 @@ while ($null -ne ($linea = [Console]::In.ReadLine())) {
       'rueda' { [Pc]::Rueda($p.x, $p.y, $p.pasos, [bool]$p.horizontal) }
       'escribir' { [Pc]::Escribir($p.texto) }
       'teclas' { [Pc]::Teclas([uint16[]]$p.teclas) }
+      'grabar' { if ($p.activo) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase }; [Pc]::Grabar([bool]$p.activo) }
+      'clics' { $r = @([Pc]::Clics() | ForEach-Object { $v = [Pc]::En($_[0], $_[1]); $n = ''; $c = $false
+        try { $e = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($_[0], $_[1])); $c = [bool]$e.Current.IsPassword; if (-not $c) { $n = $e.Current.Name } } catch { }
+        @{ x = $_[0]; y = $_[1]; ventana = $v; elemento = $n; clave = $c } }) }
       'instaladas' { $r = @(Get-StartApps | Select-Object Name, AppID) }
       'abrir' { Start-Process -FilePath ('shell:AppsFolder\' + $p.app) }
     }

@@ -303,7 +303,7 @@ if (args[0] === 'remote-control') {
     if (final === null) {
       if (escribe) writeFileSync('informe.md', 'Informe de prueba terminado\n');
       const nombreHerramienta = falla ? 'Bash' : escribe ? 'Write' : 'Read';
-      const entrada = falla ? { command: 'echo falla' } : escribe ? { file_path: join(process.cwd(), 'informe.md'), content: 'Informe de prueba terminado\n' } : { file_path: 'nota.txt' };
+      const entrada = falla ? { command: 'echo falla' } : escribe ? { file_path: process.env.DESDE_SSH ? `${process.env.PWD}/informe.md` : join(process.cwd(), 'informe.md'), content: 'Informe de prueba terminado\n' } : { file_path: 'nota.txt' };
       evento({ type: 'message_start', message: { id: 'm2', role: 'assistant', content: [] } });
       evento({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_1', name: nombreHerramienta, input: {} } });
       evento({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(entrada) } });

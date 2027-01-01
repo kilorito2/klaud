@@ -45,6 +45,7 @@ const AJUSTES = {
   temaCodigoOscuro: 'claude',
   vozLectura: '', // nombre de una voz de Windows; vacío: la primera del idioma
   velocidadVoz: 1,
+  aprobarPorVoz: false,
   memoriaSensible: false, // al generar recuerdos, incluir salud, creencias y temas parecidos
   modoTransmision: false,
   sistemasDiseno: [], // { id, nombre, texto }
@@ -128,7 +129,7 @@ const REGLAS = {
 for (const clave of ['chatConectores', 'chatSkills', 'recientesOcultos']) {
   REGLAS[clave] = (valor) => (Array.isArray(valor) ? [...new Set(valor.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 60) : undefined);
 }
-for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'chromeChat', 'llamarAtencion', 'silencioActivo',
+for (const clave of ['conversacionesDinamicas', 'bajarAlEnviar', 'atajosTecla', 'buscarChats', 'usarMemoria', 'memoriaSensible', 'modoTransmision', 'aprobarPorVoz', 'chromeChat', 'llamarAtencion', 'silencioActivo',
   'ejecutarAlInicio', 'mantenerActiva', 'enterNuevaLinea', 'activaTrabajando', 'activaConBateria', 'pausarMedida', 'preguntarDescarga', 'actualizarSolo']) REGLAS[clave] = logico;
 
 const MB = 1024 * 1024;
@@ -767,7 +768,7 @@ module.exports = {
   guardarSecreto, leerSecreto, verPerfil, guardarPerfil,
   iniciar, chats, proyectos, artefactos, rutaDatos,
   verAjustes, cambiarAjustes, guardarClave, leerClave, alCambiarAjustes, permitirHerramienta, revocarPermisos,
-  leerConfigMcp, guardarConfigMcp, rutaMcp,
+  leerConfigMcp, guardarConfigMcp, configMcpEditable, rutaMcp,
   crearChat, guardarChat, eliminarChat, restaurarChat,
   importarProyectoOficial, importarChatOficial,
   guardarProyecto, eliminarProyecto, guardarArtefacto, eliminarArtefacto,

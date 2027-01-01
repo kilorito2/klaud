@@ -276,7 +276,7 @@ function servidorPropio(sdk, { alArtefacto, propias, alBuscarChats, plugins }) {
   const herramientas = [];
   const agregar = ({ name, description, input_schema }, atender) => herramientas.push(tool(name, description, formaZod(z, input_schema), async (entrada) => {
     try {
-      return { content: [{ type: 'text', text: atender(entrada ?? {}) }] };
+      return { content: [{ type: 'text', text: await atender(entrada ?? {}) }] };
     } catch (error) {
       return { content: [{ type: 'text', text: error.message }], isError: true };
     }
@@ -830,6 +830,9 @@ const comandosCode = ({ carpeta, confiada }) => consultarSinMensaje((consulta) =
 
 /* ---------- Consultas simples: título y comparación de modelos ---------- */
 
+// Con imágenes, el pedido va como un mensaje con varias partes.
+async function* unMensaje(content) { yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }; }
+
 async function consultaSimple({ prompt, system, modelo, esfuerzo, maxTurns = 1, senal }) {
   if (!buscarCli()) {
     const error = new Error('claude_no_encontrada');
@@ -844,7 +847,7 @@ async function consultaSimple({ prompt, system, modelo, esfuerzo, maxTurns = 1, 
   let resultado = null;
   try {
     for await (const evento of sdk.query({
-      prompt,
+      prompt: Array.isArray(prompt) ? unMensaje(prompt) : prompt,
       options: {
         pathToClaudeCodeExecutable: buscarCli(),
         systemPrompt: system,

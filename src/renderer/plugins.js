@@ -434,7 +434,8 @@ function seccionHerramientas() {
 }
 
 function seccionPermisos() {
-  const permisos = Object.keys(data.ajustes.mcpPermisos ?? {});
+  // Los de las credenciales se ven en Configuración → Capacidades → Credenciales.
+  const permisos = Object.keys(data.ajustes.mcpPermisos ?? {}).filter((clave) => !clave.startsWith('credencial:'));
   return permisos.length > 0 && seccion('Permisos recordados', null, h('ul', { class: 'rows connector-permissions' }, permisos.map((clave) =>
     h('li', { class: 'row' }, icon('listo'), h('span', { class: 'clip' }, clave.replace(':', ' · ')), data.ajustes.mcpPermisos[clave] === 'nunca' && h('small', {}, 'Bloqueada'), iconButton('cerrar', `Quitar permiso de ${clave}`, () => attempt('conectores:revocar', { clave }))))));
 }

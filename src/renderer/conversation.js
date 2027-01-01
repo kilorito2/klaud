@@ -1,4 +1,5 @@
 // Pantalla de un chat: los mensajes, y la respuesta de Claude mientras llega.
+import { escucharPermiso } from './voz-permiso.js';
 import { verAdjunto } from './adjuntos.js';
 import { locale, t } from './idioma.js';
 import { openArtifact } from './artifacts.js';
@@ -362,6 +363,7 @@ function mostrarPermiso(permiso) {
   const responder = async (decision) => {
     if (resuelto) return;
     resuelto = true;
+    voz?.soltar();
     try {
       await window.rusty.pedir('permiso:responder', { id: permiso.id, decision });
     } catch {
@@ -370,10 +372,12 @@ function mostrarPermiso(permiso) {
     dialog.close();
   };
   cerrarPermisoAbierto = () => responder('denegar');
+  const credencial = permiso.clase === 'credencial';
+  const voz = escucharPermiso({ sirve: !credencial, responder: (si) => responder(si ? 'una' : 'denegar') });
   const dialog = createDialog(
-    'Permiso para usar una herramienta',
+    credencial ? 'Permiso para usar una credencial' : 'Permiso para usar una herramienta',
     [
-      h(
+      credencial ? h('p', { class: 'dialog-text' }, 'Claude quiere usar tu credencial «', h('b', { 'data-propio': '' }, permiso.herramienta), '» en ', h('b', { 'data-propio': '' }, permiso.servidor), '. No va a ver su valor.') : h(
         'p',
         { class: 'dialog-text' },
         'Claude quiere usar ',
@@ -383,14 +387,16 @@ function mostrarPermiso(permiso) {
         '».',
       ),
       h('pre', { class: 'permiso-entrada' }, JSON.stringify(permiso.entrada ?? {}, null, 2)),
-      h('p', { class: 'hint' }, 'Revisa los datos antes de permitir. «Permitir siempre» recuerda esta herramienta en todas las conversaciones.'),
+      h('p', { class: 'hint' }, !credencial ? 'Revisa los datos antes de permitir. «Permitir siempre» recuerda esta herramienta en todas las conversaciones.'
+        : permiso.clave ? '«Permitir siempre» vale para leer de este sitio en todas las conversaciones.' : 'Este pedido puede cambiar algo en el sitio, así que se pregunta cada vez.'),
+      voz?.aviso ?? '',
     ],
     {
       className: 'permiso-dialog',
       footer: [
         h('button', { class: 'btn-quiet danger', onclick: () => responder('denegar') }, 'Denegar'),
         h('button', { class: 'btn-quiet', onclick: () => responder('una') }, 'Permitir una vez'),
-        h('button', { class: 'btn-light', onclick: () => responder('siempre') }, 'Permitir siempre'),
+        permiso.clave ? h('button', { class: 'btn-light', onclick: () => responder('siempre') }, 'Permitir siempre') : '',
       ],
     },
   );

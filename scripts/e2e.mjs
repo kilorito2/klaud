@@ -748,26 +748,46 @@ try {
     await page.clickTexto('.flyout.menu.panel-menu .side-item', nombre);
   };
   await elegirPanel('Terminal');
-  const enTerminal = async (comando) => {
-    await page.fill('.terminal-input input', comando);
-    await page.eval(`document.querySelector('.terminal-input input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  const pantalla = () => page.eval(`[...document.querySelectorAll('.terminal-log .xterm-rows > div')].map((fila) => fila.textContent.trimEnd()).join('\\n').trimEnd()`);
+  const teclear = (texto) => page.enviar('Input.insertText', { text: texto });
+  const pulsar = async (key, codigo, modifiers = 0) => {
+    const tecla = { key, code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: codigo, modifiers };
+    await page.enviar('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...tecla });
+    await page.enviar('Input.dispatchKeyEvent', { type: 'keyUp', ...tecla });
   };
-  const salidaTerminal = (texto) => until(`terminal: ${texto}`, async () => page.eval(`[...document.querySelectorAll('.terminal-log pre')].at(-1)?.textContent.includes(${JSON.stringify(texto)})`), 15_000);
-  await until('indicador con la carpeta', async () => page.eval(`/proyecto>$/.test(document.querySelector('.terminal-input span')?.textContent ?? '')`), 15_000);
+  const enTerminal = async (comando) => { await teclear(comando); await pulsar('Enter', 13); };
+  const enPantallaT = (texto) => until(`terminal: ${texto}`, async () => (texto instanceof RegExp ? texto.test(await pantalla()) : (await pantalla()).includes(texto)), 15_000);
+  await enPantallaT(/proyecto>$/);
+  assert.ok(await page.eval(`(() => { const c = document.querySelector('.terminal-log .xterm-rows span'); return getComputedStyle(c).fontFamily.includes('Consolas') && c.getBoundingClientRect().height > 8; })()`), 'xterm se dibuja con sus estilos');
   await enTerminal('mkdir ñandú & cd ñandú');
-  await until('la carpeta se conserva', async () => page.eval(`/ñandú>$/.test(document.querySelector('.terminal-input span').textContent)`));
+  await enPantallaT(/ñandú>$/);
   await enTerminal('set /p NOMBRE=Nombre:');
-  await salidaTerminal('Nombre:');
+  await enPantallaT(/Nombre:$/);
   await enTerminal('Ana');
   await enTerminal('echo hola-%NOMBRE%');
-  await salidaTerminal('hola-Ana');
-  await enTerminal('ping -n 40 127.0.0.1');
-  await salidaTerminal('127.0.0.1');
-  await page.click('#code-panel .panel-toolbar button[title="Detener"]');
-  await salidaTerminal('^C');
+  await enPantallaT('\nhola-Ana');
+  // Un programa de pantalla completa: pinta en la pantalla alternativa, lee teclas sueltas y al salir devuelve la anterior.
+  await enTerminal(`"${process.execPath}" "${join(root, 'scripts', 'pantalla-completa.mjs')}"`);
+  await enPantallaT('EDITOR DE PRUEBA');
+  const columnas = Number(/columnas: (\d+)/.exec(await pantalla())[1]);
+  assert.ok(!(await pantalla()).includes('hola-Ana'), 'ocupa toda la pantalla');
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll('.terminal-log .xterm-rows span')].filter((s) => /EDITOR|columnas/.test(s.textContent)).map((s) => getComputedStyle(s).color)`), ['rgb(20, 20, 20)', 'rgb(217, 119, 87)'], 'los colores se ven');
+  await pulsar('ArrowDown', 40);
+  await enPantallaT('tecla: abajo');
+  await page.click('#code-panel [title="Ampliar panel"]');
+  await until('el programa se entera del tamaño nuevo', async () => Number(/columnas: (\d+)/.exec(await pantalla())?.[1]) > columnas, 10_000);
   await foto(page, '09b-code-panel-terminal');
+  await page.click('#code-panel [title="Reducir panel"]');
+  assert.ok((await pantalla()).includes('EDITOR DE PRUEBA'), 'sigue como estaba al cambiar la vista');
+  await page.eval(`document.querySelector('.terminal-log .xterm-helper-textarea').focus()`);
+  await pulsar('q', 81);
+  await enPantallaT('hola-Ana');
+  await enTerminal('ping -n 40 127.0.0.1');
+  await enPantallaT('127.0.0.1');
+  await pulsar('c', 67, 2);
+  await enPantallaT(/\^C\n[^]*ñandú>$/);
   await enTerminal('cd .. & rmdir ñandú');
-  await until('vuelve después de detener', async () => page.eval(`/proyecto>$/.test(document.querySelector('.terminal-input span').textContent)`), 15_000);
+  await enPantallaT(/proyecto>$/);
   await page.click('#code-panel .code-panel-quitar');
   await until('la pestaña se cierra y el panel sigue', async () => page.eval(`!document.querySelector('#code-panel').hidden && Boolean(document.querySelector('.code-entorno'))`));
   await elegirPanel('Cambios');
@@ -826,7 +846,7 @@ try {
   );
   await foto(page, '09c-code-panel-portada');
   await page.click('.code-panel-opcion[data-panel="terminal"]');
-  await until('terminal de la portada', async () => page.eval(`Boolean(document.querySelector('.terminal-input input') || document.querySelector('.panel-sin-carpeta'))`));
+  await until('terminal de la portada', async () => page.eval(`Boolean(document.querySelector('.terminal-log .xterm') || document.querySelector('.panel-sin-carpeta'))`));
   await page.click('#btn-panel');
   await until('panel cerrado con el botón de la barra', async () => page.eval(`document.querySelector('#code-panel').hidden === true && document.querySelector('#btn-panel').getAttribute('aria-expanded') === 'false'`));
 

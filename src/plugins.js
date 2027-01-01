@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const ssh = require('./ssh');
 const suscripcion = require('./suscripcion');
 const variante = require('./variante');
 const remoto = require('./remoto');
@@ -261,6 +262,9 @@ const comandosVistos = new Map(); // carpeta → { hora, lista }
 
 async function comandos({ carpeta = '', fresco = false } = {}) {
   if (!suscripcion.buscarCli()) return [];
+  // Las Skills propias son de esta computadora: por SSH solo valen los comandos del programa.
+  const remota = ssh.esRemota(carpeta);
+  if (remota) return (await comandos({ fresco })).filter(({ deClaude }) => deClaude);
   if (carpeta && !fs.existsSync(carpeta)) carpeta = '';
   const visto = comandosVistos.get(carpeta);
   if (visto && !fresco && Date.now() - visto.hora < VIGENCIA) return visto.lista;
@@ -364,6 +368,21 @@ async function crear({ nombre, descripcion = '' } = {}) {
   return ver({ fresco: true });
 }
 
+// Una Skill escrita en Rusty (por ejemplo, a partir de una grabación). Nunca pisa otra.
+function guardarSkill({ nombre, descripcion, instrucciones } = {}) {
+  soloPersonal();
+  if (!NOMBRE_PLUGIN.test(nombre ?? '')) throw new Error('El nombre va en minúsculas, con números y guiones.');
+  const detalle = String(descripcion ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  const cuerpo = String(instrucciones ?? '').trim();
+  if (!detalle || !cuerpo) throw new Error('La Skill necesita una descripción y sus instrucciones.');
+  const carpeta = path.join(carpetaSkills(), nombre);
+  if (fs.existsSync(carpeta)) throw new Error('Ya hay una Skill o un plugin con ese nombre.');
+  fs.mkdirSync(carpeta, { recursive: true });
+  fs.writeFileSync(path.join(carpeta, 'SKILL.md'), `---\nname: ${nombre}\ndescription: ${JSON.stringify(detalle)}\n---\n\n${cuerpo.slice(0, 100_000)}\n`, { flag: 'wx' });
+  comandosVistos.clear();
+  return { id: nombre };
+}
+
 // Lo que se sube queda en un marketplace propio de Rusty, dentro de sus datos.
 const SUBIDOS = 'subidos-en-rusty';
 const MAX_SUBIDO = 50 * 1024 * 1024;
@@ -444,6 +463,7 @@ async function subir(nombre) {
 }
 
 module.exports = {
+  guardarSkill,
   marketplaces, agregarMarketplace, quitarMarketplace, crear, prepararSubida, subir, descartar,
   ver, buscar, cambiar, abrirSkill, verCuenta, encabezado, nombreLindo,
   skillsDelChat: () => skillsDelChat().map(sinCarpeta), prepararSkills, paraChat, soloLee, conectoresParaCode, comandos,

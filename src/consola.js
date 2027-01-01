@@ -1,179 +1,131 @@
 'use strict';
-// Terminal del panel de Code: un cmd que queda abierto por cada sesión, conectado por tuberías.
-// Conserva la carpeta y las variables, muestra la salida a medida que llega y deja contestar a los
-// programas que preguntan. No es una terminal completa: los que dibujan en pantalla (vim, top)
-// necesitan una consola de verdad.
-const { execFile, spawn } = require('node:child_process');
+// Terminal del panel de Code: una consola de verdad (ConPTY) por sesión. Corre también los programas
+// que dibujan en toda la pantalla, como vim o el propio Claude Code. Sigue abierta aunque se cambie
+// de vista; la interfaz la dibuja con xterm y acá se guarda lo último que mostró.
+const { app } = require('electron');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const TOPE_TEXTO = 200_000; // caracteres que se recuerdan por terminal
-const TOPE_BLOQUES = 200;
-const MAX_ABIERTAS = 8;
-// El indicador lleva la carpeta entre dos caracteres que ningún programa escribe.
-const LISTO = /\x1e([^\x1f]*)\x1f/;
-const CODIGOS = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)|[\x07\x1b]/g;
+const TOPE = 400_000; // caracteres que se recuerdan por terminal
+const MAX_ABIERTAS = 20;
+const RITMO = 8;
 
-const abiertas = new Map(); // id → { proceso, carpeta, bloques, ocupada, crudo, espera }
+const abiertas = new Map(); // id → { proceso, carpeta, historial, total, cola, espera, cols, filas }
 let avisar = () => {};
 const conectar = (fn) => { avisar = fn; };
 
-const verUna = ({ carpeta, bloques, ocupada }) => ({ carpeta, bloques, ocupada });
+// Instalada, sus programas quedan fuera del paquete: Windows no puede ejecutarlos adentro.
+let pty = null;
+const cargar = () => {
+  pty ??= require(app?.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'node-pty') : 'node-pty');
+  return pty;
+};
 
-function contar(id, una) {
-  una.espera ??= setTimeout(() => {
-    una.espera = null;
-    if (abiertas.get(id) === una) avisar(id, verUna(una));
-  }, 40);
+const medida = (valor, siFalta, tope) => (Number.isInteger(valor) && valor > 1 ? Math.min(valor, tope) : siFalta);
+const verUna = ({ proceso, carpeta, historial, total }) => ({ carpeta, historial, total, abierta: Boolean(proceso) });
+
+function vaciar(id, una) {
+  clearTimeout(una.espera);
+  una.espera = null;
+  if (!una.cola) return;
+  const datos = una.cola;
+  una.cola = '';
+  una.total += datos.length;
+  una.historial = (una.historial + datos).slice(-TOPE);
+  avisar(id, { datos, total: una.total });
 }
 
-// Un programa que reescribe su línea (una barra de avance) deja solo lo último.
-const conRetornos = (texto) => texto.replace(/\r+\n/g, '\n').replace(/[^\n]*\r(?!\n)(?=[^\n])/g, '');
-
-function escribirSalida(una, texto) {
-  if (!texto) return;
-  const limpio = texto.replace(CODIGOS, '');
-  // cls
-  if (limpio.includes('\f')) { una.bloques = []; return escribirSalida(una, limpio.slice(limpio.lastIndexOf('\f') + 1)); }
-  let ultimo = una.bloques.at(-1);
-  if (!ultimo) una.bloques.push(ultimo = { comando: null, carpeta: una.carpeta, texto: '' });
-  ultimo.texto = conRetornos(ultimo.texto + limpio).slice(-TOPE_TEXTO);
-}
-
-function recibir(id, una, trozo) {
-  una.crudo += trozo;
-  // cmd repite lo que se le escribió: esa línea ya se muestra como comando.
-  if (una.eco) {
-    const fin = una.crudo.indexOf('\n');
-    if (fin < 0) return;
-    una.crudo = una.crudo.slice(fin + 1);
-    una.eco = false;
-  }
-  const marca = LISTO.exec(una.crudo);
-  if (marca) {
-    escribirSalida(una, una.crudo.slice(0, marca.index));
-    una.crudo = una.crudo.slice(marca.index + marca[0].length);
-    una.carpeta = marca[1] || una.carpeta;
-    una.ocupada = false;
-    una.arrancando = false;
-    const ultimo = una.bloques.at(-1);
-    if (ultimo) ultimo.texto = ultimo.texto.replace(/\s+$/, '');
-    if (una.cola.length) mandar(id, una, una.cola.shift());
-  } else {
-    // El comienzo de una marca puede llegar partido: se guarda hasta tener el resto.
-    const corte = una.crudo.indexOf('\x1e');
-    escribirSalida(una, corte < 0 ? una.crudo : una.crudo.slice(0, corte));
-    una.crudo = corte < 0 ? '' : una.crudo.slice(corte);
-  }
-  contar(id, una);
-}
-
-function abrir(id, carpeta) {
+// `comando`: otro programa en lugar del intérprete de Windows (una conexión SSH).
+function abrir(id, { carpeta, cols, filas, comando = null }) {
   const previa = abiertas.get(id);
   if (previa?.proceso) return previa;
-  if (!previa && abiertas.size >= MAX_ABIERTAS) {
-    const libre = [...abiertas].find(([, otra]) => !otra.ocupada);
-    if (!libre) throw new Error('Hay demasiadas terminales trabajando. Detené alguna.');
-    cerrar(libre[0]);
-  }
-  const donde = [previa?.carpeta, carpeta].find((una) => una && fs.existsSync(una));
-  if (!donde) throw new Error('Esa carpeta ya no existe.');
-  const una = previa ?? { bloques: [] };
-  Object.assign(una, { carpeta: path.resolve(donde), ocupada: true, arrancando: true, crudo: '', cola: [], eco: false });
-  const windows = process.platform === 'win32';
-  const env = { ...process.env, PROMPT: '\x1e$P\x1f', PS1: '\x1e$PWD\x1f' };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const proceso = windows
-    ? spawn(process.env.ComSpec || 'cmd.exe', ['/D', '/K', 'chcp 65001>nul'], { cwd: una.carpeta, env, windowsHide: true, windowsVerbatimArguments: true })
-    : spawn('/bin/sh', ['-i'], { cwd: una.carpeta, env, detached: true });
-  una.proceso = proceso;
-  for (const canal of [proceso.stdout, proceso.stderr]) {
-    canal.setEncoding('utf8');
-    canal.on('data', (trozo) => { if (una.proceso === proceso) recibir(id, una, trozo); });
-  }
-  proceso.stdin.on('error', () => {});
-  const termino = (error) => {
-    if (una.proceso !== proceso) return;
-    Object.assign(una, { proceso: null, ocupada: false, crudo: '', cola: [] });
-    if (error) escribirSalida(una, `${error.message}\n`);
-    contar(id, una);
+  if (!previa && abiertas.size >= MAX_ABIERTAS) throw new Error('Hay demasiadas terminales abiertas. Cerrá alguna desde el menú «…» de su panel.');
+  const donde = comando ? os.homedir() : carpeta && path.resolve(carpeta);
+  if (!donde || !fs.existsSync(donde)) throw new Error('Esa carpeta ya no existe.');
+  const env = { ...process.env, TERM_PROGRAM: 'Rusty', COLORTERM: 'truecolor' };
+  // Son de Rusty: un programa hecho con Electron no abriría su ventana.
+  for (const clave of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|RUSTY_.*)$/.test(clave)) delete env[clave];
+  const una = {
+    carpeta: donde, historial: previa?.historial ?? '', total: previa?.total ?? 0, cola: '', espera: null,
+    cols: medida(cols, previa?.cols ?? 80, 1000), filas: medida(filas, previa?.filas ?? 24, 500),
   };
-  proceso.on('error', termino);
-  proceso.on('exit', () => termino());
+  const windows = process.platform === 'win32';
+  const [exe, args] = comando ?? (windows ? [process.env.ComSpec || 'cmd.exe', []] : [process.env.SHELL || '/bin/sh', ['-l']]);
+  const proceso = cargar().spawn(exe, args, { name: 'xterm-256color', cols: una.cols, rows: una.filas, cwd: donde, env });
+  una.proceso = proceso;
+  proceso.onData((datos) => {
+    if (una.proceso !== proceso) return;
+    una.cola += datos;
+    una.espera ??= setTimeout(() => vaciar(id, una), RITMO);
+  });
+  una.fin = new Promise((listo) => {
+    proceso.onExit(({ exitCode }) => {
+      listo();
+      soltar(proceso);
+      if (una.proceso !== proceso) return;
+      vaciar(id, una);
+      una.proceso = null;
+      if (abiertas.get(id) === una) avisar(id, { fin: true, codigo: exitCode });
+    });
+  });
   abiertas.set(id, una);
   return una;
 }
 
-const temporal = path.join(os.tmpdir(), `rusty-terminal-${process.pid}.cmd`);
-
-function mandar(id, una, comando) {
-  una.bloques.push({ comando, carpeta: una.carpeta, texto: '' });
-  una.bloques = una.bloques.slice(-TOPE_BLOQUES);
-  Object.assign(una, { ocupada: true, eco: process.platform === 'win32' });
-  let linea = comando;
-  // cmd no lee bien los acentos por una tubería, pero sí desde un archivo.
-  if (process.platform === 'win32' && /[^\x20-\x7e]/.test(comando)) {
-    fs.writeFileSync(temporal, `@${comando}\r\n`);
-    linea = `call "${temporal}"`;
-  }
-  una.proceso.stdin.write(`${linea}\n`);
-  contar(id, una);
+// Al terminar el programa, node-pty deja abiertos la consola y el hilo que la leía. Su kill() los
+// soltaría, pero además mata por número de proceso, que Windows ya pudo darle a otro programa.
+function soltar({ _agent: agente } = {}) {
+  if (process.platform !== 'win32') return;
+  try {
+    agente._ptyNative.kill(agente._pty, false);
+    agente._conoutSocketWorker.dispose();
+    agente._inSocket.destroy();
+  } catch (error) { console.error('[Terminal]', error.message); }
 }
 
-// Con un comando en marcha, lo que se escribe le llega a ese programa.
-function escribir(id, carpeta, texto) {
-  const linea = String(texto ?? '').replace(/[\r\n\x00-\x08\x1a-\x1f]+/g, ' ').slice(0, 8000);
-  const una = abrir(id, carpeta);
-  const enMarcha = una.ocupada && !una.arrancando;
-  if (!una.ocupada) { if (linea.trim()) mandar(id, una, linea); }
-  else if (enMarcha) { escribirSalida(una, `${linea}\n`); una.proceso.stdin.write(`${linea}\n`); contar(id, una); }
-  else if (linea.trim()) una.cola.push(linea);
-  return verUna(una);
-}
-
-function matar(proceso) {
-  if (!proceso?.pid) return Promise.resolve();
-  return new Promise((listo) => {
-    if (process.platform === 'win32') execFile('taskkill', ['/PID', String(proceso.pid), '/T', '/F'], { windowsHide: true }, () => listo());
-    else { try { process.kill(-proceso.pid, 'SIGKILL'); } catch { /* ya terminó */ } listo(); }
-  });
-}
-
-// Corta lo que esté corriendo, con todo lo que haya abierto. La próxima línea arranca otra en la misma carpeta.
-async function detener(id) {
-  const una = abiertas.get(id);
-  if (!una?.proceso) return una ? verUna(una) : null;
-  const { proceso } = una;
+// Cierra el intérprete con todo lo que haya abierto.
+function matar(una) {
+  const { proceso, fin } = una;
+  if (!proceso) return Promise.resolve();
   una.proceso = null;
-  await matar(proceso);
-  Object.assign(una, { ocupada: false, crudo: '', cola: [], eco: false });
-  escribirSalida(una, '\n^C\n');
-  contar(id, una);
-  return verUna(una);
+  clearTimeout(una.espera);
+  if (process.platform === 'win32') execFile('taskkill', ['/PID', String(proceso.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  else proceso.kill('SIGKILL');
+  let tope;
+  return Promise.race([fin, new Promise((listo) => { tope = setTimeout(listo, 3000); })]).finally(() => clearTimeout(tope));
 }
 
 function cerrar(id) {
   const una = abiertas.get(id);
-  if (!una) return Promise.resolve();
   abiertas.delete(id);
-  clearTimeout(una.espera);
-  const { proceso } = una;
-  una.proceso = null;
-  return matar(proceso);
+  return una ? matar(una) : Promise.resolve();
 }
 
-async function cerrarTodo() {
-  await Promise.all([...abiertas.keys()].map(cerrar));
-  fs.rmSync(temporal, { force: true });
-}
+const cerrarTodo = () => Promise.all([...abiertas.keys()].map(cerrar));
 
-function atender({ id, carpeta, accion, texto } = {}) {
+async function atender({ id, carpeta, accion, texto, cols, filas } = {}, { comando = null } = {}) {
   if (typeof id !== 'string' || !id || id.length > 400) throw new Error('Falta la sesión de la terminal.');
-  if (accion === 'escribir') return escribir(id, carpeta, texto);
-  if (accion === 'detener') return detener(id);
-  if (accion === 'limpiar') { const una = abiertas.get(id); if (una) una.bloques = una.ocupada ? una.bloques.slice(-1) : []; return una ? verUna(una) : null; }
-  if (accion === 'ver') return verUna(abrir(id, carpeta));
+  const una = abiertas.get(id);
+  if (accion === 'ver') {
+    const abierta = abrir(id, { carpeta, cols, filas, comando });
+    vaciar(id, abierta);
+    return verUna(abierta);
+  }
+  if (accion === 'teclear') { if (typeof texto === 'string') una?.proceso?.write(texto); return null; }
+  if (accion === 'medir') {
+    if (!una?.proceso || !Number.isInteger(cols) || !Number.isInteger(filas) || (cols === una.cols && filas === una.filas)) return null;
+    Object.assign(una, { cols: medida(cols, una.cols, 1000), filas: medida(filas, una.filas, 500) });
+    una.proceso.resize(una.cols, una.filas);
+    return null;
+  }
+  if (accion === 'limpiar') { if (una) una.historial = ''; return null; }
+  if (accion === 'cerrar') { await cerrar(id); return null; }
+  if (accion === 'reiniciar') {
+    await cerrar(id);
+    return verUna(abrir(id, { carpeta, cols, filas, comando }));
+  }
   throw new Error('La terminal no conoce ese pedido.');
 }
 

@@ -18,9 +18,9 @@ function matarArbol(proceso, listo) {
 
 // `texto`: el mensaje, como texto o como bloques de contenido (con imágenes).
 // `cli`: lo que devuelve codigo.comandoCli(). Llama a `alEvento` con cada mensaje y devuelve lo que
-// haya que explicar si no hubo resultado.
-async function correr({ cli, carpeta, texto, clave = null, opciones, senal, alEvento }) {
-  if (cli.falta) return { vioResultado: false, motivo: SIN_CLAUDE };
+// haya que explicar si no hubo resultado. `lanzar` lo inicia en otro lado (una máquina por SSH).
+async function correr({ cli, carpeta, texto, clave = null, opciones, senal, alEvento, lanzar = null }) {
+  if (cli.falta && !lanzar) return { vioResultado: false, motivo: SIN_CLAUDE };
   const { query } = await suscripcion.cargarSdk();
   if (senal.aborted) return { vioResultado: false, motivo: null };
   const aborter = new AbortController();
@@ -28,23 +28,24 @@ async function correr({ cli, carpeta, texto, clave = null, opciones, senal, alEv
   let salidaError = '';
   let motivo = null;
   let vioResultado = false;
-  const cortar = () => matarArbol(proceso, () => aborter.abort());
+  // En otra máquina se le cierra la entrada, para que termine ella; cortar la conexión la dejaría trabajando.
+  const cortar = () => (lanzar ? aborter.abort() : matarArbol(proceso, () => aborter.abort()));
   senal.addEventListener('abort', cortar, { once: true });
   try {
     const consulta = query({
       prompt: (async function* mensaje() { yield { type: 'user', message: { role: 'user', content: texto }, parent_tool_use_id: null }; })(),
       options: {
         cwd: carpeta,
-        pathToClaudeCodeExecutable: cli.prefijo[0] ?? cli.exe,
+        pathToClaudeCodeExecutable: lanzar ? 'claude' : cli.prefijo[0] ?? cli.exe,
         settingsDelivery: 'argv',
         includePartialMessages: true,
         abortController: aborter,
         env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: `rusty/${app.getVersion()}`, ...cli.env, ...(clave && { ANTHROPIC_API_KEY: clave }) },
-        spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-          proceso = spawn(cli.prefijo.length ? cli.exe : command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
+          proceso = lanzar ? lanzar({ args, env, signal }) : spawn(cli.prefijo.length ? cli.exe : command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
           proceso.stderr.on('data', (trozo) => { salidaError = `${salidaError}${trozo}`.slice(-4000); });
           proceso.stdin.on('error', () => {}); // Se cortó mientras se le escribía.
-          proceso.on('error', (error) => { motivo = error.code === 'ENOENT' ? SIN_CLAUDE : `No se pudo iniciar Claude Code: ${error.message}`; });
+          proceso.on('error', (error) => { if (error.name === 'AbortError') return; motivo = error.code === 'ENOENT' ? SIN_CLAUDE : `No se pudo iniciar Claude Code: ${error.message}`; });
           return proceso;
         },
         ...opciones,

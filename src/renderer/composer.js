@@ -9,6 +9,7 @@ import { conectarComandos } from './comandos.js';
 import { menusDelChat, skillsConBarra } from './elegidos.js';
 import { conCreditos } from './modelo.js';
 import { textoAtajo } from './atajos.js';
+import { grabarSkill } from './grabar.js';
 
 const box = $('#chat-box');
 const input = $('#prompt-chat');
@@ -221,6 +222,7 @@ $('#btn-add').addEventListener('click', (event) =>
     ...(data.ajustes.usarMemoria !== false && !temporary && !openChat?.temporal ? [{ label: 'Memoria', icon: 'biblioteca', checked: !sinMemoria, detail: 'Usa tus recuerdos y tus otros chats en este mensaje', action: () => { sinMemoria = !sinMemoria; updateComposer(); } }] : []),
     { label: 'Elegir proyecto', icon: 'proyectos', action: () => openProjectMenu() },
     { label: 'Agregar carpeta…', icon: 'carpeta', action: async () => { const project = await importFolder(); if (project) chooseProject(project.id); } },
+    ...(data.variante === 'distribuible' ? [] : [{ label: 'Grabar una Skill', icon: 'grabar', action: grabarSkill }]),
     ...menusDelChat(),
     { label: 'Herramientas', icon: 'ajustes', submenu: [
       { heading: 'Herramientas' },

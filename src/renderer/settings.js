@@ -9,7 +9,9 @@ import { openRemote } from './remote.js';
 import { actualizarUso, filaUsoAjustes, planBonito, textoActualizado, ventanasUso } from './usage.js';
 import { paneAtajos } from './atajos.js';
 import { colorear, TEMAS_CODIGO } from './colores.js';
-import { copyText, createDialog, formDialog, h, icon, iconButton, showDialog, timeAgo, toast } from './ui.js';
+import { abrirCredenciales } from './credenciales.js';
+import { abrirImportarEditor } from './importar-editor.js';
+import { copyText, createDialog, formDialog, h, icon, iconButton, openMenu, showDialog, timeAgo, toast } from './ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -39,12 +41,12 @@ const SECCIONES = [
   { id: 'uso', label: 'Uso', grupo: 1, palabras: 'limites uso plan 5 horas semanal sesion actual todos los modelos creditos' },
   { id: 'apariencia', label: 'Apariencia', grupo: 2, palabras: 'tema claro oscuro sistema ancho conversacion fuente letra tamaño codigo contraste dislexia desplazarse atajos tecla idioma accesibilidad movimiento reducir' },
   { id: 'tuclaude', label: 'Tu Claude', grupo: 2, palabras: 'instrucciones personales memoria buscar chats personalizacion' },
-  { id: 'capacidades', label: 'Capacidades', grupo: 2, palabras: 'artefactos graficos diagramas busqueda web leer paginas ejecutar codigo plugins voz leer respuestas dictado' },
+  { id: 'capacidades', label: 'Capacidades', grupo: 2, palabras: 'artefactos graficos diagramas busqueda web leer paginas ejecutar codigo plugins voz leer respuestas dictado aprobar credenciales contraseña token clave sitio diseño' },
   { id: 'notificaciones', label: 'Notificaciones', grupo: 2, palabras: 'avisos notificaciones banners insignia sonido parpadeo permisos preguntas tarea completada tareas programadas' },
   { id: 'privacidad', label: 'Privacidad', grupo: 2, palabras: 'datos carpeta registros diagnostico privacidad' },
   { id: 'bienestar', label: 'Bienestar', grupo: 2, palabras: 'descanso recordatorio pausa bienestar horas de silencio no molestar' },
   { id: 'plugins', label: 'Plugins', grupo: 3, palabras: 'conectores mcp servidores herramientas mcp.json' },
-  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones memoria estilo sugerencias flujos archivar navegador cookies transcripcion settings.json sandbox aislamiento worktree rama prefijo pull request github chrome extension computadora sitios permitidos aplicaciones bloqueadas' },
+  { id: 'code', label: 'Code', grupo: 3, palabras: 'claude code modelo esfuerzo permisos control remoto importar sesiones memoria estilo sugerencias flujos archivar navegador cookies transcripcion settings.json sandbox aislamiento worktree rama prefijo pull request github chrome extension computadora sitios permitidos aplicaciones bloqueadas importar editor vscode cursor windsurf carpetas' },
   { id: 'aplicacion', label: 'Aplicación de escritorio', grupo: 4, palabras: 'version actualizaciones inicio arranque windows descargas dictado suspender activa atajo entrada rapida bandeja aceleracion hardware diagnostico registros reiniciar atajos teclado' },
 ];
 
@@ -630,6 +632,9 @@ function paneCapacidades() {
       boton('Probar', () => speak(t('Hola, así suena esta voz.')), { clase: 'cfg-btn-ghost' }))),
     fila('Dictado', 'Usa el reconocimiento de voz de Windows. Se abre con el micrófono del mensaje o con un atajo.', boton('Elegir atajo', () => irASeccion('aplicacion'), { clase: 'cfg-btn-ghost' })),
     fila('Micrófono y altavoces', 'El dictado y la lectura usan los que están elegidos en Windows.', boton('Abrir Windows', () => attempt('sistema:abrir', { que: 'sonido' }), { clase: 'cfg-btn-ghost' })),
+    filaAjuste('aprobarPorVoz', 'Aprobar por voz', 'Cualquier persona cerca de ti, o el sonido de un sitio web, un video u otra aplicación, podría pedirle a Claude que actúe o que diga que sí por ti. Vale por una vez, y no sirve para credenciales ni para controlar la computadora o el navegador.'),
+    tituloGrupo('Credenciales'),
+    fila('Credenciales', 'Guarda las credenciales que necesita cada sitio. Se cifran en esta computadora y solo se agregan a lo que apruebes en ese sitio.', boton('Administrar', () => abrirCredenciales())),
     tituloGrupo('Sistemas de diseño'),
     ...filasDiseno(),
     tituloGrupo('Conectores'),
@@ -913,6 +918,55 @@ function filasChrome(filaCodigo) {
   ];
 }
 
+// Las carpetas que se pueden abrir desde claude.ai/code o el teléfono, con las opciones de cada una.
+function filaCarpetasRemotas() {
+  const lista = data.remoto?.prefs?.carpetas ?? [];
+  const igual = (a, b) => a.replaceAll('\\', '/').toLowerCase() === b.replaceAll('\\', '/').toLowerCase();
+  const conocidas = (data.codigo?.carpetas ?? []).filter((una) => !una.startsWith('ssh://') && !lista.some(({ carpeta }) => igual(carpeta, una)));
+  const guardar = async (carpetas) => { if (await attempt('remoto:preferencias', { carpetas })) { await refresh(); renderPane(); } };
+  const cambiarUna = (cual, cambios) => guardar(lista.map((una) => (una === cual ? { ...una, ...cambios } : una)));
+  const agregar = (carpeta) => guardar([...lista, { carpeta, arbol: false, capacidad: 32 }]);
+  const buscar = async () => { const carpeta = await attempt('sistema:elegir-carpeta'); if (carpeta) await agregar(carpeta); };
+  const filaCarpeta = (una) => {
+    const servidor = (data.remoto?.servidores ?? []).find((otro) => igual(otro.carpeta, una.carpeta));
+    const activo = Boolean(servidor?.activo);
+    const estado = activo ? { conectado: 'Conectada', reconectando: 'Reconectando…', deteniendo: 'Deteniendo…' }[servidor.estado] ?? 'Conectando…'
+      : !una.existe ? 'Esa carpeta ya no existe.' : !una.confiada ? 'Falta confiar en ella: abrí «claude» ahí una vez y aceptá.' : servidor?.error ?? 'Sin conectar';
+    const arbol = conmutador(una.arbol, (valor) => cambiarUna(una, { arbol: valor }), 'Worktree');
+    const maximo = h('input', { class: 'cfg-input', type: 'number', min: 1, max: 32, value: una.capacidad, disabled: activo, 'aria-label': 'Máximo de sesiones', onchange: (evento) => cambiarUna(una, { capacidad: Number(evento.target.value) }) });
+    arbol.disabled = activo;
+    const accion = boton(activo ? 'Detener' : 'Conectar', async () => {
+      await attempt(activo ? 'remoto:detener' : 'remoto:iniciar', activo ? servidor.pid : { carpeta: una.carpeta, deLista: true });
+      await refresh();
+      renderPane();
+    }, { clase: 'cfg-btn-ghost' });
+    accion.disabled = servidor?.estado === 'deteniendo' || (!activo && (!una.existe || !una.confiada));
+    const quitar = boton('Quitar', () => guardar(lista.filter((otra) => otra !== una)), { clase: 'cfg-btn-ghost' });
+    quitar.disabled = activo;
+    return h('tr', { class: activo ? 'activa' : null },
+      h('td', {}, h('b', { 'data-propio': '', title: una.carpeta }, una.carpeta.split(/[\\/]/).filter(Boolean).at(-1) ?? una.carpeta), h('small', { role: 'status' }, estado)),
+      h('td', {}, arbol), h('td', {}, maximo), h('td', {}, h('div', { class: 'cfg-acciones' }, accion, quitar)));
+  };
+  return bloque('Carpetas', 'Mientras estén conectadas y Rusty siga abierto, podés empezar sesiones en ellas desde claude.ai/code o el teléfono.',
+    h('p', { class: 'cfg-row-desc' }, `${lista.length} de ${lista.length + conocidas.length} en la lista`),
+    lista.length > 0 && h('table', { class: 'cfg-tabla cfg-carpetas' },
+      h('thead', {}, h('tr', {}, ...['Carpeta', 'Worktree', 'Máximo de sesiones', ''].map((titulo) => h('th', {}, titulo)))),
+      h('tbody', {}, ...lista.map(filaCarpeta))),
+    h('div', { class: 'cfg-acciones' }, boton('Agregar carpeta', (evento) => (conocidas.length ? openMenu(evento.currentTarget, [
+      ...conocidas.slice(0, 15).map((carpeta) => ({ label: carpeta, propio: true, icon: 'carpeta', action: () => agregar(carpeta) })),
+      'hr', { label: 'Elegir otra carpeta…', icon: 'mas', action: buscar },
+    ]) : buscar()))));
+}
+
+let servidoresVistos = '';
+// El estado de los servidores cambia solo: se redibuja si se lo está mirando.
+window.rusty.alAvanceRemoto(({ servidores }) => {
+  const visto = JSON.stringify(servidores.map(({ pid, estado, error }) => [pid, estado, error]));
+  if (visto === servidoresVistos) return;
+  servidoresVistos = visto;
+  if (dialog?.open && dialog.querySelector('.cfg-carpetas')) refresh().then(renderPane);
+});
+
 function paneCode() {
   consultarEquipo();
   const prefs = data.codigo?.preferencias ?? { modelo: '', esfuerzo: '', permisos: 'auto' };
@@ -925,6 +979,7 @@ function paneCode() {
       const valores = await formDialog('Instrucciones personales', [{ name: 'instrucciones', label: 'Para todas las sesiones de Code de Rusty', value: prefs.instrucciones ?? '', long: true }], 'Guardar');
       if (valores) { await cambiarCodigo({ instrucciones: valores.instrucciones }); toast('Instrucciones guardadas.'); }
     })),
+    fila('Importar desde otro editor', 'Trae la letra, el tema, los atajos y los conectores de VS Code, Cursor, Windsurf o VSCodium.', boton('Abrir', () => abrirImportarEditor(() => renderPane()))),
     fila(h('div', { class: 'cfg-row-titulo' }, 'Sesiones de Claude Code ', h('span', { class: 'cfg-badge' }, 'Solo local')), 'Se guardan en la carpeta de datos de Rusty y se ejecutan con la CLI local.', boton('Importar sesiones', async () => {
       const resultado = await attempt('codigo:importar');
       if (resultado) {
@@ -992,6 +1047,7 @@ function paneCode() {
     fila('Archivo de configuración', 'El settings.json de Claude Code, que comparten todas tus terminales.', boton('Abrir settings.json', () => accionSistema('settings-code'), { clase: 'cfg-btn-ghost' })),
     fila('Tema y fuente de código', null, boton('Abrir Apariencia', () => irASeccion('apariencia'), { clase: 'cfg-btn-ghost' })),
     fila('Inicios de sesión de Claude Code', null, boton('Abrir Cuenta', () => irASeccion('cuenta'), { clase: 'cfg-btn-ghost' })),
+    ...(distribuible() ? [] : [tituloGrupo('Remote Control'), filaCarpetasRemotas()]),
     !distribuible() && fila('Conectar las sesiones nuevas a Remote Control', 'Cada «claude» que abras en una terminal se va a poder seguir desde otros dispositivos. Cambia la configuración de Claude Code.', conmutador(
       Boolean(data.codigo?.remotoInicio), async (valor) => { await attempt('codigo:configuracion', { remotoInicio: valor }); await refresh(); renderPane(); }, 'Conectar las sesiones nuevas a Remote Control',
     )),

@@ -47,11 +47,16 @@ const archivos = await build({
       // El Claude Code que trae el SDK pesa 314 MB y no se usa: Rusty usa el que ya está instalado.
       '!node_modules/@anthropic-ai/claude-agent-sdk-win32-*/**',
       '!node_modules/**/*.{map,d.ts,d.mts,d.cts,md}',
+      // La terminal: solo su parte para Windows, sin símbolos de depuración ni fuentes.
+      '!node_modules/node-pty/{deps,src,scripts,third_party,typings,binding.gyp}', '!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**', '!node_modules/node-pty/**/*.pdb',
+      '!node_modules/@xterm/*/{src,typings}/**', '!node_modules/@xterm/*/lib/*.js',
       // Capturas personales: no salen de esta computadora.
       ...(distribuible ? ['!src/renderer/assets/{avatar,artefacto-1,artefacto-2,artefacto-3}.png'] : []),
     ],
     electronLanguages: ['es', 'es-419', 'en-US'],
     npmRebuild: false,
+    // Sus programas no se pueden ejecutar desde adentro del paquete.
+    asarUnpack: ['node_modules/node-pty/**'],
     compression: argumentos.includes('--rapido') ? 'store' : 'normal',
     win: { icon: join(raiz, 'src', 'assets', 'icon.png'), artifactName: '${name}-Setup-${version}.${ext}' },
     nsis: {

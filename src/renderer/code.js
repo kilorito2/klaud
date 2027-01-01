@@ -1,6 +1,7 @@
 // Modo Código: sesiones de Claude Code, carpetas de trabajo, composer y panel lateral.
+import { escucharPermiso } from './voz-permiso.js';
 import { readFiles, recibirArchivos, verAdjunto, verPendientes } from './adjuntos.js';
-import { textoAtajo } from './atajos.js';
+import { atajoDe, textoAtajo } from './atajos.js';
 import { conectarComandos } from './comandos.js';
 import { alternarContexto, medirSiHaceFalta, pintarPastilla } from './contexto.js';
 import { t } from './idioma.js';
@@ -10,7 +11,9 @@ import { abrirMenuModelo, nombreModelo } from './modelo.js';
 import { enPanel } from './panel.js';
 import { speakReply } from './composer.js';
 import { tarjetaPr } from './pr.js';
+import { carpetaEn, conexionDe, conexiones, dialogoConexion, dialogoConexiones, elegirCarpetaRemota, esRemota, rutaDe, verCarpeta } from './maquinas.js';
 import { openRemote } from './remote.js';
+import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, reiniciarTerminal } from './terminal.js';
 import { attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
@@ -170,7 +173,7 @@ function updateComposer() {
   const remota = box.querySelector('#code-remoto-opt');
   // La edición para distribuir no tiene Remote Control: el botón directamente no está.
   if (data.variante === 'distribuible') remota?.remove();
-  else remota.hidden = !actual || Boolean(viva);
+  else remota.hidden = !actual || Boolean(viva) || esRemota(actual.carpeta);
   if (remota && !remota.hidden) remota.classList.toggle('activo', estadoRemoto().activo);
   pintarCorte();
   $('#code-voz').setAttribute('aria-pressed', String(Boolean(data.ajustes?.leerRespuestas)));
@@ -183,11 +186,12 @@ function updateComposer() {
   renderViva(viva?.estado === 'waiting' ? viva : (actual?.permiso ? { estado: 'waiting', permiso: actual.permiso } : null));
   sendBtn.disabled = enviando || subiendo > 0 || !hayMensaje;
   const carpeta = actual?.arbol?.raiz ?? actual?.carpeta ?? carpetaElegida();
-  const conArbol = actual ? actual.arbol : prefs().arbol;
-  box.querySelector('#code-local-opt span').textContent = conArbol ? `Worktree${actual ? `: ${actual.arbol.rama}` : ''}` : t('Local');
+  const maquina = conexionDe(carpeta);
+  const conArbol = !esRemota(carpeta) && (actual ? actual.arbol : prefs().arbol);
+  box.querySelector('#code-local-opt span').textContent = conArbol ? `Worktree${actual ? `: ${actual.arbol.rama}` : ''}` : maquina?.nombre ?? (esRemota(carpeta) ? 'SSH' : t('Local'));
   box.querySelector('#code-local-opt').title = actual?.arbol?.rama ?? t('Dónde se ejecuta');
   box.querySelector('#code-folder-opt').lastElementChild.previousElementSibling.textContent = carpeta ? base(carpeta) : t('Empezar desde cero');
-  box.querySelector('#code-folder-opt').title = carpeta || 'Elegir carpeta de trabajo';
+  box.querySelector('#code-folder-opt').title = verCarpeta(carpeta) || 'Elegir carpeta de trabajo';
   const modo = PERMISOS.find(([id]) => id === permisos()) ?? PERMISOS[0];
   box.querySelector('#code-perm-opt span').textContent = modo[1];
   const p = prefs();
@@ -235,18 +239,22 @@ const detalleEntrada = (entrada) => Object.entries(entrada ?? {})
 
 const tituloPermiso = ({ clase, nombre, entrada }) => {
   if (clase === 'sitio') return `Claude quiere usar ${entrada.sitio} en el navegador`;
+  if (clase === 'credencial') return `Claude quiere usar tu credencial de ${entrada.sitio}`;
   if (clase === 'apps') return 'Claude quiere controlar estas aplicaciones de tu computadora';
   if (nombre === 'ExitPlanMode') return 'Claude terminó el plan y quiere empezar';
   if (nombre.startsWith('mcp__claude-in-chrome__')) return `Claude quiere usar Chrome: ${nombre.split('__').at(-1)}`;
   return `Claude pide permiso para usar ${nombre}`;
 };
 
+let vozViva = null;
 function renderViva(viva) {
   if (vivaEl.nextElementSibling !== box) box.before(vivaEl);
   vivaEl.hidden = !viva;
   const firma = JSON.stringify([actualId, viva]);
   if (firma === vivaPintada) return; // No se rehacen los botones mientras se los está por tocar.
   vivaPintada = firma;
+  vozViva?.soltar();
+  vozViva = null;
   if (!viva) return vivaEl.replaceChildren();
   const { permiso } = viva;
   const id = actualId;
@@ -255,8 +263,10 @@ function renderViva(viva) {
     await attempt('codigo:responder', { id, herramienta: permiso.id, permitir, recordar });
   };
   vivaEl.classList.toggle('espera', viva.estado === 'waiting');
+  // Por voz, solo las herramientas comunes: ni credenciales, ni la computadora, ni el navegador.
+  if (permiso) vozViva = escucharPermiso({ sirve: !['sitio', 'apps', 'credencial'].includes(permiso.clase) && !permiso.nombre.startsWith('mcp__claude-in-chrome__'), responder: (si) => responder(si)() });
   vivaEl.replaceChildren(...(permiso ? [
-    h('div', {}, h('b', {}, tituloPermiso(permiso)), h('code', {}, detalleEntrada(permiso.entrada)), permiso.cuantos > 1 && h('span', {}, `Hay ${permiso.cuantos} pedidos en espera`)),
+    h('div', {}, h('b', {}, tituloPermiso(permiso)), h('code', {}, detalleEntrada(permiso.entrada)), permiso.cuantos > 1 && h('span', {}, `Hay ${permiso.cuantos} pedidos en espera`), vozViva?.aviso),
     h('button', { class: 'btn-quiet', type: 'button', onclick: responder(false) }, 'Rechazar'),
     permiso.recordable && h('button', { class: 'btn-quiet', type: 'button', onclick: responder(true, true) }, permiso.clase === 'sitio' ? 'Permitir siempre' : 'Permitir en esta sesión'),
     h('button', { class: 'btn-light', type: 'button', onclick: responder(true) }, 'Permitir'),
@@ -441,7 +451,7 @@ let pendingNew = false;
 /* ---------- Lista lateral ---------- */
 
 // Lo mismo que hace `claude --resume` en esa carpeta, listo para pegar en cualquier terminal.
-const comandoTerminal = ({ carpeta, cliId }) => `cd "${carpeta}"${/^[a-z]:/i.test(carpeta) ? '; ' : ' && '}claude --resume ${cliId}`;
+const comandoTerminal = ({ carpeta, cliId }) => (esRemota(carpeta) ? `ssh -t ${conexionDe(carpeta)?.destino ?? 'servidor'} 'cd "${verCarpeta(carpeta).split(': ').slice(1).join(': ')}" && claude --resume ${cliId}'` : `cd "${carpeta}"${/^[a-z]:/i.test(carpeta) ? '; ' : ' && '}claude --resume ${cliId}`);
 
 const menuVistas = () => VISTAS.map(([id, label]) => ({
   label, checked: vista() === id, action: async () => { await attempt('codigo:preferencias', { vista: id }); await refresh(); renderMensajes(); },
@@ -523,6 +533,7 @@ function menuSesion(sesion) {
           : `Se va a quitar «${sesion.titulo}» de la app. Los archivos de la carpeta no se tocan.`, 'Eliminar');
         if (!aceptado) return;
         const hecho = await attempt('codigo:eliminar', sesion.id);
+        if (hecho) olvidarTerminal(sesion.id);
         if (hecho === undefined) return;
         olvidarNavegador(sesion.id);
         if (hecho?.aviso) toast(hecho.aviso);
@@ -551,7 +562,7 @@ function renderSesiones() {
             { class: 'chat-row', oncontextmenu: (event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menuSesion(sesion)); } },
             h(
               'button',
-              { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${sesion.carpeta}`, onclick: (event) => (event.altKey ? abrirDividida('code', sesion.id) : abrirSesion(sesion.id)) },
+              { class: 'side-item', 'aria-current': actualEsta ? 'page' : null, title: `${sesion.titulo}\n${verCarpeta(sesion.carpeta)}`, onclick: (event) => (event.altKey ? abrirDividida('code', sesion.id) : abrirSesion(sesion.id)) },
               h('span', { class: 'clip', 'data-propio': '' }, sesion.titulo),
               sesion.esperando ? h('span', { class: 'viva-punto espera', title: 'Espera tu permiso' }) : sesion.enCurso ? h('span', { class: 'spinner', 'aria-label': 'Respondiendo' }) : sesion.noLeido ? h('span', { class: 'side-dot', title: 'Sin leer' }) : sesion.fijado ? icon('fijar', 'tiny') : null,
               sesion.viva ? h('span', { class: 'remote-mark', title: 'En vivo en una terminal' }, icon('remoto', 'tiny')) : remota && h('span', { class: 'remote-mark', title: `Control remoto activo${remota.estado === 'busy' ? ' · trabajando' : ''}` }, icon('remoto', 'tiny')),
@@ -582,7 +593,7 @@ function renderSesiones() {
             { class: 'chat-row' },
             h(
               'button',
-              { class: 'side-item', title: carpeta, onclick: () => nuevaSesionEn(carpeta) },
+              { class: 'side-item', title: verCarpeta(carpeta), onclick: () => nuevaSesionEn(carpeta) },
               icon('carpeta', 'tiny'),
               h('span', { class: 'clip', 'data-propio': '' }, base(carpeta)),
             ),
@@ -619,7 +630,7 @@ async function enviarTexto(texto, archivos = adjuntos) {
   const payload = { texto, ...(archivos.length > 0 && { adjuntos: archivos }), ...(actual ? { id: actual.id } : { carpeta: carpetaElegida(), desdeCero: !carpetaElegida(), ultracode: ultracodeNueva }) };
   enviando = true;
   updateComposer();
-  if (!actual && payload.carpeta && prefs().arbol) {
+  if (!actual && payload.carpeta && prefs().arbol && !esRemota(payload.carpeta)) {
     const git = await attempt('codigo:git', payload.carpeta);
     if (git?.repo) payload.arbol = { base: ramaBase };
     else toast(`${t(git?.motivo ?? 'Esta carpeta no es un repositorio de Git.')} ${t('La sesión trabaja directamente en ella.')}`);
@@ -643,7 +654,9 @@ async function enviarTexto(texto, archivos = adjuntos) {
 }
 
 async function pickFolder() {
-  const carpeta = await attempt('codigo:carpeta');
+  // Con una conexión SSH elegida, se recorren las carpetas de esa máquina.
+  const maquina = conexionDe(actual?.carpeta ?? carpetaElegida());
+  const carpeta = maquina ? await elegirCarpetaRemota(maquina) : await attempt('codigo:carpeta');
   if (carpeta) {
     carpetaNueva = carpeta;
     showHome();
@@ -661,7 +674,7 @@ function menuCarpetas() {
     propio: true,
     detallePropio: true,
     filtra: true,
-    detail: carpeta,
+    detail: verCarpeta(carpeta),
     checked: !actual && carpetaElegida() === carpeta,
     action: async () => {
       carpetaNueva = carpeta;
@@ -745,8 +758,12 @@ function menuOpcionesPanel() {
   const { carpeta } = delPanel();
   return [
     ...(['cambios', 'archivos', 'terminal'].includes(panelTipo) && carpeta ? [{ label: 'Actualizar', icon: 'refrescar', action: () => dibujarPanel() }] : []),
-    ...(panelTipo === 'terminal' && carpeta ? [{ label: 'Detener y reiniciar la terminal', icon: 'parar', action: () => attempt('codigo:terminal', { id: idTerminal(), accion: 'detener' }) }] : []),
-    ...(carpeta ? [
+    ...(panelTipo === 'terminal' && carpeta ? [
+      { label: 'Limpiar la terminal', icon: 'papelera', action: () => limpiarTerminal(idTerminal()) },
+      { label: 'Detener y reiniciar la terminal', icon: 'parar', action: () => reiniciarTerminal(idTerminal()) },
+      { label: 'Cerrar la terminal', icon: 'cerrar', action: async () => { await cerrarTerminal(idTerminal()); panelTipo = null; dibujarPanel(); } },
+    ] : []),
+    ...(esRemota(carpeta) ? ['hr'] : carpeta ? [
       { label: 'Abrir la carpeta', icon: 'carpeta', action: () => attempt('sistema:abrir', { que: 'carpeta', carpeta }) },
       { label: 'Copiar la ruta', icon: 'copiar', action: async () => { await navigator.clipboard.writeText(carpeta); toast('Ruta copiada.'); } },
       'hr',
@@ -758,7 +775,7 @@ function menuOpcionesPanel() {
 function pintarInicioPanel(cuerpo) {
   cuerpo.classList.add('code-panel-inicio');
   // En una sesión se ve su entorno; las herramientas están en «+». En la portada, el iniciador.
-  const conEntorno = actual && data.variante !== 'distribuible';
+  const conEntorno = actual && data.variante !== 'distribuible' && !esRemota(actual.carpeta);
   const { titulo, detalle, activo } = actual ? estadoRemoto() : {};
   cuerpo.replaceChildren(conEntorno ? h('section', { class: 'code-entorno', 'aria-label': 'Entorno' },
       h('h3', {}, 'Entorno'),
@@ -938,71 +955,25 @@ async function pintarCambios(cuerpo) {
   const { archivos, total } = resultado;
   cuerpo.replaceChildren(...[
     barra,
-    actual && tarjetaPr(actual, { pendientes: total > 0, pintar: async () => { const nueva = await attempt('codigo:abrir', actualId); if (nueva) actual = nueva; if (panelTipo === 'cambios' && panelAbierto) pintarCambios(cuerpo); } }),
+    actual && !esRemota(carpeta) && tarjetaPr(actual, { pendientes: total > 0, pintar: async () => { const nueva = await attempt('codigo:abrir', actualId); if (nueva) actual = nueva; if (panelTipo === 'cambios' && panelAbierto) pintarCambios(cuerpo); } }),
     total === 0 ? h('p', { class: 'empty' }, 'No hay cambios sin confirmar.')
       : h('div', { class: 'cambios-lista' }, h('p', { class: 'cambios-total' }, total === 1 ? '1 archivo con cambios' : `${total} archivos con cambios`), archivos.map((archivo) => filaCambio(carpeta, archivo)),
         total > archivos.length && h('p', { class: 'hint' }, `Se muestran los primeros ${archivos.length}.`)),
   ].filter(Boolean));
 }
 
-let alTerminal = null; // dibuja lo que llega a la terminal que se está viendo
-const escritos = new Map(); // id → comandos anteriores, para las flechas
+// Los atajos que siguen siendo de Rusty con el foco en la terminal; el resto le llega al programa.
+const DE_RUSTY = ['terminal', 'cerrar-panel', 'cambios', 'archivos', 'navegador'];
+function dejarPasar(event) {
+  const pulsado = atajoDe(event);
+  return Boolean(pulsado) && DE_RUSTY.some((id) => data.atajos.find((accion) => accion.id === id)?.teclas.includes(pulsado));
+}
 
 async function pintarTerminal(cuerpo) {
   const { carpeta } = delPanel();
   if (!carpeta) return cuerpo.replaceChildren(...sinCarpeta());
-  const id = idTerminal();
-  const pedir = (accion, texto) => attempt('codigo:terminal', { id, carpeta, accion, texto });
-  const historial = escritos.get(id) ?? [];
-  escritos.set(id, historial);
-  let puesto = historial.length;
-  const salida = h('div', { class: 'terminal-log', role: 'log', 'data-propio': '' });
-  const campo = h('input', { type: 'text', spellcheck: false, autocomplete: 'off', 'aria-label': 'Comando' });
-  const indicador = h('span', { 'data-propio': '' });
-  const linea = h('div', { class: 'terminal-input' }, indicador, campo);
-  const parar = iconButton('parar', 'Detener', () => pedir('detener'));
-  let estado = null;
-  const pintar = (nuevo) => {
-    if (!nuevo || !cuerpo.isConnected) return;
-    const abajo = salida.scrollHeight - salida.scrollTop - salida.clientHeight < 40;
-    estado = nuevo;
-    parar.hidden = !estado.ocupada;
-    indicador.textContent = estado.ocupada ? '' : `${estado.carpeta}>`;
-    const conFocoEnCampo = document.activeElement === campo;
-    salida.replaceChildren(...estado.bloques.flatMap(({ comando, carpeta: donde, texto }) => [
-      comando !== null && h('div', { class: 'terminal-cmd' }, `${donde}>${comando}`), texto && h('pre', {}, texto)]).filter(Boolean), linea);
-    if (conFocoEnCampo) campo.focus({ preventScroll: true });
-    if (abajo) salida.scrollTop = salida.scrollHeight;
-  };
-  alTerminal = (cual, nuevo) => { if (cual === id && panelTipo === 'terminal') pintar(nuevo); };
-  campo.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) {
-      const texto = campo.value;
-      campo.value = '';
-      if (!estado?.ocupada && texto.trim()) { if (historial.at(-1) !== texto) historial.push(texto); puesto = historial.length; }
-      pedir('escribir', texto).then((nuevo) => { pintar(nuevo); salida.scrollTop = salida.scrollHeight; });
-    } else if (event.key === 'c' && event.ctrlKey && !String(getSelection()) && campo.selectionStart === campo.selectionEnd) {
-      if (estado?.ocupada) pedir('detener'); else campo.value = '';
-    } else if (event.key === 'l' && event.ctrlKey) pedir('limpiar').then(pintar);
-    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      puesto = Math.max(0, Math.min(historial.length, puesto + (event.key === 'ArrowUp' ? -1 : 1)));
-      campo.value = historial[puesto] ?? '';
-    } else return;
-    event.preventDefault();
-    event.stopPropagation();
-  });
-  salida.addEventListener('click', () => { if (!String(getSelection())) campo.focus({ preventScroll: true }); });
-  cuerpo.replaceChildren(
-    h('div', { class: 'panel-toolbar' }, h('span', { class: 'clip', title: 'Ejecuta programas de la línea de comandos. Los que dibujan en pantalla, como vim, necesitan una terminal aparte.' }, 'Terminal de la carpeta'), parar, iconButton('papelera', 'Limpiar', () => pedir('limpiar').then(pintar))),
-    salida,
-  );
-  parar.hidden = true;
-  salida.append(linea);
-  campo.focus();
-  pintar(await pedir('ver'));
+  await mostrarTerminal(cuerpo, { id: idTerminal(), carpeta, dejarPasar, textoFin: () => t('La terminal se cerró. Presioná Enter para abrir otra.') });
 }
-
-window.rusty.alAvanceTerminal((id, estado) => alTerminal?.(id, estado));
 
 // Navegador integrado: una vista aislada, sin acceso a Rusty. main.js decide qué cookies conserva.
 // Cada sesión tiene la suya, y sigue viva fuera de la pantalla: Claude puede usarla aunque se esté
@@ -1173,9 +1144,10 @@ async function mostrarEscrito(sesion) {
   const escrito = sesion.mensajes.at(-1)?.bloques?.findLast((b) => b.t === 'herramienta' && /^write$/i.test(b.nombre ?? '') && b.resultado && !b.resultado.error)?.entrada?.file_path;
   if (!escrito) return;
   const plana = (ruta) => ruta.replaceAll('\\', '/').replace(/\/$/, '');
-  const raiz = `${plana(sesion.carpeta)}/`;
+  const remota = esRemota(sesion.carpeta);
+  const raiz = `${plana(remota ? rutaDe(sesion.carpeta) : sesion.carpeta)}/`;
   const completa = plana(escrito);
-  const relativa = completa.toLowerCase().startsWith(raiz.toLowerCase()) ? completa.slice(raiz.length) : /^([a-z]:|\/)/i.test(completa) ? null : completa;
+  const relativa = (remota ? completa.startsWith(raiz) : completa.toLowerCase().startsWith(raiz.toLowerCase())) ? completa.slice(raiz.length) : /^([a-z]:|\/)/i.test(completa) ? null : completa;
   if (!relativa) return;
   if (!panelAbierto || panelTipo !== 'archivos') {
     panelTipo = 'archivos';
@@ -1246,12 +1218,17 @@ box.querySelector('#code-local-opt').addEventListener('click', async (event) => 
   const git = !actual && carpeta ? await attempt('codigo:git', carpeta) : null;
   openMenu(boton, menuLocal(git));
 });
-const menuLocal = (git) => [
-  { heading: 'Dónde se ejecuta' },
-  { label: 'Local', detail: 'En este equipo', checked: true, action: () => {} },
+const trabajarEn = (carpeta) => { carpetaNueva = carpeta; if (actual) showHome(); updateComposer(); prompt.focus(); };
+const agregarConexion = async () => { const nueva = await dialogoConexion(); if (nueva) trabajarEn(carpetaEn(nueva)); };
+const menuLocal = (git, maquina = conexionDe(actual?.carpeta ?? carpetaElegida())) => [
+  { heading: 'Se ejecuta en' },
+  { label: 'Local', detail: 'En este equipo', icon: 'local', checked: !maquina, action: () => { if (maquina) trabajarEn(''); } },
+  ...conexiones().map((una) => ({ label: una.nombre, propio: true, detallePropio: true, detail: `${una.destino} · SSH`, icon: 'terminal', checked: una.id === maquina?.id, action: () => { if (una.id !== maquina?.id) trabajarEn(carpetaEn(una)); } })),
+  { label: 'Agregar conexión SSH', icon: 'mas', action: agregarConexion },
+  ...(conexiones().length ? [{ label: 'Administrar conexiones SSH', icon: 'ajustes', action: dialogoConexiones }] : []),
   ...(data.variante === 'distribuible' ? [] : [{ label: 'Nube', detail: 'Se abre en claude.ai/code, en tu navegador', action: abrirNube }, { label: 'Otras máquinas', detail: 'Las que tengan Remote Control conectado aparecen en claude.ai/code', action: abrirNube }]),
-  'hr',
-  ...(actual ? [{ label: actual.arbol ? `Worktree: ${actual.arbol.rama}` : 'Sin worktree', detail: actual.arbol ? actual.carpeta : 'Se elige al empezar una sesión nueva', checked: Boolean(actual.arbol), action: () => {} }] : [
+  ...(maquina ? [] : ['hr']),
+  ...(maquina ? [] : actual ? [{ label: actual.arbol ? `Worktree: ${actual.arbol.rama}` : 'Sin worktree', detail: actual.arbol ? actual.carpeta : 'Se elige al empezar una sesión nueva', checked: Boolean(actual.arbol), action: () => {} }] : [
     { label: 'Worktree', detail: git && !git.repo ? git.motivo : 'Trabaja en una copia aparte del repositorio, con su propia rama', checked: Boolean(prefs().arbol), action: () => attempt('codigo:preferencias', { arbol: !prefs().arbol }) },
     ...(prefs().arbol && git?.repo ? [{ label: 'Rama de partida', detail: ramaBase || git.rama || 'HEAD', icon: 'cambios', submenu: [
       { label: 'La rama actual', detail: git.rama, checked: !ramaBase, action: () => { ramaBase = ''; } },
@@ -1390,7 +1367,7 @@ onData(() => {
     }
   }
   if (!carpetaNueva || !(data.codigo?.carpetas ?? []).includes(carpetaNueva)) {
-    if (carpetaNueva && !(data.codigo?.carpetas ?? []).includes(carpetaNueva)) carpetaNueva = '';
+    if (carpetaNueva && !(esRemota(carpetaNueva) ? conexionDe(carpetaNueva) : (data.codigo?.carpetas ?? []).includes(carpetaNueva))) carpetaNueva = '';
   }
   updateComposer();
 });

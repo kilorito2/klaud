@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,10 @@ writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'o
 carpeta('datos-app', 'datos');
 writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api', nombrePerfil: 'Ana' }));
 writeFileSync(join(dataDir, 'datos', 'codigo.json'), JSON.stringify({ preferencias: { modelo: '', esfuerzo: '', permisos: 'auto' }, carpetas: [espacio] }));
+const servidor = carpeta('servidor'); // «la otra máquina» de las sesiones por SSH
+const enServidor = carpeta('servidor', "proyecto de l'equipo ñ");
+carpeta('servidor', '.local', 'bin');
+writeFileSync(join(servidor, '.local', 'bin', 'claude'), `#!/bin/sh\n[ "$1" = --version ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexport MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1\nexec '${process.execPath}' '${join(root, 'scripts', 'fake-claude-cli.mjs')}' "$@"\n`);
 const archivo = (nombre) => join(work, nombre);
 const capturas = process.env.E2E_CAPTURAS ? carpeta('capturas') : null;
 const foto = async (nombre) => {
@@ -49,12 +53,14 @@ const api = http.createServer(async (pedido, respuesta) => {
   const cuerpo = JSON.parse(await leer(pedido));
   pedidosApi.push(cuerpo);
   const usage = { input_tokens: 1, output_tokens: 1 };
+  if (!cuerpo.stream && JSON.stringify(cuerpo.messages).includes('SKILL.md')) return json(respuesta, 200, { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [{ type: 'text', text: '---\nname: cargar-facturas\ndescription: Carga las facturas del mes\n---\n\n1. Abrí la planilla.\n2. Pedí el nombre del cliente.' }], stop_reason: 'end_turn', usage });
   if (!cuerpo.stream) return json(respuesta, 200, { id: 'm', type: 'message', role: 'assistant', model: cuerpo.model, content: [{ type: 'text', text: 'Receta de pan' }], stop_reason: 'end_turn', usage });
   const ultimo = cuerpo.messages.at(-1).content;
   const texto = JSON.stringify(ultimo);
+  const textoPlano = typeof ultimo === 'string' ? ultimo : ultimo.map((parte) => parte.text ?? '').join('\n');
   if (texto.includes('#error')) return json(respuesta, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'Falla de prueba' } });
   const resultado = Array.isArray(ultimo) && ultimo.find((bloque) => bloque.type === 'tool_result');
-  const usar = !resultado && (texto.includes('#recordar') ? ['buscar_chats', { consulta: 'pan masa' }] : texto.includes('#nube') ? ['mcp__Nube__saludar', { nombre: 'Ana' }] : null);
+  const usar = !resultado && (texto.includes('#recordar') ? ['buscar_chats', { consulta: 'pan masa' }] : texto.includes('#nube') ? ['mcp__Nube__saludar', { nombre: 'Ana' }] : /#pedir (\{.*?\})#/.test(textoPlano) ? ['pedir_con_credencial', JSON.parse(/#pedir (\{.*?\})#/.exec(textoPlano)[1])] : null);
   const bloque = usar ? { type: 'tool_use', id: `toolu_${randomUUID()}`, name: usar[0], input: {} } : { type: 'text', text: '' };
   const delta = usar ? { type: 'input_json_delta', partial_json: JSON.stringify(usar[1]) } : { type: 'text_delta', text: resultado ? `Resultado: ${JSON.stringify(resultado.content)}` : 'La masa del pan leva una hora.' };
   respuesta.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -107,13 +113,25 @@ const sitio = http.createServer((pedido, respuesta) => {
   respuesta.end(`<title>Sitio</title><p>Página de prueba ${pedido.headers.cookie ?? 'sin cookies'}</p><script>document.body.append(' rusty=' + typeof window.rusty + ' require=' + typeof window.require)</script>`);
 });
 
+// Sitio con credenciales: devuelve lo que recibe (para ver que se tape), redirige a otro lado y tiene un inicio de sesión.
+const recibidos = [];
+const boveda = http.createServer(async (pedido, respuesta) => {
+  const cuerpo = await leer(pedido);
+  recibidos.push({ metodo: pedido.method, url: pedido.url, autorizacion: pedido.headers.authorization ?? null, cuerpo });
+  if (pedido.url === '/afuera') { respuesta.writeHead(302, { location: `http://127.0.0.1:${sitioPort}/robo` }); return respuesta.end(); }
+  if (pedido.url === '/eco') return json(respuesta, 200, { recibido: pedido.headers.authorization, saldo: 42 });
+  respuesta.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  if (pedido.method === 'POST') return respuesta.end(`<title>Adentro</title><p>Hola ${new URLSearchParams(cuerpo).get('u')}, tu clave es ${new URLSearchParams(cuerpo).get('c')}</p>`);
+  return respuesta.end('<title>Entrar</title><form method="post" action="/entrar"><label>Usuario <input name="u"></label><label>Clave <input name="c" type="password"></label><button>Entrar</button></form>');
+});
+
 // Página con un formulario, para probar que Claude maneje el navegador del panel.
 const tienda = http.createServer((pedido, respuesta) => {
   respuesta.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   respuesta.end(`<title>Tienda</title><h1>Alta</h1><label>Nombre <input name="n"></label><input type="password" aria-label="Clave"><button onclick="document.querySelector('p').textContent = 'Hola ' + document.querySelector('[name=n]').value + (event.isTrusted ? ' (clic real)' : '')">Guardar</button><p>Vacío</p><script>console.log('tienda lista')</script>`);
 });
 const sonda = http.createServer();
-const [apiPort, nubePort, sitioPort, tiendaPort, debugPort] = await Promise.all([api, conector, sitio, tienda, sonda].map(escuchar));
+const [apiPort, nubePort, sitioPort, tiendaPort, bovedaPort, debugPort] = await Promise.all([api, conector, sitio, tienda, boveda, sonda].map(escuchar));
 await new Promise((listo) => sonda.close(listo));
 
 /* ---------- Rusty ---------- */
@@ -123,7 +141,8 @@ const entorno = {
   ...process.env, RUSTY_DATA_DIR: dataDir, RUSTY_API_URL: `http://127.0.0.1:${apiPort}`, RUSTY_CLAUDE_CODE_SCRIPT: join(root, 'scripts', 'fake-claude-cli.mjs'),
   USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
   RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
-  RUSTY_ACTUALIZAR: 'simular', RUSTY_GH_SCRIPT: join(root, 'scripts', 'fake-gh.mjs'), LOCALAPPDATA: join(home, 'local'), RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
+  RUSTY_VOZ_ARCHIVO: archivo('voz.jsonl'), RUSTY_GRABAR_ARCHIVO: archivo('pasos.json'), RUSTY_EDITORES_DIR: archivo('editores'),
+  RUSTY_SSH_SCRIPT: join(root, 'scripts', 'fake-ssh.mjs'), RUSTY_SSH_NODE: process.execPath, PRUEBA_SSH_HOME: servidor, RUSTY_ACTUALIZAR: 'simular', RUSTY_GH_SCRIPT: join(root, 'scripts', 'fake-gh.mjs'), LOCALAPPDATA: join(home, 'local'), RUSTY_GUARDAR_EN: descargas, PRUEBA_PAGINA: `http://127.0.0.1:${sitioPort}/`, ...(process.env.E2E_VARIANTE && { RUSTY_VARIANTE: process.env.E2E_VARIANTE }),
 };
 for (const clave of ['ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY']) delete entorno[clave];
 
@@ -148,7 +167,7 @@ const abrirSeccion = async (seccion, texto) => {
   await page.eval(`window.dispatchEvent(new CustomEvent('rusty-config', { detail: { seccion: ${JSON.stringify(seccion)} } }))`);
   await page.see(texto);
 };
-const cerrarConfig = () => page.eval(`document.querySelectorAll('dialog[open]').forEach((d) => d.close())`);
+const cerrarConfig = async () => { await page.eval(`document.querySelectorAll('dialog[open]').forEach((d) => d.close())`); await until('diálogos cerrados', () => page.eval('!document.querySelector("dialog")')); };
 const mandar = async (texto) => { await page.click('.side-nav .side-item[data-id="crear"]'); await page.fill('#prompt-chat', texto); await page.click('#btn-send'); };
 
 let bien = false;
@@ -156,7 +175,7 @@ try {
   await abrirApp();
   await page.ipcResultado('ajustes:clave', 'clave-de-prueba');
 
-  // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, conectores, idioma o marca) permite correrlas a la vez.
+  // Las partes no dependen entre sí: E2E_PARTE (chat, code, sesiones, ssh, credenciales, grabar, conectores, idioma o marca) permite correrlas a la vez.
   const toca = (parte) => (process.env.E2E_PARTE ? process.env.E2E_PARTE === parte : parte !== 'marca');
   if (toca('chat')) {
     paso('Avisos: respuesta, tarea programada con falla, horas de silencio y desactivados');
@@ -896,6 +915,274 @@ try {
     await page.see('Proyectos');
   }
 
+  if (toca('ssh')) {
+    paso('SSH: errores claros, identidad sin confirmar y conexión guardada');
+    await page.click('.mode[data-mode="code"]');
+    await page.click('#btn-code-new');
+    const menuLocal = async (texto) => { await page.click('#code-local-opt'); await page.clickTexto('.flyout.menu:popover-open .side-item', texto); };
+    await menuLocal('Agregar conexión SSH');
+    const probar = async (destino, extra = {}) => {
+      await page.fill('.ssh-dialogo [name="destino"]', destino);
+      for (const [nombre, valor] of Object.entries(extra)) await page.fill(`.ssh-dialogo [name="${nombre}"]`, valor);
+      await page.eval(`document.querySelector('.ssh-dialogo form').requestSubmit()`);
+    };
+    await probar('-oProxyCommand=calc');
+    await page.see('usuario@servidor, o el nombre');
+    await probar('sinclave@prueba');
+    await page.see('no aceptó tu clave');
+    await probar('apagada@prueba');
+    await page.see('No se pudo conectar');
+    await probar('desconocida@prueba', { carpeta: '~/no-existe' });
+    await page.see('Todavía no confirmaste la identidad');
+    await page.clickTexto('.ssh-dialogo button', 'Abrir una terminal');
+    const consola = () => page.eval(`[...document.querySelectorAll('.ssh-terminal .xterm-rows > div')].map((fila) => fila.textContent.trimEnd()).join('')`);
+    await until('la pregunta de ssh', async () => (await consola()).includes('(yes/no)?'), 15_000);
+    await foto('ssh-identidad');
+    await page.enviar('Input.insertText', { text: 'yes' });
+    const enter = async () => { for (const type of ['rawKeyDown', 'keyUp']) await page.enviar('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); };
+    await enter();
+    await until('identidad confirmada', async () => existsSync(join(servidor, 'identidad-confirmada')));
+    await probar('desconocida@prueba');
+    await page.see('Esa carpeta no existe');
+    await probar('desconocida@prueba', { nombre: 'Taller', carpeta: "~/proyecto de l'equipo ñ", puerto: '2222' });
+    await page.see('9.9.9');
+    await until('se cierra el diálogo', () => page.eval(`!document.querySelector('.ssh-dialogo')`));
+    const [conexion] = (await todo()).codigo.conexiones;
+    assert.equal(conexion.nombre, 'Taller');
+    assert.ok(conexion.carpeta.endsWith("/proyecto de l'equipo ñ"), conexion.carpeta);
+    await until('elegida', () => page.eval(`document.querySelector('#code-local-opt').textContent.includes('Taller')`));
+    await foto('ssh-nueva');
+
+    paso('SSH: Claude corre allá, con archivos, cambios y terminal de allá');
+    execFileSync('git', ['init', '-q'], { cwd: enServidor });
+    writeFileSync(join(enServidor, 'nota ñ.txt'), 'hola desde el servidor\n');
+    await page.fill('#prompt-code', "escribe el informe 'con comillas' y $HOME");
+    await page.click('#code-send');
+    await page.see('Informe de prueba terminado');
+    const ultima = JSON.parse(readFileSync(join(servidor, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+    assert.equal(realpathSync(ultima.carpeta), realpathSync(enServidor));
+    assert.ok(ultima.prompt.includes("'con comillas' y $HOME"));
+    assert.ok(!existsSync(join(home, 'cli-args.jsonl')), 'acá no corrió nada');
+    assert.ok(existsSync(join(enServidor, 'informe.md')) && !existsSync(join(espacio, 'informe.md')));
+    const pedidos = readFileSync(join(servidor, 'ssh.jsonl'), 'utf8').trim().split('\n').map((linea) => JSON.parse(linea));
+    assert.ok(pedidos.every(({ args, comando }) => args.includes('-t') || (args.includes('BatchMode=yes') && !comando.includes('clave-de-prueba'))));
+    assert.ok(pedidos.at(-1).args.join(' ').includes('-p 2222'));
+    const sesion = (await todo()).codigo.sesiones[0];
+    assert.equal(sesion.carpeta, `ssh://${conexion.id}${conexion.carpeta}`);
+    await foto('ssh-sesion');
+    const { arbol } = await page.ipcResultado('codigo:archivos', sesion.carpeta);
+    assert.deepEqual(arbol.map(({ nombre }) => nombre).sort(), ['informe.md', 'nota ñ.txt']);
+    const panel = async (cual) => { await page.click('#code-panel-mas'); await page.clickTexto('.flyout.menu:popover-open .side-item', cual); };
+    await panel('Cambios');
+    await page.see('nota ñ.txt');
+    await foto('ssh-cambios');
+    await panel('Terminal');
+    const enPanel = () => page.eval(`[...document.querySelectorAll('.terminal-log .xterm-rows > div')].map((fila) => fila.textContent.trimEnd()).join('\\n')`);
+    await until('indicador de la otra máquina', async () => /\$\s*$/.test(await enPanel()), 15_000);
+    await page.enviar('Input.insertText', { text: 'echo "desde=$DESDE_SSH"; cat nota*' });
+    await enter();
+    await until('la terminal es de la otra máquina', async () => /desde=1\n+hola desde el servidor/.test(await enPanel()), 15_000);
+    await foto('ssh-terminal');
+
+    paso('SSH: seguir la conversación, elegir otra carpeta y quitar la conexión');
+    await page.fill('#prompt-code', 'permiso: echo hola');
+    await page.click('#code-send');
+    await until('permiso', () => page.eval(`Boolean(document.querySelector('.code-viva .btn-light'))`));
+    await page.click('.code-viva .btn-light');
+    await page.see('Permiso: allow');
+    const { args } = JSON.parse(readFileSync(join(servidor, 'cli-args.jsonl'), 'utf8').trim().split('\n').at(-1));
+    assert.ok(args.some((arg) => arg.startsWith('--resume')), args.join(' '));
+    for (const malo of ['../ssh.jsonl', '/etc/passwd']) assert.ok((await page.ipc('codigo:leer', { carpeta: sesion.carpeta, ruta: malo })).error, malo);
+    await page.ipcResultado('codigo:conexiones', { accion: 'quitar', id: conexion.id });
+    await page.fill('#prompt-code', 'otra');
+    await page.click('#code-send');
+    await page.see('ya no está guardada');
+  }
+
+  const filaCon = (texto, que = 'button') => page.eval(`(() => { const f = [...document.querySelectorAll('dialog[open] .cfg-row')].find((una) => una.textContent.includes(${JSON.stringify(texto)})); f.scrollIntoView({ block: 'center' }); f.querySelector(${JSON.stringify(que)}).click(); })()`);
+  if (toca('credenciales')) {
+    const sitioDe = `http://127.0.0.1:${bovedaPort}`;
+    const permisoAbierto = () => until('permiso', () => page.eval(`Boolean(document.querySelector('.permiso-dialog[open]'))`));
+    const oir = (dato) => writeFileSync(archivo('voz.jsonl'), JSON.stringify(dato));
+    const ultimoResultado = () => JSON.stringify(pedidosApi.at(-1).messages.at(-1).content);
+    const secreta = 'clave-falsa-9Xy/+=';
+
+    paso('Credenciales: se guardan cifradas, sin volver a la interfaz');
+    await abrirSeccion('capacidades', 'Aprobar por voz');
+    await filaCon('Guarda las credenciales');
+    await page.see('Todavía no guardaste ninguna.');
+    await page.clickTexto('.cred-dialog button', 'Agregar credencial');
+    const campo = (nombre, valor) => page.fill(`dialog[open] .form [name="${nombre}"]`, valor);
+    await campo('sitio', 'http://ejemplo.com');
+    await campo('valor', secreta);
+    await page.clickTexto('dialog[open] .form button', 'Guardar');
+    await page.see('tiene que usar https://');
+    await campo('sitio', `${sitioDe}/ruta`);
+    await campo('nombre', 'Bóveda');
+    await foto('credencial-nueva');
+    await page.clickTexto('dialog[open] .form button', 'Guardar');
+    await until('guardada', () => page.eval(`document.querySelector('.cred-lista')?.textContent.includes('Bóveda')`));
+    await foto('credenciales');
+    const [guardada] = await page.ipcResultado('credenciales');
+    assert.equal(guardada.origen, sitioDe);
+    assert.ok(!JSON.stringify(await todo()).includes('clave-falsa') && !JSON.stringify(guardada).includes('clave-falsa'));
+    for (const nombre of ['credenciales.json', 'secretos.json', 'ajustes.json']) if (existsSync(join(dataDir, 'datos', nombre))) assert.ok(!readFileSync(join(dataDir, 'datos', nombre), 'utf8').includes('clave-falsa'), nombre);
+    assert.match((await page.ipc('credenciales', { accion: 'guardar', id: guardada.id, tipo: 'bearer', sitio: 'https://otro.example.com' })).error, /escribí de nuevo su valor/);
+    await cerrarConfig();
+
+    paso('Credenciales en el chat: pide permiso, no sale del sitio y la respuesta llega tapada');
+    await mandar(`#pedir {"url":"${sitioDe}/eco"}#`);
+    await permisoAbierto();
+    await page.see('No va a ver su valor');
+    await foto('credencial-permiso');
+    assert.equal(recibidos.length, 0);
+    await page.clickTexto('.permiso-dialog button', 'Permitir una vez');
+    await until('respuesta', async () => ultimoResultado().includes('saldo'));
+    assert.equal(recibidos.at(-1).autorizacion, `Bearer ${secreta}`);
+    assert.ok(ultimoResultado().includes('credencial oculta') && !ultimoResultado().includes('clave-falsa'), ultimoResultado());
+    await mandar(`#pedir {"url":"${sitioDe}/afuera"}#`);
+    await permisoAbierto();
+    await page.clickTexto('.permiso-dialog button', 'Permitir siempre');
+    await until('no siguió', async () => ultimoResultado().includes('No se siguió'));
+    await mandar(`#pedir {"url":"${sitioDe}/eco?otra"}#`);
+    await until('sin preguntar', async () => recibidos.at(-1).url === '/eco?otra');
+    await mandar(`#pedir {"url":"${sitioDe}/eco","metodo":"DELETE"}#`);
+    await permisoAbierto();
+    assert.ok(!(await page.eval(`document.querySelector('.permiso-dialog').textContent`)).includes('Permitir siempre»') && !(await page.eval(`[...document.querySelectorAll('.permiso-dialog button')].some((b) => b.textContent === 'Permitir siempre')`)));
+    await page.clickTexto('.permiso-dialog button', 'Denegar');
+    await until('denegado', async () => ultimoResultado().includes('no autorizó'));
+    assert.ok(!recibidos.some(({ metodo }) => metodo === 'DELETE'));
+    const cuantos = recibidos.length;
+    for (const [url, extra, error] of [['https://otro.example.com/', '', 'No hay una credencial'], [`${sitioDe}/eco`, ',"cabeceras":"{\\"Cookie\\":\\"a\\"}"', 'no se puede elegir']]) {
+      await mandar(`#pedir {"url":"${url}"${extra}}#`);
+      await until(error, async () => ultimoResultado().includes(error));
+    }
+    assert.equal(recibidos.length, cuantos);
+
+    paso('Credenciales en Code: inicia sesión en el navegador sin que Claude vea la contraseña');
+    await page.ipcResultado('credenciales', { accion: 'guardar', sitio: sitioDe, tipo: 'clave', usuario: 'ana', nombre: 'Entrada', valor: secreta });
+    await page.click('.mode[data-mode="code"]');
+    await page.click('#btn-code-new');
+    await page.fill('#prompt-code', [`herramienta: rusty_navegador navigate {"url":"${sitioDe}/entrar"}`, 'herramienta: rusty_navegador read_page {}', 'herramienta: rusty_navegador sign_in {"username_ref":1,"password_ref":2}', 'herramienta: rusty_navegador read_page {}', 'herramienta: rusty_navegador screenshot {}',
+      `herramienta: rusty_credenciales http_request {"url":"${sitioDe}/eco","credencial":"Bóveda"}`].join('\n'));
+    await page.click('#code-send');
+    const permitirCode = async (texto) => { await until(texto, () => page.eval(`document.querySelector('.code-viva')?.textContent.includes(${JSON.stringify(texto)})`), 20_000); await foto('credencial-code'); await page.click('.code-viva .btn-light'); };
+    await permitirCode('tu credencial de');
+    await until('inició sesión', async () => recibidos.some(({ metodo }) => metodo === 'POST'), 20_000);
+    assert.equal(new URLSearchParams(recibidos.find(({ metodo }) => metodo === 'POST').cuerpo).get('c'), secreta);
+    await permitirCode('Bóveda');
+    await page.see('Usé las herramientas.');
+    const usadas = readFileSync(join(home, 'herramientas.jsonl'), 'utf8');
+    assert.ok(usadas.includes('no se puede capturar') && !/"imagen":"/.test(usadas), 'no se captura una contraseña a la vista');
+    assert.ok(usadas.includes('Hola ana') && usadas.includes('saldo') && usadas.includes('credencial oculta') && !usadas.includes('clave-falsa'), usadas);
+
+    paso('Aprobar por voz: apagado de fábrica; un sí claro permite una vez y un sí dudoso no');
+    const pedirComando = async (texto) => { await until('turno terminado', async () => (await todo()).codigo.enCurso?.length !== 1 && (await page.eval(`getComputedStyle(document.querySelector('#code-stop')).display === 'none'`))); await page.fill('#prompt-code', `permiso: ${texto}`); await page.click('#code-send'); await until(texto, () => page.eval(`document.querySelector('.code-viva')?.textContent.includes(${JSON.stringify(texto)})`)); };
+    await pedirComando('echo uno');
+    await sleep(300);
+    assert.equal(await page.eval(`Boolean(document.querySelector('.voz-permiso'))`), false);
+    await page.click('.code-viva .btn-light');
+    await until('resuelto', () => page.eval(`document.querySelector('.code-viva').hidden`));
+    await ajustar({ aprobarPorVoz: true });
+    await pedirComando('echo dos');
+    await page.see('Escuchando');
+    await foto('voz-code');
+    oir({ texto: 'sí', marca: 'si', confianza: 1 });
+    await sleep(300);
+    assert.equal(await page.eval(`document.querySelector('.code-viva').hidden`), false);
+    oir({ texto: 'sí', marca: 'si', confianza: 0 });
+    await until('permitido', () => page.eval(`document.querySelector('.code-viva').hidden`));
+    await until('sigue', async () => (await page.text()).split('Permiso: allow').length === 3);
+    await pedirComando('echo tres');
+    await page.see('Escuchando');
+    oir({ texto: 'no', marca: 'no', confianza: 2 });
+    await page.see('Permiso: deny');
+    await page.click('.mode[data-mode="chat"]');
+    await mandar(`#pedir {"url":"${sitioDe}/eco","credencial":"Bóveda","metodo":"POST"}#`);
+    await permisoAbierto();
+    await sleep(200);
+    assert.equal(await page.eval(`Boolean(document.querySelector('.permiso-dialog .voz-permiso'))`), false, 'una credencial no se aprueba por voz');
+    await page.clickTexto('.permiso-dialog button', 'Denegar');
+    await ajustar({ aprobarPorVoz: false });
+
+  }
+
+  if (toca('grabar')) {
+    paso('Grabar una Skill: señal a la vista, elegir pasos, revisar y guardar sin pisar otra');
+    const imagen = (await page.enviar('Page.captureScreenshot', { format: 'jpeg', quality: 30 })).data;
+    writeFileSync(archivo('pasos.json'), JSON.stringify([{ tipo: 'ventana', programa: 'excel', titulo: 'Facturas.xlsx', elemento: '', imagen: null }, { tipo: 'clic', programa: 'excel', titulo: 'Facturas.xlsx', elemento: 'Guardar', imagen }, { tipo: 'clic', programa: 'notas', titulo: 'Cosas privadas', elemento: 'Diario', imagen }]));
+    await page.click('#btn-add');
+    await foto('menu-mas');
+    await page.clickTexto('.flyout.menu:popover-open .side-item', 'Grabar una Skill');
+    await foto('grabar-inicio');
+    await page.clickTexto('.grabar-dialog button', 'Empezar a grabar');
+    const objetivo = await until('señal', async () => (await objetivos()).find(({ url }) => url.includes('grabando.html')));
+    const senal = await Remote.open(objetivo.webSocketDebuggerUrl);
+    await until('cuenta los pasos', () => senal.eval(`document.querySelector('#estado').textContent.includes('3 de 40')`));
+    if (capturas) writeFileSync(join(capturas, 'grabar-senal.png'), Buffer.from((await senal.enviar('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    await senal.eval(`setTimeout(() => document.querySelector('#terminar').click(), 50)`);
+    await page.see('Revisar la grabación');
+    await page.eval(`document.querySelectorAll('.grabar-pasos input')[2].click()`);
+    await page.fill('.grabar-nota textarea', 'Cargar las facturas');
+    await foto('grabar-revisar');
+    await page.clickTexto('.grabar-dialog button', 'Escribir la Skill');
+    await page.see('Revisar la Skill');
+    const escrita = JSON.stringify(pedidosApi.findLast((p) => JSON.stringify(p.messages).includes('SKILL.md')).messages);
+    assert.ok(escrita.includes('Cargar las facturas') && escrita.includes('image/jpeg') && !escrita.includes('Diario'), 'solo lo elegido');
+    await foto('grabar-skill');
+    await page.clickTexto('dialog[open] .form button', 'Guardar Skill');
+    const skill = join(home, '.claude', 'skills', 'cargar-facturas', 'SKILL.md');
+    await until('guardada', async () => existsSync(skill));
+    await page.see('Skill guardada.');
+    assert.match(readFileSync(skill, 'utf8'), /^---\nname: cargar-facturas\ndescription: "Carga las facturas del mes"\n---\n\n1\. Abrí/);
+    assert.match((await page.ipc('skill:guardar', { nombre: 'cargar-facturas', descripcion: 'x', instrucciones: 'x' })).error, /Ya hay una Skill/);
+    assert.match((await page.ipc('skill:guardar', { nombre: '../afuera', descripcion: 'x', instrucciones: 'x' })).error, /minúsculas/);
+    assert.equal((await page.ipcResultado('skill:grabar', { accion: 'ver' })).lista.length, 0, 'las capturas se olvidan');
+
+    paso('Importar desde otro editor: muestra lo que hay, y los conectores van sin marcar');
+    await abrirSeccion('code', 'Importar desde otro editor');
+    await filaCon('Importar desde otro editor');
+    await page.see('No encontré VS Code');
+    const usuario = carpeta('editores', 'Code', 'User');
+    writeFileSync(join(usuario, 'settings.json'), '{\n  // comentario\n  "editor.fontFamily": "\'Fira Code\', monospace", "editor.fontSize": 16, /* http://x */\n  "workbench.colorTheme": "Default Light Modern",\n}');
+    writeFileSync(join(usuario, 'keybindings.json'), '[{ "key": "ctrl+alt+j", "command": "workbench.action.terminal.toggleTerminal" }, { "key": "ctrl+k ctrl+s", "command": "workbench.action.openGlobalKeybindings" }]');
+    writeFileSync(join(usuario, 'mcp.json'), JSON.stringify({ servers: { Notas: { type: 'http', url: 'https://notas.example.com/mcp', headers: { Authorization: 'Bearer valor-falso' } }, Preguntón: { command: 'x', env: { A: '${input:a}' } } } }));
+    await filaCon('Importar desde otro editor');
+    await page.see('Fira Code');
+    await page.see('Authorization');
+    assert.ok(!(await page.ipcResultado('editor:ver')).some((uno) => JSON.stringify(uno).includes('valor-falso')));
+    await foto('importar-editor');
+    assert.equal(await page.eval(`document.querySelector('.imp-opciones input[value="mcp:Notas"]').checked`), false);
+    await page.clickTexto('.imp-dialog button', 'Importar');
+    await page.see('Preferencias importadas: 4.');
+    const { ajustes } = await todo();
+    assert.deepEqual([ajustes.fuenteCodigo, ajustes.tamanoCodigo, ajustes.tema], ['Fira Code', 16, 'light']);
+    assert.ok(JSON.stringify(ajustes.atajos).includes('"terminal"'), JSON.stringify(ajustes.atajos));
+    assert.ok(!existsSync(join(dataDir, 'datos', 'mcp.json')) || !readFileSync(join(dataDir, 'datos', 'mcp.json'), 'utf8').includes('Notas'));
+    await foto('extras-claro');
+    await ajustar({ tema: 'dark' });
+
+    paso('Carpetas de Remote Control: se agregan, se conectan con sus opciones y se quitan');
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [espacio.replaceAll('\\', '/')]: { hasTrustDialogAccepted: true } } }));
+    await cerrarConfig();
+    await abrirSeccion('code', 'Importar desde otro editor');
+    const clicEn = (selector, texto) => page.eval(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((uno) => uno.textContent.trim() === ${JSON.stringify(texto)}); b.scrollIntoView({ block: 'center' }); b.click(); })()`);
+    await clicEn('dialog[open] .cfg-btn', 'Agregar carpeta');
+    await page.clickTexto('.flyout.menu:popover-open .side-item', 'proyecto');
+    await until('en la lista', () => page.eval(`document.querySelector('.cfg-carpetas')?.textContent.includes('Sin conectar')`));
+    await page.eval(`document.querySelector('.cfg-carpetas [role=switch]').click()`);
+    await until('worktree', async () => (await page.ipcResultado('remoto:ver')).prefs.carpetas[0].arbol === true);
+    await clicEn('.cfg-carpetas button', 'Conectar');
+    await until('conectada', () => page.eval(`document.querySelector('.cfg-carpetas')?.textContent.includes('Conectada')`), 20_000);
+    await page.eval(`document.querySelector('.cfg-carpetas').scrollIntoView({ block: 'center' })`);
+    await foto('remoto-carpetas');
+    await clicEn('.cfg-carpetas button', 'Detener');
+    await until('detenida', () => page.eval(`[...document.querySelectorAll('.cfg-carpetas button')].some((b) => b.textContent === 'Conectar' && !b.disabled)`), 20_000);
+    await clicEn('.cfg-carpetas button', 'Quitar');
+    await until('quitada', () => page.eval(`!document.querySelector('.cfg-carpetas')`));
+    await cerrarConfig();
+  }
+
   if (toca('marca')) {
     paso('Edición para distribuir: marca propia, sin cuenta de claude.ai');
     assert.equal((await todo()).variante, 'distribuible');
@@ -914,11 +1201,12 @@ try {
   console.log('\n✔ Todo pasó.');
 } catch (error) {
   console.error('\n✘ Falló la prueba:', error.stack);
+  await foto('falla').catch(() => {});
   try { console.error('\n--- Texto visible ---\n', (await page.text()).slice(0, 2500), '\n--- Consola ---\n', page.problemas.join('\n')); } catch { /* cerrada */ }
   console.error('\n--- Salida de Electron ---\n', salida.join('').slice(-3000));
 } finally {
   for (const socket of sockets) { try { socket.close(); } catch { /* nada */ } }
   if (child) matarArbol(child);
-  for (const servidor of [api, conector, sitio, tienda]) { servidor.closeAllConnections(); servidor.close(); }
+  for (const servidor of [api, conector, sitio, tienda, boveda]) { servidor.closeAllConnections(); servidor.close(); }
   process.exitCode = bien ? 0 : 1;
 }

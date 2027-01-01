@@ -12,10 +12,13 @@ const arboles = require('./arboles');
 const datosRusty = require('./datos');
 const computadora = require('./computadora');
 const consola = require('./consola');
+const credenciales = require('./credenciales');
+const grabadora = require('./grabadora');
 const contexto = require('./contexto');
 const entregas = require('./entregas');
 const motor = require('./motor');
 const navegador = require('./navegador');
+const ssh = require('./ssh');
 const suscripcion = require('./suscripcion');
 const idioma = require('./idioma');
 const variante = require('./variante');
@@ -62,7 +65,8 @@ const RESUMEN = 'Cuando termines una tarea que cambió archivos o ejecutó accio
 const OTRO_TEMA = 'Si te piden algo que no tiene relación con lo que se venía haciendo en esta sesión, antes de empezar preguntá en una línea si conviene abrir una sesión nueva o seguir acá.';
 
 // Lo que se suma a las instrucciones de Claude Code según lo elegido en Configuración.
-const agregado = () => [
+const agregado = (remota = false) => [
+  remota && 'Trabajás por SSH en una máquina remota. Las herramientas del navegador (rusty_navegador) corren en la computadora de la persona: ahí «localhost» no es esta máquina.',
   preferencias.resumen && RESUMEN,
   preferencias.otroTema === 'preguntar' && OTRO_TEMA,
   preferencias.instrucciones && `Instrucciones personales del usuario para todas sus sesiones:\n${preferencias.instrucciones}`,
@@ -115,7 +119,7 @@ function escribirJson(archivo, valor) {
 }
 
 function guardarIndice() {
-  escribirJson(rutaIndice(), { preferencias, carpetas });
+  escribirJson(rutaIndice(), { preferencias, carpetas, conexiones: ssh.ver() });
 }
 
 // Copia serializable de la sesión, sin el avance parcial (solo vive en memoria).
@@ -236,6 +240,7 @@ function verTodo() {
     sesiones: recientes().map(resumen),
     preferencias: preferenciasEfectivas(),
     carpetas: [...carpetas],
+    conexiones: ssh.ver(),
     estilos: estilosSalida(),
     remotoInicio: leerAjustesCli().remoteControlAtStartup === true,
     disponible: !comandoCli().falta,
@@ -255,6 +260,7 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, alPed
   raiz = path.join(app.getPath('userData'), 'datos');
   fs.mkdirSync(carpetaSesiones(), { recursive: true });
   const indice = leerJson(rutaIndice(), {});
+  ssh.iniciar({ guardadas: indice.conexiones, alGuardar: guardarIndice });
   preferencias = { ...PREFERENCIAS, ...(indice.preferencias ?? {}) };
   if (!MODOS.has(preferencias.permisos)) preferencias.permisos = 'auto';
   // Quien ya usaba «Sin permisos» lo conserva.
@@ -286,6 +292,7 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, alPed
     permitirSiempre: (sitio) => { cambiarPreferencias({ sitiosPermitidos: [...preferencias.sitiosPermitidos, sitio] }); avisarCambio(); },
   });
   computadora.iniciar({ preferencias: () => preferencias });
+  grabadora.iniciar({ preferencias: () => preferencias });
   entregas.iniciar({
     sesiones: () => [...sesiones.values()], preferencias: () => preferencias, enviar,
     ocupada: (id) => enCurso.has(id) || vivas.has(id),
@@ -432,9 +439,12 @@ function opcionesSesion(sesion, sdk, cortar, deRusty = {}) {
     if (elegido === 'bypassPermissions' && pedido.clase === 'sitio') return 'una';
     return pedirPermiso(sesion, pedido);
   };
+  const remota = ssh.esRemota(sesion.carpeta);
   const servidores = {};
   if (preferencias.navegadorClaude) servidores[navegador.SERVIDOR] = navegador.servidor({ sdk, z: sdk.z, sesion: sesion.id, preguntar });
-  if (preferencias.computadora && computadora.DISPONIBLE && elegido !== 'plan') {
+  if (credenciales.ver().length && elegido !== 'plan') servidores[credenciales.SERVIDOR] = credenciales.servidor({ sdk, z: sdk.z, senal: cortar.signal, preguntar: ({ clave: _clave, ...pedido }) => preguntar({ clase: 'credencial', ...pedido, nombre: 'una credencial guardada' }) });
+  // Por SSH Claude trabaja en otra máquina: no maneja las aplicaciones de esta.
+  if (preferencias.computadora && computadora.DISPONIBLE && elegido !== 'plan' && !remota) {
     servidores[computadora.SERVIDOR] = computadora.servidor({ sdk, z: sdk.z, duenio: sesion.id, preguntar, detener: () => cortar.abort() });
   }
   return {
@@ -444,14 +454,14 @@ function opcionesSesion(sesion, sdk, cortar, deRusty = {}) {
     ...(esfuerzoEfectivo && { effort: esfuerzoEfectivo }),
     ...(Object.keys(ajustes).length > 0 && { settings: ajustes }),
     ...(preferencias.sugerencias && { promptSuggestions: true }),
-    systemPrompt: { type: 'preset', preset: 'claude_code', ...(agregado() && { append: agregado() }) },
+    systemPrompt: { type: 'preset', preset: 'claude_code', ...(agregado(remota) && { append: agregado(remota) }) },
     disallowedTools: ['AskUserQuestion'],
     // Las herramientas propias ya piden permiso por sitio o por aplicación.
     allowedTools: [...Object.keys(servidores).map((nombre) => `mcp__${nombre}`), ...(recordado?.reglas ?? [])],
     ...(recordado?.carpetas.size && { additionalDirectories: [...recordado.carpetas] }),
     ...(Object.keys({ ...deRusty, ...servidores }).length > 0 && { mcpServers: { ...deRusty, ...servidores } }),
-    ...(preferencias.chrome && !variante.distribuible && { extraArgs: { chrome: null } }),
-    ...(sesion.cliId ? { resume: sesion.cliId } : { sessionId: sesion.cliNuevo ??= randomUUID() }),
+    ...(preferencias.chrome && !variante.distribuible && !remota && { extraArgs: { chrome: null } }),
+    ...(sesion.cliId ? { resume: sesion.cliId, ...(sesion.porBifurcar && { forkSession: true }) } : { sessionId: sesion.cliNuevo ??= randomUUID() }),
     canUseTool: async (nombre, entrada, { suggestions = [], suppressAlwaysAllowRule, mcpServer, signal } = {}) => {
       if (mcpServer?.source === 'sdk' && Object.hasOwn(servidores, mcpServer.name)) return { behavior: 'allow', updatedInput: entrada };
       const reglas = suppressAlwaysAllowRule || nombre === 'ExitPlanMode' ? [] : suggestions.map((regla) => ({ ...regla, destination: 'session' }));
@@ -535,6 +545,7 @@ function procesarEvento(sesion, turno, evento, estado) {
   if (!evento || typeof evento !== 'object') return;
   if (evento.session_id && sesion.cliId !== evento.session_id) {
     sesion.cliId = evento.session_id;
+    delete sesion.porBifurcar;
     estado.cambio = true;
   }
   if (evento.type === 'rate_limit_event') {
@@ -643,6 +654,13 @@ function procesarEvento(sesion, turno, evento, estado) {
   }
 }
 
+// En esta computadora o, si la carpeta es de una conexión SSH, en la otra máquina.
+function dondeCorre({ carpeta }) {
+  if (!ssh.esRemota(carpeta)) return { carpeta };
+  const { conexion, ruta } = ssh.partir(carpeta);
+  return { carpeta: os.homedir(), lanzar: (pedido) => ssh.lanzar(conexion, ruta, pedido) };
+}
+
 async function ejecutar(sesion, turno, contenido, cortar) {
   const estado = { cambio: false, herramientas: [], modelo: null, ficha: {} };
   let temporizador = null;
@@ -655,9 +673,9 @@ async function ejecutar(sesion, turno, contenido, cortar) {
     // Si los conectores fallan, la sesión sigue sin ellos.
     const deRusty = await conectoresRusty(sesion.carpeta).catch((error) => { console.error('[Code] Conectores:', error.message); return {}; });
     ({ motivo } = await motor.correr({
-      cli: comandoCli(), carpeta: sesion.carpeta, texto: contenido, senal: cortar.signal,
+      cli: comandoCli(), texto: contenido, senal: cortar.signal, ...dondeCorre(sesion),
       // La edición para distribuir ejecuta Claude Code con la clave de quien la usa.
-      clave: variante.distribuible ? await claveApi() : null,
+      clave: variante.distribuible && !ssh.esRemota(sesion.carpeta) ? await claveApi() : null,
       opciones: opcionesSesion(sesion, sdk, cortar, deRusty),
       alEvento: (evento) => {
         vioEvento = true;
@@ -697,7 +715,8 @@ const medidos = new Map(); // id → { de, total }: el contexto medido para un d
 function verContexto(id) {
   const sesion = obtener(id);
   if (!sesion.cliId || !sesion.ficha) throw new Error('Todavía no hay contexto para mostrar: aparece con la primera respuesta.');
-  if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
+  const remota = ssh.esRemota(sesion.carpeta);
+  if (!remota && !fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
   const ficha = verFicha(sesion);
   const { contexto: de } = sesion.ficha;
   const firma = JSON.stringify([sesion.ficha, ficha.limite, sesion.mensajes.length]);
@@ -709,7 +728,8 @@ function verContexto(id) {
     const { modeloCli } = preferenciasEfectivas();
     const modelo = viva ? ficha.modelo : modeloCli;
     const respuesta = await contexto.consultar({ cliId: sesion.cliId, opciones: {
-      cwd: sesion.carpeta, ...(modelo && { model: modelo }), ...(env && { env }), disallowedTools: ['AskUserQuestion'],
+      ...(remota ? { cwd: os.homedir(), pathToClaudeCodeExecutable: 'claude', spawnClaudeCodeProcess: dondeCorre(sesion).lanzar } : { cwd: sesion.carpeta, ...(env && { env }) }),
+      ...(modelo && { model: modelo }), disallowedTools: ['AskUserQuestion'],
       settings: { ...(viva ? {} : ajustesSesion(sesion)), disableAllHooks: true },
     } });
     medidos.set(id, { de, total: respuesta.totalTokens });
@@ -765,7 +785,7 @@ async function lateral({ id, accion = 'ver', texto }) {
     const { modeloCli } = preferenciasEfectivas();
     let parcial = '';
     const { motivo } = await motor.correr({
-      cli: comandoCli(), carpeta: sesion.carpeta, senal: signal, clave: variante.distribuible ? await claveApi() : null,
+      cli: comandoCli(), ...dondeCorre(sesion), senal: signal, clave: variante.distribuible && !ssh.esRemota(sesion.carpeta) ? await claveApi() : null,
       texto: `Esta es una consulta aparte sobre la conversación: respondela en forma breve, sin seguir con la tarea ni cambiar nada.${previas ? `\n\nConsultas anteriores:\n${previas}` : ''}\n\nPregunta: ${texto}`,
       opciones: {
         resume: sesion.cliId, forkSession: true, persistSession: false, strictMcpConfig: true,
@@ -834,16 +854,22 @@ async function enviar({ id, texto, adjuntos, carpeta, arbol, ultracode, desdeCer
     sesion = obtener(id);
     if (enCurso.has(sesion.id)) throw new Error('Espera a que termine la respuesta, o detenla.');
     if (sesion.arbol && !fs.existsSync(sesion.carpeta)) await arboles.restaurar(sesion.arbol).then(() => { sesion.arbol.quitado = false; });
-    if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
+    // La de otra máquina se comprueba al entrar en ella.
+    if (ssh.esRemota(sesion.carpeta)) ssh.partir(sesion.carpeta);
+    else if (!fs.existsSync(sesion.carpeta)) throw new Error(`La carpeta de trabajo ya no existe: ${sesion.carpeta}`);
     // Lo que sigue lo escribe Rusty: el historial local pasa a ser la fuente de verdad.
     if (sesion.importada) sesion.importada = false;
   } else {
     let elegida = carpeta || (desdeCero ? carpetaNueva(provisorio) : carpetas[0]);
     if (!elegida) throw new Error('Elige una carpeta de trabajo para la sesión.');
-    elegida = path.resolve(elegida);
-    if (!fs.existsSync(elegida) || !fs.statSync(elegida).isDirectory()) throw new Error('La carpeta de trabajo no existe.');
+    const remota = ssh.esRemota(elegida);
+    if (remota) ssh.partir(elegida);
+    else {
+      elegida = path.resolve(elegida);
+      if (!fs.existsSync(elegida) || !fs.statSync(elegida).isDirectory()) throw new Error('La carpeta de trabajo no existe.');
+    }
     // El worktree se crea antes que la sesión: si falla, no queda una sesión vacía.
-    const copia = arbol ? await arboles.crear({
+    const copia = arbol && !remota ? await arboles.crear({
       carpeta: elegida, nombre: provisorio, base: typeof arbol.base === 'string' ? arbol.base : '',
       prefijo: preferencias.ramaPrefijo, ubicacion: preferencias.arbolUbicacion,
     }) : null;
@@ -953,15 +979,17 @@ async function bifurcar(id) {
   if (sesion.arbol) throw new Error('Una sesión con worktree no se puede bifurcar: las dos trabajarían sobre la misma copia.');
   if (!sesion.cliId) throw new Error('Todavía no hay una conversación para bifurcar.');
   const titulo = `${sesion.titulo.slice(0, 100)} (bifurcación)`;
+  // La conversación está en la otra máquina: la copia la hace Claude Code con el próximo mensaje.
+  const remota = ssh.esRemota(sesion.carpeta);
   const { forkSession } = await import('@anthropic-ai/claude-agent-sdk');
-  const { sessionId } = await forkSession(sesion.cliId, { title: titulo }).catch((error) => {
+  const { sessionId } = remota ? { sessionId: sesion.cliId } : await forkSession(sesion.cliId, { title: titulo }).catch((error) => {
     throw new Error(`Claude Code no pudo bifurcar la sesión: ${error.message}`);
   });
   const ahora = Date.now();
   const plana = JSON.parse(JSON.stringify(sesionPlana(sesion)));
   for (const mensaje of plana.mensajes) if (mensaje.adjuntos) mensaje.adjuntos = mensaje.adjuntos.map(datosRusty.copiarAdjunto);
   for (const clave of ['pr', 'sugerencia', 'archivoCli', 'cliNuevo']) delete plana[clave];
-  const copia = { ...plana, id: randomUUID(), titulo, cliId: sessionId, importada: false, fijado: false, archivada: false, noLeido: false, creado: ahora, modificado: ahora };
+  const copia = { ...plana, id: randomUUID(), titulo, cliId: sessionId, ...(remota && { porBifurcar: true }), importada: false, fijado: false, archivada: false, noLeido: false, creado: ahora, modificado: ahora };
   sesiones.set(copia.id, copia);
   guardarSesion(copia);
   return verSesion(copia);
@@ -987,6 +1015,7 @@ function dentroDe(carpeta, relativa) {
 }
 
 function listarArchivos(carpeta) {
+  if (ssh.esRemota(carpeta)) return ssh.listar(carpeta, MAX_ARCHIVOS);
   const base = path.resolve(carpeta);
   let total = 0;
   const recorrer = (absoluta, relativa, nivel) => {
@@ -1015,9 +1044,8 @@ function listarArchivos(carpeta) {
   return { raiz: base, arbol: recorrer(base, '', 0) };
 }
 
-function leerArchivo(carpeta, relativa) {
-  const absoluta = dentroDe(carpeta, relativa);
-  const datos = fs.readFileSync(absoluta);
+async function leerArchivo(carpeta, relativa) {
+  const datos = ssh.esRemota(carpeta) ? await ssh.leer(carpeta, relativa, 512 * 1024) : fs.readFileSync(dentroDe(carpeta, relativa));
   if (datos.length > 512 * 1024) throw new Error('El archivo pesa más de 512 KB; ábrelo con otro editor.');
   if (datos.includes(0)) throw new Error('Ese archivo parece binario.');
   return { ruta: relativa, contenido: datos.toString('utf8') };
@@ -1027,6 +1055,7 @@ const MAX_DIFF = 400_000;
 
 // git sin los programas externos que el repositorio pueda tener configurados para mostrar cambios.
 function git(carpeta, args) {
+  if (ssh.esRemota(carpeta)) return ssh.git(carpeta, args);
   return new Promise((resolve) => {
     execFile('git', ['-C', path.resolve(carpeta), '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false', ...args], { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 15_000 }, (error, stdout, stderr) => {
       resolve({ ok: !error, codigo: error ? error.code : 0, salida: String(stdout ?? ''), error: String(stderr ?? '').trim() });
@@ -1055,10 +1084,13 @@ function leerEstado(salida) {
   return { rama, archivos };
 }
 
+// La raíz que informa git en otra máquina se sigue leyendo por la misma conexión.
+const enSuMaquina = (carpeta, raiz) => (ssh.esRemota(carpeta) ? ssh.direccion(ssh.partir(carpeta).conexion.id, raiz) : raiz);
+
 async function cambiosGit(carpeta) {
   const raiz = await git(carpeta, ['rev-parse', '--show-toplevel']);
   if (!raiz.ok) return { disponible: false, error: /not a git repository/i.test(raiz.error) || !raiz.error ? 'Esta carpeta no es un repositorio de Git.' : raiz.error };
-  const base = raiz.salida.trim();
+  const base = enSuMaquina(carpeta, raiz.salida.trim());
   const estado = await git(base, ['status', '--porcelain', '-z', '--branch', '--untracked-files=all']);
   if (!estado.ok) return { disponible: false, error: estado.error };
   const { rama, archivos } = leerEstado(estado.salida);
@@ -1070,13 +1102,13 @@ async function cambiosGit(carpeta) {
 async function diffArchivo({ carpeta, ruta: relativa } = {}) {
   const raiz = await git(carpeta, ['rev-parse', '--show-toplevel']);
   if (!raiz.ok) throw new Error('Esta carpeta no es un repositorio de Git.');
-  const base = raiz.salida.trim();
-  dentroDe(base, relativa);
+  const base = enSuMaquina(carpeta, raiz.salida.trim());
+  if (ssh.esRemota(base)) ssh.dentro(relativa); else dentroDe(base, relativa);
   const estado = await git(base, ['status', '--porcelain', '-z', '--untracked-files=all', '--', `:(literal)${relativa}`]);
   const nuevo = leerEstado(estado.salida).archivos[0]?.estado === 'nuevo';
   // Con --no-index git termina en 1 cuando hay diferencias.
   const { salida, ok, codigo, error } = nuevo
-    ? await git(base, [...DIFF, '--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', relativa])
+    ? await git(base, [...DIFF, '--no-index', '--', process.platform === 'win32' && !ssh.esRemota(base) ? 'NUL' : '/dev/null', relativa])
     : await git(base, [...DIFF, ...await referencia(base), '--', `:(literal)${relativa}`]);
   if (!ok && codigo !== 1) throw new Error(error || 'No se pudieron leer los cambios de ese archivo.');
   return { diff: salida.slice(0, MAX_DIFF), cortado: salida.length > MAX_DIFF };
@@ -1543,7 +1575,18 @@ function importarSesionCli(cliId, pistas = {}) {
 }
 
 const pr = (valor) => entregas.atender(obtener(valor?.id), valor);
-const infoGit = (carpeta) => arboles.informacion(path.resolve(String(carpeta)));
+const infoGit = (carpeta) => (ssh.esRemota(carpeta) ? { repo: false, motivo: 'Por SSH se trabaja directamente en la carpeta, sin worktree.', ramas: [] } : arboles.informacion(path.resolve(String(carpeta))));
+
+// La terminal del panel: en la carpeta o, por SSH, en la otra máquina.
+const terminal = (valor = {}) => consola.atender(valor, { comando: ['ver', 'reiniciar'].includes(valor.accion)
+  ? valor.conexion ? ssh.terminalNueva(valor.conexion) : ssh.esRemota(valor.carpeta) ? ssh.terminal(valor.carpeta) : null : null });
+
+async function conexiones({ accion = 'ver', ...valor } = {}) {
+  if (accion === 'guardar') { const nueva = await ssh.agregar(valor); avisarCambio(); return nueva; }
+  if (accion === 'quitar') { ssh.quitar(valor.id); avisarCambio(); return true; }
+  if (accion === 'carpetas') return ssh.carpetas(valor);
+  return { conexiones: ssh.ver(), conocidas: ssh.conocidas() };
+}
 
 // Qué dice Claude Code sobre su sandbox en esta computadora.
 let sandboxCache = null;
@@ -1573,6 +1616,7 @@ const trabajando = () => enCurso.size > 0 || [...vivas.values()].some(({ estado 
 
 module.exports = {
   ajustar, verContexto, modelos, ESFUERZOS, TAMANIOS,
+  terminal, conexiones,
   responder, lateral, pr, infoGit, estadoSandbox,
   configurarCli, trabajando, ajustesSesion, vincularViva, actualizarViva, soltarViva,
   iniciar, cerrar, verTodo, verSesion, abrir, enviar, detener, eliminar, cambiar, bifurcar,

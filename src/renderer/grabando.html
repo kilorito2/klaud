@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>Rusty: grabando una Skill</title>
+    <style>
+      body { margin: 0; font: 13px 'Segoe UI', sans-serif; color: #f0eee6; background: #262624; user-select: none; }
+      main { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 56px; padding: 0 12px; border: 1px solid #55524a; -webkit-app-region: drag; }
+      i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
+      span { flex: 1; }
+      button { padding: 6px 12px; border: 0; border-radius: 7px; font: inherit; color: #1a1a19; background: #f0eee6; cursor: pointer; -webkit-app-region: no-drag; }
+      button:focus-visible { outline: 2px solid #6ab0ff; outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <i aria-hidden="true"></i>
+      <span id="estado" role="status"></span>
+      <button id="terminar" type="button">Terminar</button>
+    </main>
+    <script type="module" src="grabando.js"></script>
+  </body>
+</html>

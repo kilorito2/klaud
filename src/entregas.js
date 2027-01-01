@@ -2,6 +2,7 @@
 // Configuración → Code, corregir lo que falle, unirlos y archivar la sesión. Todo empieza apagado.
 const arboles = require('./arboles');
 const pr = require('./pr');
+const ssh = require('./ssh');
 
 const RITMO = Number(process.env.RUSTY_PR_POLL_MS) || 60_000;
 const MAX_CORRECCIONES = 3; // por pull request
@@ -47,6 +48,7 @@ ${fallas}
 
 async function revisar(sesion) {
   const antes = sesion.pr;
+  if (ssh.esRemota(sesion.carpeta)) return antes ?? null;
   const ahora = await pr.ver(sesion.carpeta);
   if (!ahora) return antes ?? null;
   anotar(sesion, ahora);

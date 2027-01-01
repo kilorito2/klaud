@@ -11,7 +11,8 @@ const codigo = require('./codigo');
 
 const MODOS = new Set(['same-dir', 'worktree', 'session']);
 const PERMISOS = new Set(['auto', 'acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions']);
-const PREFERENCIAS = { nombre: '', modo: 'same-dir', capacidad: 32, permiso: 'auto', despierta: false, abrirTerminales: true };
+const PREFERENCIAS = { nombre: '', modo: 'same-dir', capacidad: 32, permiso: 'auto', despierta: false, abrirTerminales: true, carpetas: [] };
+const MAX_CARPETAS = 30;
 // Control remoto exige la suscripción: una clave de API o un token limitado en el entorno la
 // taparían. Las demás hacen que la CLI se crea lanzada desde otra sesión de Claude Code.
 const ENTORNO_LIMPIO = Object.fromEntries([
@@ -66,11 +67,20 @@ function guardarPrefs() {
   try { fs.writeFileSync(rutaArchivo(), JSON.stringify(prefs), 'utf8'); } catch { /* no crítico */ }
 }
 
+const limpiarCapacidad = (valor) => Math.max(1, Math.min(32, Math.round(Number(valor)) || 32));
+// Las carpetas que la persona deja listas para Remote Control, cada una con sus opciones.
+function limpiarCarpetas(lista) {
+  const vistas = new Set();
+  return lista.filter((una) => typeof una?.carpeta === 'string' && path.isAbsolute(una.carpeta) && !vistas.has(normalizar(una.carpeta)) && vistas.add(normalizar(una.carpeta)))
+    .slice(0, MAX_CARPETAS).map(({ carpeta, arbol, capacidad }) => ({ carpeta: path.resolve(carpeta), arbol: arbol === true, capacidad: limpiarCapacidad(capacidad) }));
+}
+
 function limpiarPrefs(cambios = {}) {
   if (typeof cambios.nombre === 'string') prefs.nombre = cambios.nombre.trim().slice(0, 60);
   if (MODOS.has(cambios.modo)) prefs.modo = cambios.modo;
   if (Number.isFinite(Number(cambios.capacidad))) prefs.capacidad = Math.max(1, Math.min(32, Math.round(Number(cambios.capacidad))));
   if (PERMISOS.has(cambios.permiso)) prefs.permiso = cambios.permiso;
+  if (Array.isArray(cambios.carpetas)) prefs.carpetas = limpiarCarpetas(cambios.carpetas);
   for (const clave of ['despierta', 'abrirTerminales']) if (typeof cambios[clave] === 'boolean') prefs[clave] = cambios[clave];
 }
 
@@ -191,7 +201,7 @@ function ver() {
   const todas = leerSesiones();
   return {
     disponible: !codigo.comandoCli().falta,
-    prefs: { ...prefs },
+    prefs: { ...prefs, carpetas: prefs.carpetas.map((una) => ({ ...una, existe: fs.existsSync(una.carpeta), confiada: confianza(una.carpeta) })) },
     servidores: [...servidores.values()].map(serializar),
     sesiones: sesionesActivas(todas),
     // Terminales de Claude Code abiertas que todavía no se pueden seguir desde afuera.
@@ -267,14 +277,15 @@ function iniciarServidor(payload = {}) {
   const activo = [...servidores.values()].find((servidor) => servidor.activo && normalizar(servidor.carpeta) === normalizar(carpeta));
   if (activo) throw new Error('Ya hay un servidor de Control remoto activo en esa carpeta.');
 
-  limpiarPrefs(payload);
-  guardarPrefs();
+  const deLista = payload.deLista === true && prefs.carpetas.find((una) => normalizar(una.carpeta) === normalizar(carpeta));
+  // Las opciones de una carpeta de la lista son solo suyas.
+  if (!deLista) { limpiarPrefs({ ...payload, carpetas: undefined }); guardarPrefs(); }
   // Quedan solo los servidores activos o detenidos de otras carpetas.
   for (const [pid, servidor] of servidores) {
     if (!servidor.activo && normalizar(servidor.carpeta) === normalizar(carpeta)) servidores.delete(pid);
   }
   // Reconectar es una decisión de cada vez: no se recuerda entre arranques.
-  const opciones = { ...prefs, continuar: payload.continuar === true };
+  const opciones = { ...prefs, ...(deLista && { nombre: '', modo: deLista.arbol ? 'worktree' : 'same-dir', capacidad: deLista.capacidad }), continuar: payload.continuar === true };
   return lanzar(carpeta, opciones, cli);
 }
 
