@@ -14,8 +14,7 @@ import { enPanel } from './panel.js';
 import { speakReply } from './composer.js';
 import { tarjetaPr } from './pr.js';
 import { carpetaEn, conexionDe, conexiones, dialogoConexion, dialogoConexiones, elegirCarpetaRemota, esRemota, rutaDe, verCarpeta } from './maquinas.js';
-import { openRemote } from './remote.js';
-import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, reiniciarTerminal } from './terminal.js';
+import { cerrarTerminal, limpiarTerminal, mostrarTerminal, olvidarTerminal, reiniciarTerminal } from './terminal-aparte.js';
 import { alSalir, attempt, data, esEnvio, openMode, onData, onRoute, refresh, request, route } from './store.js';
 import { $, confirmDialog, copyText, formDialog, h, icon, iconButton, openMenu, timeAgo, toast } from './ui.js';
 import { actualizarUso, porcentajeVentana, toggleUsagePopover } from './usage.js';
@@ -52,6 +51,8 @@ const TOOL_LABELS = {
 };
 
 let actual = null; // sesión abierta (vista)
+const ultimas = new Map(); // id de la sesión → última versión de la que se avisó
+const openRemote = async (opciones) => (await import('./remote.js')).openRemote(opciones);
 let actualId = null;
 let enCurso = false;
 let enviando = false;
@@ -491,8 +492,13 @@ function textoDelUltimo(clave, texto) {
 
 // De qué depende cómo se ve un mensaje: si no cambió, su dibujo sirve tal cual.
 const firmas = new WeakMap(); // elemento → firma
+const escritos = new WeakMap(); // mensaje → su texto en la firma: los que no cambiaron siguen siendo el mismo objeto
+function escrito(mensaje) {
+  if (!escritos.has(mensaje)) escritos.set(mensaje, JSON.stringify(mensaje));
+  return escritos.get(mensaje);
+}
 function firmaDe(mensaje, index, esUltimo) {
-  return JSON.stringify([mensaje, mensaje.bloques?.some(({ t: clase }) => clase === 'pensando') && index,
+  return (esUltimo ? JSON.stringify(mensaje) : escrito(mensaje)) + JSON.stringify([mensaje.bloques?.some(({ t: clase }) => clase === 'pensando') && index,
     esUltimo && [index, enCurso, actual.viva?.estado, Boolean(actual.permiso)], data.suscripcion?.activa, data.ajustes.modoAcceso]);
 }
 
@@ -648,6 +654,7 @@ function showSesion(sesion, { scroll = false } = {}) {
   if (entra) volverAlLugar(sesion.id);
   if (scroll && (sesionPrevia !== sesion.id || data.ajustes.bajarAlEnviar !== false)) requestAnimationFrame(toBottom);
   if (panelAbierto && (sesionPrevia !== sesion.id || !panelTipo)) dibujarPanel();
+  if (sesion.version < ultimas.get(sesion.id)) ponerseAlDia(sesion.id);
 }
 
 function showHome() {
@@ -1675,24 +1682,42 @@ window.addEventListener('code-orden', async ({ detail }) => {
 });
 
 let prPintado = null;
-window.rusty.alAvanceCodigo((id, sesion, live) => {
+// Cada avance trae solo los mensajes desde el primero que cambió. `version` dice sobre qué se apoya: si acá
+// falta algo de antes, se pide la sesión entera.
+const poniendose = new Set();
+async function ponerseAlDia(id) {
+  if (poniendose.has(id)) return;
+  poniendose.add(id);
+  try {
+    let entera;
+    for (let intento = 0; intento < 5 && !(entera?.version >= (ultimas.get(id) ?? 0)); intento += 1) entera = await request('codigo:abrir', id);
+    if (enCode() && actualId === id) avanzar(entera, Boolean(entera.enCurso));
+  } catch { /* la sesión se cerró mientras tanto */ } finally { poniendose.delete(id); }
+}
+window.rusty.alAvanceCodigo((id, { base, desde, cola, ...resto }, live) => {
+  if (resto.version) ultimas.set(id, resto.version);
   if (!enCode()) return;
   if (actualId === id) {
-    const cerca = nearBottom();
-    const termino = enCurso && !live && !sesion.viva;
-    actual = sesion;
-    enCurso = live;
-    renderMensajes();
-    if (termino && sesion.noLeido) leida(id);
-    if (termino) mostrarEscrito(sesion);
-    if (termino) speakReply((sesion.mensajes.at(-1)?.bloques ?? []).filter(({ t: clase }) => clase === 'texto').map(({ texto }) => texto).join('\n'));
-    if (panelAbierto && panelTipo === 'cambios' && (termino || JSON.stringify(sesion.pr) !== prPintado)) dibujarPanel();
-    prPintado = JSON.stringify(sesion.pr);
-    updateComposer();
-    if (cerca) requestAnimationFrame(toBottom);
+    if (actual.version !== base) { ponerseAlDia(id); return; }
+    const igual = cola.length === 0 && desde === actual.mensajes.length;
+    avanzar({ ...resto, mensajes: igual ? actual.mensajes : [...actual.mensajes.slice(0, desde), ...cola] }, live);
   }
   renderSesiones();
 });
+function avanzar(sesion, live) {
+  const cerca = nearBottom();
+  const termino = enCurso && !live && !sesion.viva;
+  actual = sesion;
+  enCurso = live;
+  renderMensajes();
+  if (termino && sesion.noLeido) leida(sesion.id);
+  if (termino) mostrarEscrito(sesion);
+  if (termino) speakReply((sesion.mensajes.at(-1)?.bloques ?? []).filter(({ t: clase }) => clase === 'texto').map(({ texto }) => texto).join('\n'));
+  if (panelAbierto && panelTipo === 'cambios' && (termino || JSON.stringify(sesion.pr) !== prPintado)) dibujarPanel();
+  prPintado = JSON.stringify(sesion.pr);
+  updateComposer();
+  if (cerca) requestAnimationFrame(toBottom);
+}
 
 window.rusty.alAvanceRemoto((estado) => {
   data.remoto = estado;

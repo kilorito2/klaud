@@ -1,5 +1,6 @@
+import { juntarTodas } from './actividad.js';
+import { ponerFoco } from './foco.js';
 import { avisoWeb } from './web-claude.js';
-import { abrirBienvenida } from './bienvenida.js';
 import './conversation.js';
 import './pages.js';
 import './chat-list.js';
@@ -15,7 +16,7 @@ import { cambiarTema } from './movimiento.js';
 import { abrirPerfil, pintarFotoLateral, tienePerfil } from './profile.js';
 import { newProject } from './projects.js';
 import { openSearch } from './search.js';
-import { cambiarIdioma, IDIOMAS, openSettings, resumenImportacion } from './settings.js';
+import { cambiarIdioma, IDIOMAS, openSettings, resumenImportacion } from './configuracion.js';
 import { closeFlyout, setSidebarMode } from './sidebar.js';
 import { planBonito } from './usage.js';
 import { attempt, canGo, data, enPagina, go, navigate, onData, onRoute, openMode, refresh, request, route } from './store.js';
@@ -562,6 +563,7 @@ window.rusty.alOrdenar(async (orden, valor) => {
   const alCodigo = () => window.dispatchEvent(new CustomEvent('code-orden', { detail: { orden, valor } }));
 
   if (orden === 'lateral') toggleSidebar();
+  else if (orden === 'foco') { ponerFoco(valor); if (valor) juntarTodas(); }
   else if (orden === 'web-claude') avisoWeb(valor);
   else if (orden === 'modo') openMode(valor);
   else if (orden === 'ir') go(valor);
@@ -717,7 +719,7 @@ try {
 }
 
 // Primera vez: pregunta si traer lo que ya hay de Claude.
-if (data.importacionClaude?.bienvenida && !location.hash) abrirBienvenida().catch((error) => toast(error.message));
+if (data.importacionClaude?.bienvenida && !location.hash) import('./bienvenida.js').then(({ abrirBienvenida }) => abrirBienvenida()).catch((error) => toast(error.message));
 
 request('sistema:info').then((info) => {
   if (info?.usuario) {

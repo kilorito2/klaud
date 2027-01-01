@@ -1,4 +1,5 @@
 // Fondo de pantalla de la ventana: degradados, escenas dibujadas acá y archivos propios.
+import { alCambiarFoco, alFrente } from './foco.js';
 import { lloverEncima } from './lluvia.js';
 import { h, toast } from './ui.js';
 
@@ -146,6 +147,7 @@ function animar(id, quieto) {
     pintar(t);
   };
   const paso = (ahora) => {
+    if (!alFrente()) { pedido = 0; return; }
     pedido = requestAnimationFrame(paso); // con la ventana oculta el navegador deja de llamar
     if (ahora - ultimo < 1000 / cuadros - 2) return;
     t += Math.min(0.1, (ahora - ultimo) / 1000);
@@ -155,8 +157,9 @@ function animar(id, quieto) {
   medir();
   addEventListener('resize', medir);
   if (!quieto) pedido = requestAnimationFrame(paso);
+  const dejar = alCambiarFoco((si) => { if (si && !quieto && !pedido) pedido = requestAnimationFrame(paso); });
   const secar = id === 'lluvia' && !quieto ? lloverEncima() : () => {};
-  apagar = () => { cancelAnimationFrame(pedido); removeEventListener('resize', medir); secar(); };
+  apagar = () => { cancelAnimationFrame(pedido); removeEventListener('resize', medir); dejar(); secar(); };
   return lienzo;
 }
 
@@ -180,9 +183,10 @@ function propio(fondo, quieto) {
     const tapa = verTapa();
     const video = h('video', { crossOrigin: 'anonymous', muted: true, loop: true, playsInline: true, onerror: falla, poster: tapa?.fondo === fondo ? tapa.imagen : undefined });
     video.src = src;
-    const debe = () => !document.hidden && !quieto;
+    const debe = () => !document.hidden && !quieto && alFrente();
     const seguir = () => (debe() ? video.play().catch(() => {}) : video.pause());
     document.addEventListener('visibilitychange', seguir);
+    const dejar = alCambiarFoco(seguir);
     video.addEventListener('loadeddata', () => { seguir(); if (tapa?.fondo !== fondo) setTimeout(guardarTapa, 400, fondo, video); }, { once: true });
     // Un video puede frenarse solo (al volver de la suspensión, o si se corta la lectura): se retoma, y si no avanza se abre de nuevo.
     let antes = -1;
@@ -193,7 +197,7 @@ function propio(fondo, quieto) {
       if (trabado === 1) seguir();
       else if (trabado >= 4 && !video.error) { trabado = 0; antes = -1; video.load(); seguir(); }
     }, 1500);
-    apagar = () => { clearInterval(guardia); document.removeEventListener('visibilitychange', seguir); video.pause(); video.removeAttribute('src'); video.load(); };
+    apagar = () => { clearInterval(guardia); dejar(); document.removeEventListener('visibilitychange', seguir); video.pause(); video.removeAttribute('src'); video.load(); };
     return video;
   }
   const imagen = h('img', { src, alt: '', onerror: falla });

@@ -56,7 +56,7 @@ contextBridge.exposeInMainWorld('rusty', {
   // Permiso para usar una herramienta MCP: { id, chatId, clave, servidor, herramienta, entrada }.
   alPermiso: (atender) => ipcRenderer.on('chat:permiso', (_event, ...permiso) => atender(...permiso)),
   alCerrarPermiso: (atender) => ipcRenderer.on('chat:permiso-cerrar', (_event, id) => atender(id)),
-  // Avance de una sesión de código: id, sesión completa y si sigue en curso.
+  // Avance de una sesión de código: id, lo que cambió de la sesión y si sigue en curso.
   alAvanceCodigo: (atender) => ipcRenderer.on('codigo:avance', (_event, ...avance) => atender(...avance)),
   // Avance del chat lateral de una sesión: id y { mensajes, enCurso }.
   alAvanceLateral: (atender) => ipcRenderer.on('codigo:lateral', (_event, ...avance) => atender(...avance)),

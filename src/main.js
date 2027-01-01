@@ -253,11 +253,16 @@ function createWindow(ruta, { oculta = false } = {}) {
   // Se muestra recién cuando está pintada, para que no haya un destello blanco.
   if (!oculta) win.once('ready-to-show', () => win.show());
   win.on('focus', () => avisos.limpiar(win));
+  // Con otra ventana al frente se pausa lo que se mueve solo. En las pruebas no se sabe cuál queda adelante.
+  const avisarFoco = (si) => { if (!win.isDestroyed() && (app.isPackaged || !process.env.RUSTY_SIEMPRE_AL_FRENTE)) win.webContents.send('orden', 'foco', si); };
+  win.on('focus', () => avisarFoco(true));
+  win.on('blur', () => avisarFoco(false));
   // El zoom queda guardado entre sesiones, y recargar cierra cualquier diálogo.
   win.webContents.on('did-finish-load', () => {
     oscurecidas.delete(win);
     marcoIncognito.delete(win);
     win.setBackgroundColor(fondoActual());
+    avisarFoco(win.isFocused());
     aplicarZoomBase(win);
     ajustarBarra(win);
   });

@@ -2,7 +2,7 @@
 // trabajo, más las herramientas del panel lateral (archivos, terminal, cambios).
 const { app, dialog } = require('electron');
 const { execFile } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -232,7 +232,31 @@ function verEspera(sesion) {
   return [...conocidos, ...propios, ...(sinTexto > 0 ? [{ cuantos: sinTexto }] : [])];
 }
 
+// Lo que la pantalla ya tiene de cada sesión. Mientras avanza se le manda solo desde el primer mensaje que
+// cambió: en una conversación larga, mandarla entera cada vez era casi todo el gasto.
+const mandadas = new Map(); // id → { version, firmas, revisada }
+const REPASO = 1000;
+const firmar = (mensaje) => createHash('sha1').update(JSON.stringify(mensaje)).digest('base64');
+function anotar(id, mensajes, { seguido = false } = {}) {
+  const previa = mandadas.get(id);
+  // Entre repasos solo se miran los últimos: los de más arriba casi nunca cambian.
+  const fijos = seguido && previa && Date.now() - previa.revisada < REPASO ? Math.max(0, Math.min(mensajes.length, previa.firmas.length) - 3) : 0;
+  const nuevas = mensajes.map((mensaje, i) => (i < fijos ? previa.firmas[i] : firmar(mensaje)));
+  let desde = 0;
+  while (desde < nuevas.length && nuevas[desde] === previa?.firmas[desde]) desde += 1;
+  const igual = previa && desde === nuevas.length && desde === previa.firmas.length;
+  const base = previa?.version ?? 0;
+  const version = igual ? base : base + 1;
+  mandadas.set(id, { version, firmas: nuevas, revisada: fijos ? previa.revisada : Date.now() });
+  return { base, version, desde };
+}
+
 function verSesion(sesion) {
+  const vista = armarVista(sesion);
+  return { ...vista, version: anotar(sesion.id, vista.mensajes).version };
+}
+
+function armarVista(sesion) {
   return {
     ...resumen(sesion),
     viva: verViva(sesion),
@@ -338,8 +362,11 @@ function iniciar({ avisar: mostrar, avisarCambio: cambio, alTerminar: fin, alPed
 
 function mostrarAvance(sesion) {
   if (!sesiones.has(sesion.id)) return;
-  const vista = verSesion(sesion);
-  avisar('codigo:avance', sesion.id, vista, vista.enCurso);
+  const { mensajes, ...vista } = armarVista(sesion);
+  // Si nadie la abrió, alcanza con avisar cómo está.
+  if (!mandadas.has(sesion.id)) { avisar('codigo:avance', sesion.id, { ...vista, desde: 0, cola: [] }, vista.enCurso); return; }
+  const marca = anotar(sesion.id, mensajes, { seguido: vista.enCurso });
+  avisar('codigo:avance', sesion.id, { ...vista, ...marca, cola: mensajes.slice(marca.desde) }, vista.enCurso);
 }
 
 function cambiarPreferencias(cambios) {
@@ -996,7 +1023,7 @@ async function eliminar(id) {
   curso?.cortar.abort();
   laterales.get(id)?.cortar?.abort();
   sesiones.delete(id);
-  for (const mapa of [laterales, recordados, contextosVistos, medidos]) mapa.delete(id);
+  for (const mapa of [laterales, recordados, contextosVistos, medidos, mandadas]) mapa.delete(id);
   navegador.olvidar(id);
   computadora.olvidar(id);
   await consola.cerrar(id); // Con la carpeta en uso, Windows no deja borrar el worktree.
@@ -1530,7 +1557,7 @@ function actualizarViva(id, { sessionId, estado, esperando, url, nombre }, forza
   }
   const cambio = sincronizarTranscripcion(sesion);
   if (estado !== 'busy') enVivo.olvidar(id);
-  if (cambio || forzarAviso) avisar('codigo:avance', id, verSesion(sesion), verSesion(sesion).enCurso);
+  if (cambio || forzarAviso) mostrarAvance(sesion);
 }
 
 function soltarViva(id) {
@@ -1543,7 +1570,7 @@ function soltarViva(id) {
   delete sesion.soloViva;
   delete sesion.nombreVivo;
   guardarSesion(sesion);
-  avisar('codigo:avance', id, verSesion(sesion), false);
+  mostrarAvance(sesion);
 }
 
 // Sesiones importadas por versiones anteriores (sin historial): se completan al arrancar.

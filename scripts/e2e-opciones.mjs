@@ -158,7 +158,7 @@ await new Promise((listo) => sonda.close(listo));
 const salida = [];
 const entorno = {
   ...process.env, RUSTY_DATA_DIR: dataDir, RUSTY_API_URL: `http://127.0.0.1:${apiPort}`, RUSTY_CLAUDE_CODE_SCRIPT: join(root, 'scripts', 'fake-claude-cli.mjs'),
-  USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
+  USERPROFILE: home, HOME: home, RUSTY_SIN_MIGRACION: '1', RUSTY_SIEMPRE_AL_FRENTE: '1', RUSTY_IMPORT_POLL_MS: '600000', RUSTY_CLAUDE_DESKTOP_DIR: join(home, 'nada'),
   RUSTY_AVISOS_ARCHIVO: archivo('avisos.jsonl'), RUSTY_NAVEGADOR_ARCHIVO: archivo('navegador.txt'), RUSTY_DICTADO_ARCHIVO: archivo('dictado.txt'),
   RUSTY_VOZ_ARCHIVO: archivo('voz.jsonl'), RUSTY_GRABAR_ARCHIVO: archivo('pasos.json'), RUSTY_EDITORES_DIR: archivo('editores'), RUSTY_FONDO_ARCHIVO: archivo('Mi Vídeo.webm'),
   RUSTY_CLAUDE_WEB: `http://127.0.0.1:${sitioPort}`, RUSTY_LOGOS_URL: `http://127.0.0.1:${sitioPort}`,
@@ -533,6 +533,9 @@ try {
     await until('sombrero puesto', () => page.eval(`document.querySelector('.mini-ficha[data-prenda=vaquero]').getAttribute('aria-pressed') === 'true' && Boolean(document.querySelector('.mini-tarima .mascot path[fill="#8a5a33"]'))`));
     await page.clickTexto('.mini-gestos button', 'Saludar');
     await until('saluda en la vista previa', () => page.eval(`document.querySelector('.mini-tarima .mascot').dataset.gesto === 'saludar'`));
+    await page.clickTexto('.mini-gestos button', 'Meterse en el arbusto');
+    await until('no se lo ve adentro del arbusto', () => page.eval(`document.querySelector('.mini-tarima .mascot').dataset.pose === '' && document.querySelectorAll('.mini-tarima .mascot path[fill="#4f9a45"]').length > 0`));
+    await until('y vuelve a salir', () => page.eval(`document.querySelector('.mini-tarima .mascot').dataset.pose === 'contento'`));
     await foto('claude-chiquito');
     await page.eval(`document.querySelector('.color-boton[aria-label="Color del cuerpo"]').scrollIntoView({ block: 'center' })`);
     await page.click('.color-boton[aria-label="Color del cuerpo"]');

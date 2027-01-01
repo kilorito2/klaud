@@ -1,5 +1,6 @@
 // Lo que la lluvia deja por encima de la app: gotas pegadas al vidrio y charcos sobre el cuadro de escribir.
 // Se dibuja en un lienzo que no recibe clics. El resto de la lluvia, la que cae atrás, está en fondo.js.
+import { alCambiarFoco, alFrente } from './foco.js';
 import { h } from './ui.js';
 
 const CUADROS = 30;
@@ -201,6 +202,7 @@ export function lloverEncima() {
   let ultimo = performance.now();
   let pedido = 0;
   const paso = (ahora) => {
+    if (!alFrente()) { pedido = 0; return; }
     pedido = requestAnimationFrame(paso);
     if (ahora - ultimo < 1000 / CUADROS - 2) return;
     const dt = Math.min(0.05, (ahora - ultimo) / 1000);
@@ -218,5 +220,6 @@ export function lloverEncima() {
   addEventListener('pointerdown', tocar, { passive: true });
   document.body.append(lienzo);
   pedido = requestAnimationFrame(paso);
-  return () => { cancelAnimationFrame(pedido); removeEventListener('resize', medir); removeEventListener('pointermove', mover); removeEventListener('pointerdown', tocar); lienzo.remove(); };
+  const dejar = alCambiarFoco((si) => { if (si && !pedido) pedido = requestAnimationFrame(paso); });
+  return () => { dejar(); cancelAnimationFrame(pedido); removeEventListener('resize', medir); removeEventListener('pointermove', mover); removeEventListener('pointerdown', tocar); lienzo.remove(); };
 }

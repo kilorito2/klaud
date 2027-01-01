@@ -194,7 +194,7 @@ const apiUrl = `http://127.0.0.1:${apiPort}`;
 // En lugar de claude.ai: una página que intenta salir a otro sitio.
 const claudeWeb = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html' });
-  res.end(`<title>Comunidad</title><h1>De prueba ${req.url}</h1><a id="ajeno" href="https://accounts.google.com/x">Google</a><a id="propio" href="/otra">Otra</a><script>document.title = [typeof window.rusty, typeof window.require].join()</script>`);
+  res.end(`<title>Comunidad</title><h1>De prueba ${req.url}</h1><a id="ajeno" href="https://accounts.google.com/x">Google</a><a id="propio" href="/otra">Otra</a><textarea id="nota"></textarea><script>document.title = [typeof window.rusty, typeof window.require].join()</script>`);
 });
 const claudeWebUrl = `http://127.0.0.1:${await libre(claudeWeb)}`;
 
@@ -215,6 +215,7 @@ const entorno = {
   USERPROFILE: fakeHome,
   HOME: fakeHome,
   RUSTY_SIN_MIGRACION: '1',
+  RUSTY_SIEMPRE_AL_FRENTE: '1',
   RUSTY_CLAUDE_WEB: claudeWebUrl,
   RUSTY_LOGOS_URL: claudeWebUrl,
   RUSTY_IMPORT_POLL_MS: '600000',
@@ -953,6 +954,9 @@ try {
   const iconos = await page.eval(`import('./actividad.js').then(({ ACTIVIDADES, actividad }) => Object.keys(ACTIVIDADES).map((tipo) => { const a = actividad(tipo); document.body.append(a); const r = [tipo, a.getAnimations({ subtree: true }).length, Boolean(a.title)]; a.remove(); return r.join(); }))`);
   assert.deepEqual(iconos, ['trabajar,4,true', 'pensar,3,true', 'crear,2,true', 'esperar,3,true'], 'Cada actividad tiene su icono animado y dice para qué es');
   assert.equal(await page.eval(`document.querySelectorAll('.mascot').length`), 1, 'Hay un solo Claude chiquito');
+  // Con otra ventana al frente, los puntos quedan en pausa y después siguen.
+  const puntos = (si) => page.eval(`import('./foco.js').then(({ ponerFoco }) => { ponerFoco(${si}); return [...new Set(document.querySelector('.working .actividad').getAnimations({ subtree: true }).map((a) => a.playState))].join(); })`);
+  assert.deepEqual([await puntos(false), await puntos(true)], ['paused', 'running']);
   // Lo que ya estaba dibujado se aprovecha, y lo que sale de la pantalla deja de moverse.
   await page.eval(`(() => { window.marcado = document.querySelector('#code-messages .message.user'); window.sueltas = [...document.querySelectorAll('.working .actividad i')].flatMap((i) => i.getAnimations()); return true; })()`);
   // Imágenes pegadas en la terminal y mensajes mandados mientras Claude trabaja.
@@ -969,6 +973,12 @@ try {
   await until('capturas en miniatura', async () => (await miniaturas()) === '+1,true,true,true', 10_000);
   assert.ok(await page.eval(`window.marcado === document.querySelector('#code-messages .message.user')`), 'Un mensaje que no cambió no se vuelve a dibujar');
   assert.deepEqual(await page.eval(`[window.sueltas.length, window.sueltas.filter((a) => a.playState === 'running' && !a.effect.target.isConnected).length]`), [4, 0], 'No quedan animaciones de dibujos que ya no están');
+  // De cada avance llega solo lo que cambió, y si falta algo de antes la sesión se pide entera.
+  await page.eval(`(() => { window.llegadas = []; window.rusty.alAvanceCodigo((id, a) => window.llegadas.push([a.base, a.version, a.desde, a.cola.length])); return true; })()`);
+  anotar('assistant', [{ type: 'text', text: 'Sigo con lo otro.' }]);
+  await until('llega el mensaje nuevo', () => enPantalla('Sigo con lo otro.'), 10_000);
+  const llegadas = (await page.eval('window.llegadas')).filter(([, , , cuantos]) => cuantos);
+  assert.ok(llegadas.length && llegadas.every(([base, version, desde, cuantos]) => version === base + 1 && desde > 0 && cuantos <= 2), `solo lo nuevo: ${JSON.stringify(llegadas)}`);
   await foto(page, '13x-miniaturas');
   await page.click('.paso-fotos button');
   await until('imagen en grande', () => page.eval(`document.querySelector('.visor-imagen[open] img')?.naturalWidth > 0`));
@@ -1550,6 +1560,22 @@ try {
   await page.click('.web-botones [aria-label="Atrás"]');
   await until('vuelve atrás', () => page.eval(`${comunidad}.getURL().endsWith('/explore')`));
   await foto(page, '27-explorar-comunidad');
+  await page.eval(`${comunidad}.executeJavaScript('document.querySelector("#nota").value = "sin mandar"').then(() => true)`);
+  await page.clickTexto('.web-cabeza button', 'Ejemplos de Clawst');
+  // Sin usar por cinco minutos se cierra para no ocupar memoria, pero nunca si tiene algo escrito.
+  const sinUsar = (minutos) => page.eval(`import('./web-claude.js').then(({ cerrarSinUsar }) => cerrarSinUsar(Date.now() + ${minutos} * 60000)).then(() => [...document.querySelectorAll('#web-claude webview')].filter((m) => m.getURL().endsWith('/explore')).length)`);
+  assert.equal(await sinUsar(6), 1, 'con algo escrito queda abierta');
+  await page.eval(`[...document.querySelectorAll('#web-claude webview')].find((m) => m.getURL().endsWith('/explore')).executeJavaScript('document.querySelector("#nota").value = ""').then(() => true)`);
+  assert.equal(await sinUsar(4), 1, 'todavía no pasaron los cinco minutos');
+  assert.equal(await sinUsar(6), 0, 'sin nada que perder se cierra');
+  // Al volver se abre donde estaba, y estando a la vista no se cierra. Desde el inicio, sí.
+  await page.clickTexto('.lib-tabs button', 'Comunidad');
+  await until('vuelve sola', () => page.eval(`${comunidad}?.getURL() === '${claudeWebUrl}/explore' && !${comunidad}.isLoading()`));
+  assert.equal(await sinUsar(6), 1, 'a la vista no se cierra');
+  await page.eval(`import('./store.js').then(({ navigate }) => navigate('home'))`);
+  assert.equal(await sinUsar(20), 0, 'desde el inicio se cierra');
+  await page.click('.side-nav .side-item[data-id="explorar"]');
+  await until('se vuelve a abrir', () => page.eval(`${comunidad}?.getURL() === '${claudeWebUrl}/explore' && !${comunidad}.isLoading()`));
   await page.clickTexto('.web-cabeza button', 'Ejemplos de Clawst');
   await until('Explorar con estructura oficial', async () => page.eval(`document.querySelector('#view-page h1')?.innerText === 'Explorar' && [...document.querySelectorAll('#view-page .page-actions button')].map((b) => b.innerText.trim()).includes('Crear perfil') && document.querySelectorAll('.explore-card').length === 10`));
   const heroActual = () => page.eval(`document.querySelector('.hero-slide[aria-hidden="false"] h2').innerText`);

@@ -2,7 +2,7 @@
 import { confirmar, festejar } from './movimiento.js';
 import { actividad } from './actividad.js';
 import { data, refresh, request } from './store.js';
-import { resumenImportacion } from './settings.js';
+import { resumenImportacion } from './configuracion.js';
 import { createDialog, h, icon, showDialog, toast } from './ui.js';
 
 const PRIVACIDAD = 'https://claude.ai/settings/privacy';

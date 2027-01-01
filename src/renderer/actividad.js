@@ -43,33 +43,37 @@ function esperar(k, t) {
 
 // Cuántos puntos, su recorrido, cuánto dura en su unidad y en milisegundos.
 const PUNTOS = { trabajar: [4, trabajar, 2, 2 * PULSO], pensar: [3, pensar, 3, 3 * PULSO], esperar: [3, esperar, 41, (41 / 30) * 1000] };
-const PASOS = 90;
+const CUADRO = 1000 / 30; // a 30 cuadros por segundo, como los originales: cuesta la mitad que a 60
 const TAMANO = 1.25; // de la caja de 24 a píxeles
 const RADIO = 1.4; // el del punto sin agrandar
-const cuadros = (camino, k, largo) => Array.from({ length: PASOS + 1 }, (_, i) => {
-  const [x, y, radio] = camino(k, Math.min((i / PASOS) * largo, largo - 1e-6));
-  return { transform: `translate(${(x * TAMANO).toFixed(2)}px, ${(y * TAMANO).toFixed(2)}px) scale(${(radio / RADIO).toFixed(3)})` };
-});
+const lugarDe = (camino, k, t) => { const [x, y, radio] = camino(k, t); return `transform: translate(${(x * TAMANO).toFixed(2)}px, ${(y * TAMANO).toFixed(2)}px) scale(${(radio / RADIO).toFixed(3)})`; };
 // Son animaciones de CSS y no de `animate()`: esas siguen corriendo, y gastando, aunque el elemento ya no esté.
 const hoja = new CSSStyleSheet();
 const escritas = new Set();
-function repetir(elemento, nombre, pasos, { duration, vuelta = duration, resto = 'linear' }) {
+// `estilo` dice cómo se ve en cada momento de la vuelta, de 0 a 1.
+function repetir(elemento, nombre, duration, estilo) {
   if (quieto()) return;
   if (!escritas.has(nombre)) {
     if (!escritas.size) document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoja];
     escritas.add(nombre);
-    hoja.insertRule(`@keyframes ${nombre} { ${pasos().map(([lugar, estilo]) => `${lugar}% { ${estilo} }`).join(' ')} }`);
+    const pasos = Math.round(duration / CUADRO);
+    hoja.insertRule(`@keyframes ${nombre} { ${Array.from({ length: pasos + 1 }, (_, i) => `${((i / pasos) * 100).toFixed(4)}% { ${estilo((i % pasos) / pasos)} }`).join(' ')} }`);
   }
   // Todas llevan la hora de la página: si la conversación se redibuja, el movimiento sigue donde iba.
-  elemento.style.animation = `${nombre} ${duration}ms ${resto} ${-(performance.now() % vuelta).toFixed(1)}ms infinite`;
+  elemento.style.animation = `${nombre} ${duration}ms step-end ${-(performance.now() % duration).toFixed(1)}ms infinite`;
 }
+// Los que se mueven a la vez cambian en el mismo cuadro: repartidos, la ventana se dibujaría el doble de veces.
+const JUNTAS = /^(actividad-|parpadeo$|respirar$)/;
+const juntar = (animacion) => { if (JUNTAS.test(animacion.animationName) && animacion.playState === 'running') animacion.startTime = -animacion.effect.getTiming().delay; };
+document.addEventListener('animationstart', ({ target, animationName }) => { if (JUNTAS.test(animationName)) target.getAnimations().forEach(juntar); });
+export const juntarTodas = () => document.getAnimations().forEach(juntar);
 
 function pluma() {
   const svg = poner(document.createElementNS(NS, 'svg'), { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
   const grupo = svg.appendChild(document.createElementNS(NS, 'g'));
   const trazo = grupo.appendChild(poner(document.createElementNS(NS, 'path'), { pathLength: 1, 'stroke-dasharray': 1, d: 'M4 21 L9 15 C7 9 12 3 17 3.5 C21 4 20 9 18 11 C20 11 19 15 14 16 L9 15 L16 8' }));
-  repetir(trazo, 'actividad-trazo', () => [[0, 'stroke-dashoffset: 1; animation-timing-function: ease-in-out'], [18, 'stroke-dashoffset: 0'], [100, 'stroke-dashoffset: 0']], { duration: 3000 });
-  repetir(grupo, 'actividad-vaiven', () => [[0, 'transform: rotate(-3deg)'], [100, 'transform: rotate(3deg)']], { duration: 1500, vuelta: 3000, resto: 'ease-in-out alternate' });
+  repetir(trazo, 'actividad-trazo', 3000, (p) => `stroke-dashoffset: ${(1 - suave(p / 0.18)).toFixed(3)}`);
+  repetir(grupo, 'actividad-vaiven', 3000, (p) => `transform: rotate(${(6 * suave(p < 0.5 ? p * 2 : 2 - p * 2) - 3).toFixed(2)}deg)`);
   return svg;
 }
 
@@ -82,9 +86,9 @@ export function actividad(tipo = 'pensar', traducir = (texto) => texto) {
   const [cuantos, camino, largo, duration] = PUNTOS[tipo];
   for (let k = 0; k < cuantos; k++) {
     const punto = caja.appendChild(document.createElement('i'));
-    const pasos = cuadros(camino, k, largo);
-    punto.style.transform = pasos[0].transform;
-    repetir(punto, `actividad-${tipo}-${k}`, () => pasos.map(({ transform }, i) => [((i / PASOS) * 100).toFixed(3), `transform: ${transform}`]), { duration });
+    const estilo = (p) => lugarDe(camino, k, p * largo);
+    punto.style.transform = estilo(0).slice('transform: '.length);
+    repetir(punto, `actividad-${tipo}-${k}`, duration, estilo);
   }
   return caja;
 }

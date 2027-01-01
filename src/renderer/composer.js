@@ -3,7 +3,7 @@ import { alSumarse } from './movimiento.js';
 import { readFiles, recibirArchivos, verPendientes } from './adjuntos.js';
 import { t } from './idioma.js';
 import { attempt, data, esEnvio, findChat, findProject, navigate, onData, onRoute, refresh, request, route } from './store.js';
-import { openSettings } from './settings.js';
+import { openSettings } from './configuracion.js';
 import { newProject } from './projects.js';
 import { $, h, icon, iconButton, openMenu, toast } from './ui.js';
 import { conectarComandos } from './comandos.js';

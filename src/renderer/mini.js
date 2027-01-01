@@ -1,4 +1,6 @@
 // El Claude chiquito del inicio de Code: sus poses, lo que hace y la ropa que se le pone en Apariencia.
+import { alFrente } from './foco.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 const sistemaQuieto = matchMedia('(prefers-reduced-motion: reduce)');
 const quieto = () => sistemaQuieto.matches || document.body.classList.contains('movimiento-reducido');
@@ -250,7 +252,31 @@ const COMPU = ['guino', 'guino', 'guino', 'guino', 'saca', 'arriba', 'arriba', '
 const PAPELITOS = ['#ffe08a', '#8ec5ff', '#f5a3d0', '#9fe3a8', '#c4a7ff', '#ff9a8d'];
 const papeles = (n) => PAPELITOS.flatMap((color, i) => [[color, -3 + i * 5.6, -12 + ((n * 2.2 + i * 5) % 22), 1.6, 1.6], [color, i * 5.6, -12 + ((n * 2.2 + i * 8 + 9) % 22), 1.3, 2]]);
 
-// Cada paso: pose, cuánto dura (ms), corrimiento a los costados, altura y lo que aparece alrededor.
+// El arbusto: hojas cuadradas que primero crecen atrás y después lo van tapando, de afuera hacia la cara.
+const VERDES = ['#2f6b2e', '#3f8339', '#4f9a45', '#63b054'];
+const HOJAS = Array.from({ length: 16 * 12 }, (_, n) => {
+  const [columna, fila] = [n % 16, Math.floor(n / 16)];
+  const suerte = (v) => { const s = Math.sin(columna * 127.1 + fila * 311.7 + v * 74.7) * 43758.5453; return s - Math.floor(s); };
+  const [x, y] = [-9 + columna * 2.9, -12 + fila * 2.63];
+  const borde = Math.abs(x + 1.45 - 14) / 23; // los costados son más bajos que el medio
+  return { x, y, color: VERDES[Math.floor(suerte(1) * 4)], esta: y > -12 + 16 * borde ** 3 + suerte(2) * 2.4, lejos: Math.hypot((x - 12.6) / 1.5, y - 4) + suerte(3) * 3 };
+}).filter(({ esta }) => esta).sort((a, b) => a.color.localeCompare(b.color));
+const hojas = (van) => HOJAS.filter(van).map(({ x, y, color }) => [color, x, y, 3, 2.75]);
+const crecido = (n) => hojas(({ y }) => y > 19.5 - n * 6.4); // n de 0 a 5
+const tapado = (n) => hojas(({ lejos }) => lejos > 20 - n * 2); // n de 0 a 10
+const ATRAS = crecido(5);
+const TODO = tapado(10);
+const ESPIA = [...TODO, ['#f4f1ea', 7, 3, 3, 3], ['#f4f1ea', 18, 3, 3, 3], ['#1c1210', 8, 3.8, 1.6, 1.8], ['#1c1210', 19, 3.8, 1.6, 1.8]];
+const ARBUSTO = [
+  ...[1, 2, 3, 4, 5].map((n) => ['frente', 70, 0, 0, [], crecido(n)]),
+  ['frente', 650, 0, 0, [], ATRAS], ['izquierda', 320, 0, 0, [], ATRAS], ['derecha', 320, 0, 0, [], ATRAS], ['frente', 450, 0, 0, [], ATRAS],
+  ...Array.from({ length: 10 }, (_, n) => ['frente', 190, 0, 0, tapado(n + 1), ATRAS]),
+  [null, 1100, 0, 0, TODO], [null, 420, 0, 0, ESPIA], [null, 130, 0, 0, TODO], [null, 420, 0, 0, ESPIA], [null, 900, 0, 0, TODO],
+  ...[7, 4, 0].map((n) => ['frente', 80, 0, 0, tapado(n), ATRAS]),
+  ...[4, 3, 2, 1].map((n) => ['contento', 80, 0, 0, [], crecido(n)]), ['contento', 350],
+];
+
+// Cada paso: pose (o ninguna), cuánto dura (ms), corrimiento a los costados, altura, lo que va adelante y lo que va atrás.
 export const GESTOS = {
   saludar: ['Saludar', [...veces(4, ['saluda1', 130], ['saluda2', 130]), ['contento', 450]]],
   saltar: ['Saltar', veces(2, ['agacha', 120], ['festeja', 60, 0, -4], ['festeja', 70, 0, -7], ['festeja', 90, 0, -8], ['festeja', 70, 0, -6], ['festeja', 60, 0, -3], ['agacha', 110])],
@@ -259,13 +285,15 @@ export const GESTOS = {
   querer: ['Tirar un corazón', Array.from({ length: 14 }, (_, n) => ['contento', 90, 0, 0, CORAZON(25 + (n % 4 < 2 ? 0 : 1), 1 - n * 0.9)])],
   mirar: ['Mirar alrededor', [['izquierda', 650], ['frente', 200], ['derecha', 650], ['frente', 250], ['pestanea', 110], ['frente', 130], ['pestanea', 110]]],
   dormir: ['Dormir', [['pestanea', 350], ['frente', 300], ['pestanea', 600], ...Array.from({ length: 12 }, (_, n) => ['duerme', 330, 0, 0, [...LETRA_Z(25, 1 - (n % 4) * 1.6, 0.8), ...(n % 4 > 1 ? LETRA_Z(29, -5 - (n % 4), 1.1) : [])]]), ['frente', 200], ['pestanea', 120]]],
+  arbusto: ['Meterse en el arbusto', ARBUSTO],
   compu: ['Usar la computadora', COMPU.map((pose) => [pose, 83])],
 };
-const AL_TOCARLO = ['saludar', 'saltar', 'querer', 'bailar', 'festejar'];
-const SOLO = ['compu', 'mirar', 'compu', 'saludar', 'compu', 'bailar', 'compu', 'dormir'];
+const AL_TOCARLO = ['saludar', 'saltar', 'arbusto', 'querer', 'bailar', 'festejar'];
+const SOLO = ['compu', 'mirar', 'compu', 'saludar', 'arbusto', 'compu', 'bailar', 'compu', 'dormir'];
+const CADA = 30_000; // cuánto descansa entre una cosa y otra
 
 // `aLaVista` dice si se está viendo: si no, ni se mueve. Con `cada` en 0 solo se mueve si lo tocan.
-export function miniClaude({ ropa = {}, primera = 1300, cada = 14_000, aLaVista = () => true, titulo = '' } = {}) {
+export function miniClaude({ ropa = {}, primera = 1300, cada = CADA, aLaVista = () => true, titulo = '' } = {}) {
   const svg = lienzo({ class: 'mascot', viewBox: '-13 -9 42 28.5' });
   const grupo = document.createElementNS(NS, 'g');
   const nombre = document.createElementNS(NS, 'title');
@@ -285,9 +313,9 @@ export function miniClaude({ ropa = {}, primera = 1300, cada = 14_000, aLaVista 
   arreglar();
   const mostrar = (paso) => {
     puesto = paso;
-    const [pose, , dx = 0, dy = 0, alrededor = []] = paso;
-    svg.dataset.pose = pose;
-    grupo.replaceChildren(...dibujar(piezas(pose, ropa)), ...dibujar(alrededor));
+    const [pose, , dx = 0, dy = 0, alrededor = [], atras = []] = paso;
+    svg.dataset.pose = pose ?? '';
+    grupo.replaceChildren(...dibujar(atras), ...(pose ? dibujar(piezas(pose, ropa)) : []), ...dibujar(alrededor));
     grupo.setAttribute('transform', `translate(${dx} ${dy})`);
   };
   const descansar = () => { mostrar(['frente']); delete svg.dataset.gesto; if (cada) reloj = setTimeout(solo, cada); };
@@ -296,7 +324,7 @@ export function miniClaude({ ropa = {}, primera = 1300, cada = 14_000, aLaVista 
     svg.dataset.gesto = gesto;
     const pasos = GESTOS[gesto][1];
     // Con «reducir movimiento» contesta con una sola pose.
-    if (quieto()) { mostrar(gesto === 'compu' ? ['tecla1'] : [pasos[0][0], 0, 0, 0, pasos[0][4]]); reloj = setTimeout(descansar, 1200); return; }
+    if (quieto()) { mostrar(gesto === 'compu' ? ['tecla1'] : gesto === 'arbusto' ? [null, 0, 0, 0, ESPIA] : [pasos[0][0], 0, 0, 0, pasos[0][4]]); reloj = setTimeout(descansar, 1200); return; }
     const seguir = (i) => {
       if (i === pasos.length) return descansar();
       mostrar(pasos[i]);
@@ -305,7 +333,7 @@ export function miniClaude({ ropa = {}, primera = 1300, cada = 14_000, aLaVista 
     seguir(0);
   };
   function solo() {
-    if (document.hidden || quieto() || !aLaVista()) { reloj = setTimeout(solo, 1500); return; }
+    if (document.hidden || !alFrente() || quieto() || !aLaVista()) { reloj = setTimeout(solo, 1500); return; }
     hacer(SOLO[turno++ % SOLO.length]);
   }
   const empezar = () => { clearTimeout(reloj); mostrar(['frente']); delete svg.dataset.gesto; if (cada) reloj = setTimeout(solo, primera); };
@@ -315,6 +343,6 @@ export function miniClaude({ ropa = {}, primera = 1300, cada = 14_000, aLaVista 
   return {
     elemento: svg, empezar, hacer,
     vestir(otra) { ropa = otra; arreglar(); mostrar(puesto); },
-    andarSolo(si) { const nuevo = si ? 14_000 : 0; if (nuevo !== cada) { cada = nuevo; empezar(); } },
+    andarSolo(si) { const nuevo = si ? CADA : 0; if (nuevo !== cada) { cada = nuevo; empezar(); } },
   };
 }

@@ -2,7 +2,7 @@
 import { t } from './idioma.js';
 import { attempt, data, refresh, request } from './store.js';
 import { conSugerencias } from './controles.js';
-import { cerrarTerminal, mostrarTerminal } from './terminal.js';
+import { cerrarTerminal, mostrarTerminal } from './terminal-aparte.js';
 import { confirmDialog, createDialog, h, icon, showDialog, toast } from './ui.js';
 
 const PREFIJO = 'ssh://';

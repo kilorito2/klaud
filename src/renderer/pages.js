@@ -1,10 +1,8 @@
 // Qué pantalla se ve en la zona principal, más las de Proyectos y Comparar modelos.
 import { duetPage } from './duet.js';
 import { chatMenu } from './chat-actions.js';
-import { explorePage } from './explore.js';
 import { libraryPage } from './library.js';
 import { empty, head, page, redibujar } from './pagina.js';
-import { pluginsPage, usaPlugins } from './plugins.js';
 import { programadasPage } from './programadas.js';
 import { perfilPage, tienePerfil } from './profile.js';
 import { readFiles } from './adjuntos.js';
@@ -12,7 +10,7 @@ import { importFolder, startDraft } from './composer.js';
 import { editProject, iconoProyecto, newProject, removeProject } from './projects.js';
 import { attempt, data, enPagina, findProject, navigate, onData, onRoute, request, route } from './store.js';
 import { h, icon, iconButton, openMenu, timeAgo, toast, $ } from './ui.js';
-import { openSettings } from './settings.js';
+import { openSettings } from './configuracion.js';
 import { renderMarkdown } from './markdown.js';
 import { enFila } from './movimiento.js';
 
@@ -233,13 +231,14 @@ function compararPage() {
 
 /* ---------- Dibujo ---------- */
 
+// Las que tienen `traer` se cargan recién al abrirlas.
 const PAGES = {
   proyectos: { draw: projectsPage, uses: () => data.proyectos },
   proyecto: { draw: projectPage, uses: (id) => [findProject(id), data.chats.filter(({ proyecto }) => proyecto === id), (data.codigo?.sesiones ?? []).filter(({ proyecto }) => proyecto === id), data.proyectos.length] },
   biblioteca: { draw: libraryPage, uses: () => [data.artefactos, data.archivos, data.chats, data.programadas, data.codigo?.sesiones] },
-  explorar: { draw: explorePage, uses: () => tienePerfil() },
+  explorar: { traer: () => import('./explore.js').then(({ explorePage }) => ({ draw: explorePage, uses: () => tienePerfil() })) },
   perfil: { draw: perfilPage, uses: () => [data.perfil, data.ajustes.nombrePerfil, data.artefactos] },
-  plugins: { draw: pluginsPage, uses: usaPlugins },
+  plugins: { traer: () => import('./plugins.js').then(({ pluginsPage, usaPlugins }) => ({ draw: pluginsPage, uses: usaPlugins })) },
   programadas: { draw: programadasPage, uses: () => [data.programadas, data.chats.length] },
   duet: { draw: duetPage, uses: () => [data.duet, data.artefactos] },
   comparar: { draw: compararPage, uses: () => null },
@@ -251,6 +250,13 @@ function render() {
   const { mode, view, id } = route();
   if (!enPagina() || !PAGES[view]) {
     drawn = null;
+    return;
+  }
+  if (!PAGES[view].draw) {
+    page.replaceChildren();
+    page.dataset.lugar = '';
+    drawn = null;
+    PAGES[view].traer().then((pantalla) => { Object.assign(PAGES[view], pantalla); render(); }).catch((error) => toast(error.message));
     return;
   }
   // Solo se redibuja si cambió algo de lo que muestra, y nunca mientras se escribe.

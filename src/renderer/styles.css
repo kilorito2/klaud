@@ -8590,6 +8590,9 @@ body.dividida.sin-lateral #app {
 .step.paso .step-error { margin-left: 0; }
 .step.paso > .step-body { max-height: none; padding: 2px 0 6px 14px; border-left: 1px solid var(--barra-linea); overflow: visible; }
 .step.paso > .step-body > pre { max-height: 260px; overflow: auto; }
+/* Con otra ventana al frente, lo que se mueve solo queda en pausa. */
+.sin-foco :is(.actividad i, .actividad svg *, .punto-trabajo, .working svg, .mini-amigo, .fondo-aurora i, #btn-stop svg) { animation-play-state: paused !important; }
+
 /* Qué está haciendo Claude: el recorrido de cada punto está en actividad.js */
 .actividad { position: relative; flex: none; width: 20px; height: 20px; }
 .actividad i { position: absolute; top: 8.25px; left: 8.25px; width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--marca); }
@@ -8948,7 +8951,7 @@ button.proj-input-icon:hover { color: inherit; }
   height: 7px;
   border-radius: 50%;
   background: #c4c4c4;
-  animation: parpadeo 1.4s ease-in-out infinite;
+  animation: parpadeo 1.4s steps(21) infinite; /* 30 por segundo */
 }
 
 :root[data-tema='light'] .marca-fila { color: #7c7a74; }
@@ -9453,7 +9456,7 @@ body.temporal #lluvia-encima { display: none; }
   .flyout.menu:popover-open > :nth-child(n + 6) { animation-delay: 60ms; }
 
   .arrastrando-archivo .composer { scale: 1.01; transition: scale 200ms var(--ease-out), border-color 200ms ease, box-shadow 200ms ease; }
-  #btn-stop svg { animation: respirar 1.6s ease-in-out infinite; }
+  #btn-stop svg { animation: respirar 1.6s steps(24) infinite; }
 
   .cfg-dialog details::details-content {
     height: 0;
