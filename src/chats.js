@@ -181,7 +181,7 @@ function verTodo() {
     importacionClaude: importador.estadoPublico(),
     memoria: memoria.ver(),
     variante: variante.nombre,
-    claudeWeb: variante.distribuible ? null : webClaude.BASE,
+    claudeWeb: variante.cuentaWeb ? webClaude.BASE : null,
     actualizacion: actualizador.ver(),
     perfil: perfil.ver(),
   };

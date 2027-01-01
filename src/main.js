@@ -133,7 +133,7 @@ function confine(contents, win) {
 function protegerNavegador(win) {
   let sesionNueva = null;
   win.webContents.on('will-attach-webview', (event, preferencias, params) => {
-    const deClaude = params.partition === webClaude.PARTICION && !variante.distribuible && webClaude.esDeClaude(params.src);
+    const deClaude = params.partition === webClaude.PARTICION && variante.cuentaWeb && webClaude.esDeClaude(params.src);
     const sesion = /^navegador-([\w-]{1,80})$/.exec(params.partition ?? '')?.[1];
     if (!deClaude && (!sesion || !/^https?:\/\//i.test(params.src ?? ''))) { event.preventDefault(); return; }
     sesionNueva = deClaude ? null : sesion;

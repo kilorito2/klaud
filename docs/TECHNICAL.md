@@ -27,6 +27,7 @@ The app was called Rusty at first, so many internal names still say `rusty`. The
 ```powershell
 npm run instalador                                          # personal edition, in dist/personal
 npm run instalador -- --version=0.2.0 --origen=D:\Klaud     # with a version and the place you will publish to
+npm run instalador -- personal --publica                     # the one on the Releases page
 npm run instalador -- distribuible --origen=https://example.com/klaud
 ```
 
@@ -42,7 +43,7 @@ npm run instalador -- distribuible --origen=https://example.com/klaud
 - The window is a small WPF program (`scripts/instalador/ventana/`), compiled with the .NET Framework compiler that comes with Windows. Its choices go to `eleccion-instalador.json`; Klaud validates them, applies them once and deletes the file.
 - The installed personal edition starts with Windows unless you turn that off, either in the installer or in Settings → Desktop app.
 
-**Two editions.** *Personal* uses your Claude Code. *Distribuible* is for giving to other people: it only works with an API key, has its own name, icon and data folder (`%APPDATA%\Klaud API`), and leaves out the claude.ai account, plan usage and Remote Control. Anthropic does not allow third-party products to offer Claude.ai sign-in. To try it in development: `$env:RUSTY_VARIANTE='distribuible'; npm start`.
+**Two editions.** *Personal* uses your Claude Code. The download on GitHub is *personal* built with `--publica`, which leaves out the claude.ai pages (Explore and Duet) that ask you to sign in inside the app. *Distribuible* only works with an API key, has its own name, icon and data folder (`%APPDATA%\Klaud API`), and leaves out the claude.ai account, plan usage and Remote Control. Anthropic does not allow third-party products to offer Claude.ai sign-in, or to route requests through their users' plans, without its approval: *distribuible* is the edition that follows that rule. To try it in development: `$env:RUSTY_VARIANTE='distribuible'; npm start`.
 
 ## Access: subscription or API key
 

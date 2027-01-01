@@ -7,7 +7,7 @@
 **Your Claude, your way.**
 A desktop app for Windows that looks the way you want.
 
-[**▶ Watch the full video**](docs/readme/klaud.mp4) · [**Download the alpha**](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.1) · [Technical docs](docs/TECHNICAL.md)
+[**▶ Watch the full video**](docs/readme/klaud.mp4) · [**Download the alpha**](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.2) · [Technical docs](docs/TECHNICAL.md)
 
 </div>
 
@@ -57,9 +57,14 @@ And when things get awkward…
 
 ## Download
 
-**[Get v0.1.0-alpha.1 for Windows](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.1)**
+**[Get v0.1.0-alpha.2 for Windows](https://github.com/kilorito2/klaud/releases/tag/v0.1.0-alpha.2)**
 
-This edition works with an **Anthropic API key**, which is billed separately from Claude Pro or Max. The installer isn't signed, so Windows may show a warning before opening it. Live terminals, plan usage and Remote Control need a Claude subscription, so they are only in the [edition you build yourself](#build-it-yourself).
+It works with your **Claude subscription** (Pro or Max), through [Claude Code](https://claude.com/claude-code) installed and signed in on your PC. An **Anthropic API key** works too, billed separately.
+
+> [!NOTE]
+> Anthropic has not approved this way of using a subscription, and its [terms](https://code.claude.com/docs/en/legal-and-compliance) restrict it in third-party apps. Use it with your plan at your own risk, or use an API key.
+
+The installer isn't signed, so Windows may show a warning before opening it.
 
 <img src="docs/readme/installer.png" alt="The installer window: mini Claude dressed as a wizard over the Block world wallpaper, with options for its outfit, its color and the wallpaper" width="720">
 
@@ -67,7 +72,7 @@ Dress up mini Claude and pick a wallpaper right there, and Klaud opens with your
 
 ## Build it yourself
 
-To use your **Claude subscription**, run Klaud from the source code. You need Windows, [Node.js 24](https://nodejs.org) or newer, and Claude Code with your account signed in. An API key works too.
+You need Windows and [Node.js 24](https://nodejs.org) or newer.
 
 ```powershell
 npm install

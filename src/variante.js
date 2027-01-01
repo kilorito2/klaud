@@ -12,6 +12,8 @@ const distribuible = nombre === 'distribuible';
 module.exports = {
   nombre,
   distribuible,
+  // Explorar y Duet de claude.ai piden iniciar sesión adentro de la app: la descarga pública no los trae.
+  cuentaWeb: !distribuible && rusty.cuentaWeb !== false,
   // Carpeta o dirección https donde este instalador busca versiones nuevas.
   origenActualizaciones: typeof rusty.actualizaciones === 'string' ? rusty.actualizaciones : '',
   producto: 'Klaud',

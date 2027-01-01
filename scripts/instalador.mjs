@@ -23,6 +23,8 @@ if (!['personal', 'distribuible'].includes(edicion)) throw new Error(`No conozco
 if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) throw new Error('La versión tiene que ser como 1.2.0.');
 if (origen && !/^https:\/\//i.test(origen) && !isAbsolute(origen)) throw new Error('El origen tiene que ser una dirección https o la ruta completa de una carpeta.');
 const distribuible = edicion === 'distribuible';
+// --publica: la edición personal para descargar, sin las páginas de claude.ai que piden iniciar sesión adentro.
+const publica = argumentos.includes('--publica');
 const salida = resolve(opcion('salida') ?? join(raiz, 'dist', edicion));
 
 // Se arma fuera del proyecto: en algunos equipos no se puede ejecutar un programa recién creado
@@ -41,7 +43,7 @@ const archivos = await build({
     extraMetadata: {
       name: distribuible ? 'rusty-api' : 'rusty', version, author: 'Klaud',
       description: distribuible ? 'Klaud: chat de escritorio para la API de Claude' : 'Klaud',
-      rusty: { variante: edicion, actualizaciones: origen },
+      rusty: { variante: edicion, actualizaciones: origen, ...(publica && { cuentaWeb: false }) },
     },
     files: [
       'src/**/*', 'package.json',
