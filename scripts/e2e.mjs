@@ -37,6 +37,8 @@ const dataDir = join(work, 'datos-app');
 mkdirSync(join(dataDir, 'datos'), { recursive: true });
 // Esta prueba usa la API falsa: fija el acceso en clave de API para no tocar la suscripción real.
 writeFileSync(join(dataDir, 'datos', 'ajustes.json'), JSON.stringify({ modoAcceso: 'api' }));
+// Lo que deja la ventana del instalador, con un valor inválido y uno que no le corresponde tocar.
+writeFileSync(join(dataDir, 'eleccion-instalador.json'), JSON.stringify({ miniGorro: 'mago', miniColor: '#5f9fe0', miniMano: 'bazuca', fondo: 'noche', ejecutarAlInicio: false, modoAcceso: 'suscripcion' }));
 const espacio = join(work, 'proyecto');
 mkdirSync(espacio, { recursive: true });
 writeFileSync(join(espacio, 'nota.txt'), 'hola mundo\n');
@@ -251,6 +253,14 @@ try {
   await until('portada de chat visible', async () => page.eval(`Boolean(document.querySelector('#prompt-chat')) && !document.querySelector('#view-home').hidden && getComputedStyle(document.querySelector('#view-home')).display !== 'none'`));
   await page.see('Artefactos recientes');
   await foto(page, '01-chat-inicio');
+
+  paso('Lo elegido en la ventana del instalador se aplica una sola vez');
+  {
+    const { ajustes } = await page.ipcResultado('datos:todo');
+    assert.deepEqual([ajustes.miniGorro, ajustes.miniColor, ajustes.miniMano, ajustes.fondo, ajustes.ejecutarAlInicio, ajustes.modoAcceso], ['mago', '#5f9fe0', 'ninguno', 'noche', false, 'api']);
+    assert.ok(!existsSync(join(dataDir, 'eleccion-instalador.json')), 'quedó el archivo de la elección');
+    await page.ipcResultado('ajustes:cambiar', { miniGorro: 'ninguno', miniColor: '#d97757', fondo: 'ninguno' });
+  }
 
   paso('Clave de la API (validación contra /v1/models)');
   await page.ipcResultado('ajustes:clave', 'clave-de-prueba');

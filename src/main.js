@@ -611,6 +611,10 @@ app.whenReady().then(async () => {
     },
   });
   aplicarNativo(datos.verAjustes(), {}, { estricto: false });
+  try {
+    const elegido = datos.tomarEleccion();
+    if (elegido) datos.cambiarAjustes(elegido);
+  } catch (error) { console.error('[Instalador]', error); }
   // La primera vez que se abre instalada, la edición personal queda para arrancar con Windows: sin
   // Klaud en la bandeja nadie detecta las terminales. Se apaga en Aplicación de escritorio.
   if (datos.verAjustes().ejecutarAlInicio === null && app.isPackaged) {

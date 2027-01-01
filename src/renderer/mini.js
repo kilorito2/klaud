@@ -199,7 +199,7 @@ export const CONJUNTOS = [
 ];
 
 // Qué piezas van en una pose con esa ropa, de atrás para adelante.
-function piezas(nombre, ropa = {}) {
+export function piezas(nombre, ropa = {}) {
   const cuerpo = POSES[nombre];
   const [x, y, w, patas = 15] = LUGAR[nombre] ?? [4, 0, 20];
   const ojosDe = cuerpo.filter(([color]) => color === O).map(([, ox, oy, ow, oh]) => [ox + ow / 2, oy + oh / 2]).sort((a, b) => a[0] - b[0]);
@@ -220,7 +220,7 @@ function piezas(nombre, ropa = {}) {
     ...(GORROS[ropa.miniGorro]?.[1](x, y, w, colorDe(ropa, 'miniColorGorro')) ?? []),
   ];
 }
-const amigo = (ropa) => AMIGOS[ropa.miniAmigo]?.[1]() ?? [];
+export const amigo = (ropa) => AMIGOS[ropa.miniAmigo]?.[1]() ?? [];
 const tenir = (svg, ropa) => svg.style.setProperty('--mini-cuerpo', ropa.miniColor ?? CUERPOS[0]);
 
 const poner = (elemento, atributos) => { for (const [nombre, valor] of Object.entries(atributos)) elemento.setAttribute(nombre, valor); return elemento; };

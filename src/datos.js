@@ -283,6 +283,16 @@ function limpiarAdjuntos() {
 
 /* ---------- Ajustes ---------- */
 
+// Lo que se eligió en la ventana del instalador. Se usa una sola vez, y solo lo que esa ventana ofrece.
+function tomarEleccion() {
+  const archivo = path.join(app.getPath('userData'), 'eleccion-instalador.json');
+  if (!fs.existsSync(archivo)) return null;
+  const elegido = leer(archivo, {});
+  fs.rmSync(archivo, { force: true });
+  const valido = Object.entries(elegido ?? {}).filter(([clave]) => /^mini[A-Z]/.test(clave) || ['fondo', 'ejecutarAlInicio'].includes(clave));
+  return valido.length ? Object.fromEntries(valido) : null;
+}
+
 const guardarAjustes = () => escribir(ruta('ajustes.json'), ajustes);
 
 function cambiarAjustes(cambios) {
@@ -834,7 +844,7 @@ module.exports = {
   agregarConector, alternarConector, quitarConector,
   guardarSecreto, leerSecreto, verPerfil, guardarPerfil,
   iniciar, chats, proyectos, artefactos, rutaDatos,
-  verAjustes, cambiarAjustes, guardarClave, leerClave, alCambiarAjustes, permitirHerramienta, revocarPermisos,
+  verAjustes, cambiarAjustes, tomarEleccion, guardarClave, leerClave, alCambiarAjustes, permitirHerramienta, revocarPermisos,
   leerConfigMcp, guardarConfigMcp, configMcpEditable, rutaMcp,
   crearChat, guardarChat, eliminarChat, restaurarChat,
   importarProyectoOficial, importarChatOficial,

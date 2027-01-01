@@ -4,12 +4,13 @@
 // Opciones: --version=1.2.0  --origen=<carpeta o https://… donde vas a publicar>  --novedades="…"  --salida=<carpeta>  --rapido (sin comprimir, para probar)
 // Para publicar, copiá el .exe y actualizacion.json de la carpeta de salida al origen.
 import { createHash } from 'node:crypto';
-import { copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { build, Platform } from 'electron-builder';
+import { armarVentana } from './instalador/ventana.mjs';
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const paquete = JSON.parse(readFileSync(join(raiz, 'package.json'), 'utf8'));
@@ -76,5 +77,11 @@ const manifiesto = {
   version, archivo: basename(instalador), sha512: huella.digest('base64'), fecha: new Date().toISOString(), novedades: opcion('novedades') ?? '', variante: edicion,
 };
 writeFileSync(join(salida, 'actualizacion.json'), `${JSON.stringify(manifiesto, null, 2)}\n`);
-console.log(`\nInstalador: ${instalador}\nAnuncio:    ${join(salida, 'actualizacion.json')}`);
+// El que se le da a una persona. El otro queda para las actualizaciones, que se instalan solas.
+const suelto = join(taller, 'win-unpacked');
+const tamano = readdirSync(suelto, { recursive: true }).reduce((suma, nombre) => { const dato = statSync(join(suelto, nombre)); return suma + (dato.isFile() ? dato.size : 0); }, 0);
+const producto = distribuible ? 'Klaud API' : 'Klaud';
+const ventana = join(salida, `Instalar ${producto}.exe`);
+await armarVentana({ paquete: instalador, salida: ventana, taller, producto, version, datos: distribuible ? 'Klaud API' : 'rusty', inicio: !distribuible, tamano });
+console.log(`\nPara instalar: ${ventana}\nActualización: ${instalador}\nAnuncio:      ${join(salida, 'actualizacion.json')}`);
 if (!origen) console.log('Sin --origen: las copias instaladas no van a buscar versiones nuevas hasta que elijas una carpeta en Configuración.');
