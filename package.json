@@ -2,7 +2,7 @@
   "name": "rusty",
   "version": "0.1.0",
   "private": true,
-  "description": "Clon local de Claude Desktop en Electron: chat por suscripción de Claude (Claude Code) o clave de API, conectores MCP, modo Código con Remote Control, uso del plan y Claude Duet",
+  "description": "Klaud: a customizable desktop client for Claude on Windows, with your subscription or an API key",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/iniciar.mjs",

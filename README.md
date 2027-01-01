@@ -1,81 +1,83 @@
 <div align="center">
 
-<img src="docs/readme/portada.webp" alt="Mini Claude saluda y aparece el nombre Klaud" width="820">
+<img src="docs/readme/cover.webp" alt="Mini Claude waves and the name Klaud appears" width="820">
 
 # Klaud
 
-**Tu Claude, a tu manera.**
-Una app de escritorio para Windows que se ve como vos quieras.
+**Your Claude, your way.**
+A desktop app for Windows that looks the way you want.
 
-[**▶ Ver el video completo**](docs/readme/klaud.mp4) · [Instalarla](#instalarla) · [Documentación técnica](docs/TECNICO.md)
+[**▶ Watch the full video**](docs/readme/klaud.mp4) · [Install it](#install-it) · [Technical docs](docs/TECHNICAL.md)
 
 </div>
 
 > [!WARNING]
-> **Klaud está en una fase temprana.** Puede tener errores y algunas cosas pueden no funcionar bien. Si algo falla, abrí un *issue* y contá qué estabas haciendo.
+> **Klaud is at an early stage.** It may have bugs, and some things may not work well. If something breaks, open an issue and tell us what you were doing.
 
-Lo de siempre ya lo conocés: chats, proyectos, artefactos y Code. Esto es lo nuevo.
+You already know the basics: chats, projects, artifacts and Code. This is what's new.
 
-## Poné el fondo que quieras
+## Pick any wallpaper
 
-<img src="docs/readme/fondos.webp" alt="La misma conversación con los fondos Mundo de bloques, Aurora, Atardecer, Lluvia, Océano y Noche violeta" width="100%">
+<img src="docs/readme/wallpapers.webp" alt="The same conversation with the Block world, Aurora, Sunset, Rain, Ocean and Violet night wallpapers" width="100%">
 
-Hay ocho fondos listos: cuatro se mueven y cuatro son fijos.
+Eight wallpapers are included: four move and four stand still.
 
-Con el fondo de lluvia, el agua se junta en charcos sobre el cuadro de escribir, y podés moverla con el mouse.
+With the Rain wallpaper, water gathers in puddles on top of the message box, and you can splash it with your mouse.
 
-### …o poné el tuyo
+### …or use your own
 
-<img src="docs/readme/propio.webp" alt="Una foto de montañas, un dibujo de gatitos y un video se sueltan sobre la ventana y pasan a ser el fondo" width="100%">
+<img src="docs/readme/your-own.webp" alt="A mountain photo, a kitten drawing and a video are dropped on the window and become the wallpaper" width="100%">
 
-Una foto de tus vacaciones, un dibujo, un GIF o **un video**: elegís el archivo y listo. Sirven PNG, JPG, WebP, AVIF, GIF, MP4 y WebM. Después ajustás cuánto se oscurece, cuánto se desenfoca y si llena la ventana, entra entero o se repite en mosaico.
+A vacation photo, a drawing, a GIF or **a video**: choose the file and you're done. PNG, JPG, WebP, AVIF, GIF, MP4 and WebM all work. Then set how dark and how blurry it gets, and whether it fills the window, fits inside it or repeats as tiles.
 
-## Elegí tu letra
+## Choose your font
 
-<img src="docs/readme/letras.webp" alt="Una respuesta que cambia de letra: Clásica, Bloques, Libro, Consola, A mano, una de tu PC y una con tu color" width="100%">
+<img src="docs/readme/fonts.webp" alt="A reply changes font: Classic, Blocks, Book, Console, By hand, one from your PC and one in your color" width="100%">
 
-Seis estilos listos para usar: Clásica, Bloques, Libro, Consola, A mano y Fácil de leer. ¿Ninguna es la tuya? Usá **cualquier fuente instalada en tu PC** y elegí vos el tamaño, el color, la sombra y los espacios.
+Six styles are ready to use: Classic, Blocks, Book, Console, By hand and Easy to read. None of them feels like you? Use **any font installed on your PC**, and set the size, color, shadow and spacing yourself.
 
-## Conocé a mini Claude
+## Meet mini Claude
 
-<img src="docs/readme/mini.webp" alt="Mini Claude se viste de mago, pirata, rockero, invierno, elegante y cumpleaños, y después cambia de color" width="100%">
+<img src="docs/readme/mini.webp" alt="Mini Claude dresses up as a wizard, pirate, rocker, for winter, fancy and for a birthday, then changes color" width="100%">
 
-Vive arriba del cuadro de escribir, en Code. Tiene **82 cosas para ponerse**, entre sombreros, bufandas, trajes, mascotas y efectos, y 10 conjuntos armados. Mezclalas como quieras, elegí el color de él y el de su ropa, ponele un nombre o dejá que se vista al azar. Si lo tocás, saluda, salta, baila o tira un corazón.
+Mini Claude lives above the message box, in Code. There are **82 things to wear**, including hats, scarves, outfits, pets and effects, plus 10 ready-made outfits. Mix them as you like, pick colors for the body and the clothes, choose a name, or let chance decide. Tap it and it waves, jumps, dances or throws you a heart.
 
-Y cuando la cosa se pone incómoda…
+And when things get awkward…
 
 <div align="center">
-<img src="docs/readme/arbusto.webp" alt="Mini Claude retrocede despacio hasta desaparecer adentro de un arbusto, asoma los ojos y vuelve a salir" width="560">
+<img src="docs/readme/bush.webp" alt="Mini Claude slowly backs into a bush until it disappears, peeks out and comes back" width="560">
 </div>
 
-## Y además
+## Also new
 
-- **Tus terminales, en vivo.** Escribís `claude` en cualquier terminal y la sesión se abre sola en Klaud.
-- **Velocímetro de tokens.** Muestra cuántos tokens por segundo está escribiendo Claude.
-- **Filtros de sesiones.** Encontrá las activas, las que trabajan o las que te esperan.
-- **Liviana.** Lo que se mueve se pausa cuando usás otra ventana.
+- **Your terminals, live.** Type `claude` in any terminal and the session opens in Klaud by itself.
+- **Token speedometer.** See how many tokens per second Claude is writing.
+- **Session filters.** Find the sessions that are active, working or waiting for you.
+- **Light.** Moving things pause while you use another window.
 
-## Instalarla
+## Install it
 
-Necesitás Windows, [Node.js 24](https://nodejs.org) o más nuevo, y Claude Code con tu sesión iniciada. También sirve una clave de la API.
+You need Windows, [Node.js 24](https://nodejs.org) or newer, and Claude Code with your account signed in. An API key works too.
 
 ```powershell
 npm install
 npm start
 ```
 
-Para tenerla como una aplicación más, armá el instalador. Queda en `dist/personal`, con el nombre `Instalar Klaud.exe`:
+To have it as a regular app, build the installer. It ends up in `dist/personal` as `Instalar Klaud.exe`:
 
 ```powershell
 npm run instalador
 ```
 
-<img src="docs/readme/instalador.png" alt="La ventana del instalador: mini Claude vestido de mago sobre el fondo Mundo de bloques, con opciones para elegir su ropa, su color y el fondo de pantalla" width="720">
+<img src="docs/readme/installer.png" alt="The installer window: mini Claude dressed as a wizard over the Block world wallpaper, with options for its outfit, its color and the wallpaper" width="720">
 
-Ahí mismo vestís a mini Claude y elegís el fondo, y Klaud se abre con lo que elegiste. El instalador no está firmado, así que Windows puede mostrar un aviso antes de abrirlo.
+Dress up mini Claude and pick a wallpaper right there, and Klaud opens with your choices. The installer isn't signed, so Windows may show a warning before opening it.
+
+**Language:** Klaud starts in Spanish and is also available in English. To switch, click your profile at the bottom left, then **Idioma → English**.
 
 ---
 
 <div align="center">
-<sub>Klaud es un proyecto independiente. No es un producto de Anthropic ni está afiliado a la empresa.<br>Claude es una marca de Anthropic.</sub>
+<sub>Klaud is an independent project. It is not an Anthropic product and is not affiliated with Anthropic.<br>Claude is a trademark of Anthropic.</sub>
 </div>
